@@ -1,4 +1,5 @@
 import type { Scope } from "./security";
+import { CONFIRMATION_TOKEN_MAX } from "./security";
 import { CALL_APPROVAL_RESOURCE } from "./callApprovalWidget";
 import { CALL_PRESENTATION_SCHEMA } from "./callPresentation";
 
@@ -71,7 +72,7 @@ export function cardApprovalToolMetadata() {
     title: "Confirm exactly one Secretary call",
     description: "UI-only owner decision for the immutable call shown in the confirmation card.",
     inputSchema: { type: "object", properties: {
-      confirmation: { type: "string", maxLength: 16000 },
+      confirmation: { type: "string", maxLength: CONFIRMATION_TOKEN_MAX },
       approvalToken: { type: "string", maxLength: 16000 },
       decision: { type: "string", enum: ["approve", "deny"] },
     }, required: ["confirmation", "approvalToken", "decision"], additionalProperties: false },

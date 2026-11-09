@@ -71,6 +71,7 @@
 - [OpenAI plugin review](openai-plugin-review.md) — retain OAuth despite upstream portable-schema conflict; local package checks are not portal acceptance.
 - [Personal GPT Actions](chatgpt-actions-constraints.md) — confidential OAuth distinct from MCP; Plus new-GPT restrictions and mobile use require current official checks.
 - [ChatGPT widget recovery](chatgpt-widget-recovery.md) — host state and historical results are task locators only; refetch under current OAuth, never persist capabilities or auto-resume audio.
+- [Подписанные планы ChatGPT](chatgpt-draft-envelopes.md) — размер плана не равен размеру токена; отказ при подготовке не доказывает причину старого отказа подтверждения.
 - [Personal and work profiles](personal-work-profiles.md) — one app, separate numbers and knowledge; explicit sharing, separate calendars with private free/busy awareness.
 - [Calendar connector boundary](calendar-connector-boundary.md) — workspace Google authorization is not per-user app OAuth; owner binding and booking activation must stay explicit.
 - [Incoming Secretary boundaries](incoming-secretary-boundaries.md) — future business request intake, explicit Work disclosure consent, no activation implicit in number/card setup.

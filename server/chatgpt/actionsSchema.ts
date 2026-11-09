@@ -1,6 +1,7 @@
 import type { Express, Request, Response, RequestHandler } from "express";
 import { z } from "zod";
 import { callPlanSchema } from "../../shared/callPlan";
+import { CONFIRMATION_TOKEN_MAX } from "./security";
 
 export const CALL_PLAN_OPENAPI = {
   type: "object", additionalProperties: false,
@@ -96,7 +97,7 @@ export function talkHintActionsSchema(origin: string, outbound = false) {
       "x-openai-isConsequential": true, security: [{ TalkHintOAuth: ["secretary:start"] }],
       requestBody: { required: true, content: { "application/json": { schema: {
         type: "object", additionalProperties: false, required: ["confirmation"],
-        properties: { confirmation: { type: "string", maxLength: 16000 } },
+        properties: { confirmation: { type: "string", maxLength: CONFIRMATION_TOKEN_MAX } },
       } } } }, responses: { "202": response("Asynchronous task_id; use get_task", {
         type: "object", required: ["task_id", "asynchronous"], additionalProperties: true,
         properties: { task_id: { type: "string" }, asynchronous: { type: "boolean" },

@@ -4527,3 +4527,17 @@ mtime_ms = 1794251892024
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b0e5a492-55f2-4522-91f1-1f8bdef51bea/69f50f17-35ba-4f98-8a51-f6de3e2d2c52"
 storage_version_token = "1794251910908414"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ItQSGkhj5tUm3bkkFWe0J"
+uri = "file://generated-artifacts/TalkHint_Card_Approval_Dev_Clavdiy_2026-11-09.zip"
+type = "unspecified"
+title = "Карточка ChatGPT v7 — Dev-пакет Клавдию"
+description = "Исправления, diff, offline replay, безопасная диагностика, отчёт и результаты полного набора тестов. Production не менялся; звонки не запускались."
+logical_id = "dd70a4e5-dc68-4d92-8fe0-b7edb54c133c"
+content_hash = "sha256:698fab1a86e8a204615bec98da806a1e91b88a02435c479853cbd343cd826daa"
+size = 325545
+mtime_ms = 1794262475295
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dd70a4e5-dc68-4d92-8fe0-b7edb54c133c/58125d6f-1f6d-46d9-b17a-260b6be3fa91"
+storage_version_token = "1794262480437205"
+content_type = "application/octet-stream"

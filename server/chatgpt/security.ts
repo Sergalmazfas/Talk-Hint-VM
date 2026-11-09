@@ -3,6 +3,9 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 // Append only: existing grant masks persist these positional bits.
 export const SCOPES = ["calls:read", "calls:transcript", "incoming:read", "secretary:start", "offline_access", "calls:listen"] as const;
 export type Scope = typeof SCOPES[number];
+// Signed drafts embed JSON as UTF-8/base64url. Their wire size is not the
+// instruction's character count. Access/refresh credentials retain their limit.
+export const CONFIRMATION_TOKEN_MAX = 98304;
 /** Minimal MCP connection rights; transcript access is an explicit step-up. */
 export const MCP_BASE_SCOPES: readonly Scope[] = ["calls:read", "offline_access"];
 export interface Marker { id: string; userId: string; expiresAt: Date }
@@ -29,8 +32,8 @@ export interface Claims {
   recipient?: string;
   taskId?: string;
 }
-export function fail(status: number, message: string): never {
-  throw Object.assign(new Error(message), { status });
+export function fail(status: number, message: string, code?: string, check?: string): never {
+  throw Object.assign(new Error(message), { status, ...(code ? { code, check } : {}) });
 }
 export const digest = (text: string) => createHash("sha256").update(text).digest("base64url");
 export const markerId = (token: string) => `chatgpt:token:${digest(token)}`;
@@ -50,18 +53,23 @@ export class Credentials {
     return `thcg.${body}.${this.mac(body)}`;
   }
   read(token: unknown, type: Claims["type"]): Claims {
-    if (typeof token !== "string" || token.length > 16000) return fail(401, "Invalid credential");
+    if (typeof token !== "string" || token.length > (type === "confirmation" ? CONFIRMATION_TOKEN_MAX : 16000))
+      return fail(401, "Invalid credential", "INVALID_CREDENTIAL", "credential_format");
     const [prefix, body, signature, extra] = token.split(".");
-    if (prefix !== "thcg" || !body || !signature || extra) return fail(401, "Invalid credential");
+    if (prefix !== "thcg" || !body || !signature || extra) return fail(401, "Invalid credential", "INVALID_CREDENTIAL", "credential_format");
     const expected = Buffer.from(this.mac(body));
     const actual = Buffer.from(signature);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return fail(401, "Invalid credential");
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
+      return fail(401, "Invalid credential", "INVALID_CREDENTIAL", "credential_signature");
     let claims: Claims;
     try { claims = JSON.parse(Buffer.from(body, "base64url").toString()); }
-    catch { return fail(401, "Invalid credential"); }
+    catch { return fail(401, "Invalid credential", "INVALID_CREDENTIAL", "credential_json"); }
     if (claims.type !== type || claims.aud !== this.resource || claims.iss !== new URL(this.resource).origin || !Number.isFinite(claims.exp) ||
-        claims.exp <= Date.now() || !claims.sub || !claims.grant || !Array.isArray(claims.scopes) ||
-        claims.scopes.some(s => !SCOPES.includes(s))) return fail(401, "Expired or invalid credential");
+        !claims.sub || !claims.grant || !Array.isArray(claims.scopes) ||
+        claims.scopes.some(s => !SCOPES.includes(s)))
+      return fail(401, "Expired or invalid credential", "INVALID_CREDENTIAL", "credential_claims");
+    if (claims.exp <= Date.now())
+      return fail(401, "Expired or invalid credential", "CREDENTIAL_EXPIRED", "credential_expiry");
     return claims;
   }
   private mac(body: string): string {

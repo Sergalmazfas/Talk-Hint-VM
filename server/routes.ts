@@ -1,4 +1,5 @@
 import { copilotEnabled, COPILOT_DISABLED, COPILOT_UNAVAILABLE } from "./copilotFreeze";
+import { codeVersion } from "./codeVersion";
 import { SECRETARY_CALL_LIMIT_SECONDS } from "./secretary/limits";
 import type { Express } from "express";
 import { registerCallProfileRoutes } from "./callProfiles/routes";
@@ -658,7 +659,10 @@ load();
   // Diagnostic endpoint to help debug domain/deployment issues
   app.get("/api/build", async (req, res) => {
     const { isDatabaseAvailable } = await import("./db");
+    const { commit, dirty, sourceHash, builtAt } = codeVersion();
+    res.set("Cache-Control", "no-store");
     res.json({
+      commit, dirty, sourceHash, builtAt,
       host: req.hostname,
       env: process.env.NODE_ENV || "unknown",
       dbConnected: isDatabaseAvailable(),

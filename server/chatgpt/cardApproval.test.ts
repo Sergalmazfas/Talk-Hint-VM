@@ -193,7 +193,7 @@ describe("owner decision inside ChatGPT; no external confirmation site", () => {
       confirmation: first.confirmation, approvalToken: other.approvalToken, decision: "approve",
     }, token);
     expect(rejected.structuredContent).toMatchObject({
-      code: "CALL_APPROVAL_REJECTED", requestNotStarted: true,
+      code: "PLAN_CHANGED", requestNotStarted: true,
     });
     expect(backend.start).not.toHaveBeenCalled();
     const fresh = (await prepare(token))._meta["talkhint/cardApproval"];
@@ -263,5 +263,149 @@ describe("owner decision inside ChatGPT; no external confirmation site", () => {
       .send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
     expect(r.body.result.tools.map((t: any) => t.name)).not.toContain("confirm_call_from_card");
     expect(backend.start).not.toHaveBeenCalled();
+  });
+});
+
+describe("v7 post-publish offline replay (backend is a mock, never dials)", () => {
+  const plan = (letter = "я") => ({
+    goal: "Ask for availability", ownerFacts: Array.from({ length: 20 }, () => letter.repeat(500)),
+    sayAsk: [letter.repeat(500), letter.repeat(500)], expectedQuestions: [{ q: "Arrival?", answer: null }],
+    unknowns: ["Final price"], disclosurePolicy: { allowed: ["Availability"], forbidden: ["Do not pay"] },
+    language: "ru", executor: "secretary", targetPhone: "+12025550123", voicemail: "skip",
+  });
+  async function structured(token: string, clientRequestId: string, value = plan()) {
+    backend.isCallPlanOwner = vi.fn().mockResolvedValue(true);
+    return tool("prepare_secretary_plan", { plan: value, clientRequestId }, token);
+  }
+  const decision = (prepared: any) => {
+    const { confirmation, approvalToken } = prepared._meta["talkhint/cardApproval"];
+    return { confirmation, approvalToken, decision: "approve" };
+  };
+  it.each(["x", "я"])("accepts signed %s plans larger than the old 16000 wire limit without losing fields", async letter => {
+    const { token } = await connect();
+    const result = await structured(token, input.clientRequestId, plan(letter));
+    expect(result.isError).toBe(false);
+    const args = decision(result);
+    expect(args.confirmation.length).toBeGreaterThan(16000);
+    // This is the old CARD_DECISION/credential limit, not the plan's limit.
+    expect(JSON.stringify(plan(letter)).length).toBeLessThan(12000);
+    expect((await tool("confirm_call_from_card", args, token)).isError).toBe(false);
+    const call = backend.start.mock.calls[0][1];
+    expect(JSON.parse(call.instruction.split("\n").slice(1).join("\n"))).toEqual(plan(letter));
+  });
+  it("prepares at 15:02 and 15:04 and accepts the exact earlier card, never the later plan", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-09T21:02:00Z"));
+    const { token } = await connect();
+    const first = await structured(token, input.clientRequestId);
+    vi.setSystemTime(new Date("2026-11-09T21:04:00Z"));
+    const second = await structured(token, "22222222-2222-4222-8222-222222222222",
+      { ...plan(), goal: "Ask a different question" });
+    expect(second.isError).toBe(false);
+    expect((await rpc("resources/read", { uri: CALL_APPROVAL_RESOURCE })).status).toBe(200);
+    vi.setSystemTime(new Date("2026-11-09T21:04:51Z"));
+    expect((await tool("confirm_call_from_card", decision(first), token)).isError).toBe(false);
+    expect(backend.start.mock.calls[0][1].clientRequestId).toBe(input.clientRequestId);
+  });
+  it("rejects mixed card/draft with a clear plan-changed response", async () => {
+    const { token } = await connect();
+    const first = await structured(token, input.clientRequestId);
+    const second = await structured(token, "22222222-2222-4222-8222-222222222222");
+    const result = await tool("confirm_call_from_card", {
+      ...decision(first), approvalToken: decision(second).approvalToken,
+    }, token);
+    expect(result.structuredContent).toMatchObject({ code: "PLAN_CHANGED", requestNotStarted: true });
+    expect(result.content[0].text).toContain("План изменился");
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+  it("explains expiry with a fresh OAuth credential; never launches", async () => {
+    const { token } = await connect();
+    const claims = credentials.read(token, "access");
+    const prepared = await structured(token, input.clientRequestId);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 601000);
+    const refreshed = credentials.issue({ ...claims, exp: Date.now() + 600000 });
+    const result = await tool("confirm_call_from_card", decision(prepared), refreshed);
+    expect(result.structuredContent).toMatchObject({ code: "CREDENTIAL_EXPIRED", requestNotStarted: true });
+    expect(result.content[0].text).toContain("Срок подтверждения истёк");
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+  it("logs schema code/field/verified UUID but never arbitrary keys, contents, tokens or phone", async () => {
+    const { token } = await connect();
+    const prepared = await structured(token, input.clientRequestId);
+    const args = decision(prepared);
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const result = await tool("confirm_call_from_card", {
+        ...args, decision: "private-invalid-value", "private-key-must-not-appear": "private-value",
+      }, token);
+      expect(result.structuredContent).toMatchObject({
+        code: "INVALID_CARD_ARGUMENTS", fields: expect.arrayContaining([{ field: "decision", rule: "invalid_enum_value" }]),
+      });
+      const output = JSON.stringify(log.mock.calls);
+      expect(output).toContain(input.clientRequestId);
+      for (const secret of [args.confirmation, args.approvalToken, "private-invalid-value",
+        "private-key-must-not-appear", "private-value", input.phoneNumber, "ownerFacts"])
+        expect(output).not.toContain(secret);
+      expect(backend.start).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+  it("rejects tampered HMAC and a credential from another resource", async () => {
+    const { token } = await connect();
+    const prepared = await structured(token, input.clientRequestId);
+    const args = decision(prepared);
+    const [prefix, body, signature] = args.confirmation.split(".");
+    const foreign = new Credentials(config.signingKey, "https://other.test/api/chatgpt/mcp");
+    const signedElsewhere = foreign.issue({ ...credentials.read(args.confirmation, "confirmation") });
+    for (const confirmation of [`${prefix}.${body}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`, signedElsewhere]) {
+      const result = await tool("confirm_call_from_card", { ...args, confirmation }, token);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent.requestNotStarted).toBe(true);
+    }
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+  it("preserves the 12000 aggregate bound and strict plan fields", async () => {
+    const { token } = await connect();
+    for (const value of [
+      { ...plan(), ownerFacts: Array.from({ length: 20 }, () => "x".repeat(500)), sayAsk: Array.from({ length: 10 }, () => "x".repeat(500)) },
+      { ...plan(), unapprovedPermission: true },
+    ]) expect((await structured(token, input.clientRequestId, value as any)).isError).toBe(true);
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+  it("accepts the exact 12000 boundary including native outgoing-source binding", async () => {
+    const { token } = await connect();
+    const value = plan();
+    value.goal += "x".repeat(12000 - JSON.stringify(value).length);
+    expect(JSON.stringify(value)).toHaveLength(12000);
+    backend.prepare = vi.fn(async (_owner, call) => ({ ...call, voiceProvider: "retell",
+      secretaryNumberId: "fixture-line", outgoingContextHash: "a".repeat(64),
+      outgoingSummary: { fromNumber: "+12025550124", scope: "personal", personality: null } }));
+    const prepared = await structured(token, input.clientRequestId, value);
+    expect(prepared.isError).toBe(false);
+    const args = decision(prepared);
+    const claims = credentials.read(args.confirmation, "confirmation");
+    const changedSource = credentials.issue({ ...claims, call: { ...claims.call!, outgoingContextHash: "b".repeat(64) } });
+    const mismatch = await tool("confirm_call_from_card", { ...args, confirmation: changedSource }, token);
+    expect(mismatch.structuredContent.code).toBe("PLAN_CHANGED");
+    expect(backend.start).not.toHaveBeenCalled();
+    expect((await tool("confirm_call_from_card", args, token)).isError).toBe(false);
+    expect(backend.start.mock.calls[0][1]).toMatchObject({
+      outgoingContextHash: "a".repeat(64), secretaryNumberId: "fixture-line", voiceProvider: "retell",
+    });
+  });
+  it("logs backend 400 without claiming the backend was not invoked or leaking its message", async () => {
+    const { token } = await connect();
+    const prepared = await structured(token, input.clientRequestId);
+    backend.start.mockRejectedValueOnce(Object.assign(new Error("private provider data"), { status: 400 }));
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const result = await tool("confirm_call_from_card", decision(prepared), token);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent?.requestNotStarted).not.toBe(true);
+      const output = JSON.stringify(log.mock.calls);
+      expect(output).toContain("backend_start");
+      expect(output).toContain(input.clientRequestId);
+      expect(output).not.toContain("private provider data");
+    } finally { log.mockRestore(); }
   });
 });

@@ -1,7 +1,8 @@
 import express, { type Express, type Request, type Response, type RequestHandler } from "express";
 import { z } from "zod";
 import { activeGrant, Credentials, digest, fail, grantId, grantScopes, markerId, parseScopes,
-  SCOPES, MCP_BASE_SCOPES, type Claims, type MarkerStore, type Scope } from "./security";
+  SCOPES, MCP_BASE_SCOPES, CONFIRMATION_TOKEN_MAX, type Claims, type MarkerStore, type Scope } from "./security";
+import { cardFailure } from "./cardDiagnostics";
 import type { SecretaryBackend } from "./secretary";
 import { registerBrowserIntegration, type BrowserAuth, type AuthorizationRequest } from "./browser";
 import { CallConfirmations } from "./confirmations";
@@ -43,7 +44,7 @@ const CALL = z.object({
 // Binding fields are server-owned, never model inputs.
 const CALL_INPUT = CALL.omit({ secretaryNumberId: true, outgoingContextHash: true, outgoingSummary: true });
 const CARD_DECISION = z.object({
-  confirmation: z.string().max(16000), approvalToken: z.string().max(16000),
+  confirmation: z.string().max(CONFIRMATION_TOKEN_MAX), approvalToken: z.string().max(16000),
   decision: z.enum(["approve", "deny"]),
 }).strict();
 const ID = z.string().min(1).max(256);
@@ -57,7 +58,7 @@ const schemas = {
     .refine(v => !!v.id !== !!v.clientRequestId, "Supply one task locator"),
   get_incoming: z.object({}).strict(),
   prepare_call: CALL_INPUT.extend({ recipient: z.string().trim().min(1).max(200).optional() }),
-  start_call: z.object({ confirmation: z.string().max(16000) }).strict(),
+  start_call: z.object({ confirmation: z.string().max(CONFIRMATION_TOKEN_MAX) }).strict(),
   save_hint_plan: z.object({ plan: callPlanSchema, clientRequestId: z.string().uuid() }).strict(),
   prepare_secretary_plan: z.object({ plan: callPlanSchema, clientRequestId: z.string().uuid() }).strict(),
 };
@@ -88,7 +89,7 @@ const TOOL_INPUTS: Record<Tool, object> = {
       description: "Use the owner's saved Secretary default. The server resolves and displays the actual provider, outgoing line and personality before approval. Do not select a replacement if unavailable." },
     translationLanguage: { type: "string", enum: ["ru", "es"] },
   },
-  start_call: { confirmation: { type: "string" } },
+  start_call: { confirmation: { type: "string", maxLength: CONFIRMATION_TOKEN_MAX } },
   save_hint_plan: { plan: CALL_PLAN_OPENAPI, clientRequestId: { type: "string", format: "uuid" } },
   prepare_secretary_plan: { plan: CALL_PLAN_OPENAPI, clientRequestId: { type: "string", format: "uuid" } },
 };
@@ -443,7 +444,7 @@ export function registerChatGPTIntegration(
 
   if (!config.actions) app.post(`${api}/confirmations/approve`, jsonOwner, ownerAuth, wrap(async (req, res) => {
     if (config.outboundEnabled !== true) return fail(403, "Outbound integration is disabled");
-    const { confirmation } = z.object({ approved: z.literal(true), confirmation: z.string().max(16000) }).strict().parse(req.body);
+    const { confirmation } = z.object({ approved: z.literal(true), confirmation: z.string().max(CONFIRMATION_TOKEN_MAX) }).strict().parse(req.body);
     const claims = await confirmations.approve(confirmation, owner(req));
     res.json({ approved: true, call: claims.call, expiresAt: new Date(claims.exp) });
   }));
@@ -600,18 +601,33 @@ export function registerChatGPTIntegration(
       if (!(mcpTools as readonly string[]).includes(name) && !cardRequest) return res.json({ jsonrpc: "2.0", id: rpc.id,
         result: { isError: true, content: [{ type: "text", text: "Tool is unavailable in this plugin." }] } });
       let callStartAttempted = false;
+      let cardStage = "authentication";
+      let cardClientRequestId: string | null = null;
       try {
         let value: any;
         let meta: object | undefined;
         if (cardRequest) {
           const claims = await claimsFor(req);
           need(claims, "secretary:start");
+          // Correlate only a signature-verified, same-connection draft. Never
+          // decode unsigned payloads or log supplied IDs/credentials.
+          try {
+            const draft = credentials.read((rpc.params?.arguments as { confirmation?: unknown } | undefined)?.confirmation, "confirmation");
+            if (draft.sub === claims.sub && draft.grant === claims.grant && draft.client === claims.client &&
+                z.string().uuid().safeParse(draft.call?.clientRequestId).success)
+              cardClientRequestId = draft.call!.clientRequestId;
+          } catch { /* The normal validation below reports the failure safely. */ }
+          cardStage = "card_arguments";
           const args = CARD_DECISION.parse(rpc.params?.arguments ?? {});
+          cardStage = "card_approval";
           const decision = await cardApproval.decide(claims, args.confirmation, args.approvalToken, args.decision);
           if (!decision.approved) value = { status: "denied", note: "No call was started." };
           else {
+            cardStage = "call_arguments";
+            const call = CALL.parse(decision.call);
             callStartAttempted = true;
-            const started = await backend.start(claims.sub, CALL.parse(decision.call));
+            cardStage = "backend_start";
+            const started = await backend.start(claims.sub, call);
             value = { ...started, task_id: started.task.id, asynchronous: true,
               note: "Нажмите «Получить итог звонка» после завершения. Это чтение существующего поручения, не повторный звонок." };
           }
@@ -648,12 +664,17 @@ export function registerChatGPTIntegration(
       } catch (error: any) {
         const errorStatus = error instanceof z.ZodError ? 400 : Number(error?.status) || 503;
         console.info(`[TalkHint MCP tool] name=${name} result=error status=${errorStatus}`);
-        if (error?.status === 401) res.set("WWW-Authenticate", challenge);
-        const authenticate = error?.status === 401 ? challenge :
+        const cardDiagnostic = cardRequest ? cardFailure(error, cardStage) : undefined;
+        if (cardDiagnostic) console.info("[TalkHint card approval failure] " + JSON.stringify({
+          status: errorStatus, code: cardDiagnostic.code, check: cardDiagnostic.check,
+          validation: cardDiagnostic.validation, clientRequestId: cardClientRequestId,
+          callStartAttempted,
+        }));
+        const authenticate = error?.status === 401 && cardDiagnostic?.code !== "CREDENTIAL_EXPIRED" ? challenge :
           error?.requiredScopes ? scopeChallenge(error.requiredScopes) :
           error?.requiredScope ? scopeChallenge(error.requiredScope) : undefined;
         if (authenticate) res.set("WWW-Authenticate", authenticate);
-        result = { isError: true, content: [{ type: "text", text: error instanceof z.ZodError ? "Invalid arguments" :
+        result = { isError: true, content: [{ type: "text", text: cardDiagnostic ? cardDiagnostic.note : error instanceof z.ZodError ? "Invalid arguments" :
           error?.status && error.status < 500 ? error.message :
             "Operation unavailable; check the existing task before trying again." }],
           ...((name as string) === "get_call_result" ? { structuredContent: {
@@ -661,11 +682,13 @@ export function registerChatGPTIntegration(
               errorStatus === 404 ? "TASK_NOT_FOUND" : errorStatus === 400 ? "INVALID_LOCATOR" : "RESULT_UNAVAILABLE",
             retryReadOnly: true,
           } } : {}),
-          ...(cardRequest && !callStartAttempted && [401, 403].includes(error?.status) ? {
+          ...(cardDiagnostic && !callStartAttempted ? {
             structuredContent: {
-              code: "CALL_APPROVAL_REJECTED",
+              code: cardDiagnostic.code,
+              check: cardDiagnostic.check,
+              fields: cardDiagnostic.validation,
               requestNotStarted: true,
-              note: "This confirmation request did not invoke the call backend. Check for an existing task first. Renew authorization if needed, then prepare the same assignment with the SAME clientRequestId and explicitly confirm the new card. Do not redial an existing task.",
+              note: cardDiagnostic.note,
             },
           } : {}),
           ...(authenticate ? { _meta: { "mcp/www_authenticate": [authenticate] } } : {}) };

@@ -25,7 +25,7 @@ export class CardApproval {
     const capability = this.credentials.read(approvalToken, "card-approval");
     if (capability.sub !== owner.sub || capability.grant !== owner.grant ||
       capability.client !== owner.client || capability.approvalFor !== digest(confirmation))
-      return fail(403, "Card approval does not belong to this connection and draft");
+      return fail(403, "Card approval does not belong to this connection and draft", "PLAN_CHANGED", "card_draft_binding");
     await activeGrant(this.store, capability);
     const { claims, approved } = await this.confirmations.inspect(confirmation, owner.sub);
     if (claims.grant !== owner.grant || claims.client !== owner.client)
