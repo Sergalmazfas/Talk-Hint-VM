@@ -251,9 +251,28 @@ describe("Retell API migration/configuration boundary", () => {
     expect(net.fetch.mock.calls[0][0]).toBe("https://api.retellai.com/v2/list-agents?limit=100");
     expect(net.fetch.mock.calls[0][1].method).toBe("POST");
     expect(new URL(net.fetch.mock.calls[1][0]).searchParams.get("pagination_key")).toBe("next-page");
-    expect(JSON.parse(net.fetch.mock.calls[1][1].body)).toEqual({ filter_criteria: { channel: { op: "eq", value: "voice" } } });
+    for (const [, init] of net.fetch.mock.calls) {
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual({ filter_criteria: { channel: { type: "string", op: "eq", value: "voice" } } });
+    }
+    expect(net.fetch).toHaveBeenCalledTimes(2);
   });
-  it.each([401, 402, 403, 429, 500])("categorizes HTTP %s without echoing raw provider secrets", async status => {
+  it("satisfies the Retell StringFilter contract before any call or agent mutation", async () => {
+    vi.stubEnv("RETELL_API_KEY", "test-key");
+    const net = { fetch: vi.fn(async (url: any, init: any) => {
+      expect(new URL(url).pathname).toBe("/v2/list-agents");
+      const filter = JSON.parse(init.body).filter_criteria.channel;
+      // Reproduce the provider's rejection of the former, untyped payload.
+      return new Response(JSON.stringify(filter.type === "string"
+        ? { items: [], has_more: false } : { message: "Invalid StringFilter" }),
+      { status: filter.type === "string" ? 200 : 400 });
+    }), socket: vi.fn() };
+    const api = new RetellApi(net as any);
+    await expect(api.listAgents()).resolves.toEqual([]);
+    expect(net.fetch).toHaveBeenCalledTimes(1);
+    expect(net.socket).not.toHaveBeenCalled();
+  });
+  it.each([400, 401, 402, 403, 429, 500])("categorizes HTTP %s without echoing raw provider secrets", async status => {
     vi.stubEnv("RETELL_API_KEY", "test-key");
     const api = new RetellApi({ fetch: vi.fn(async () => new Response('{"message":"secret-provider-echo"}', { status })), socket: vi.fn() } as any);
     const e = await api.request("/list-voices").catch(e => e);

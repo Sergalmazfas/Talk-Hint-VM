@@ -58,7 +58,9 @@ export class RetellApi {
     for (let page = 0; page < 20; page++) {
       const params = new URLSearchParams({ limit: "100", ...(pagination_key ? { pagination_key } : {}) });
       const data = await this.request(`/v2/list-agents?${params}`, {
-        filter_criteria: { channel: { op: "eq", value: "voice" } },
+        // Retell's StringFilter requires its discriminator, even though the
+        // prose documentation example omits it. Missing type returns HTTP 400.
+        filter_criteria: { channel: { type: "string", op: "eq", value: "voice" } },
       });
       if (!Array.isArray(data.items) || typeof data.has_more !== "boolean")
         throw new RetellApiError(503, "Retell: несовместимый формат списка агентов");

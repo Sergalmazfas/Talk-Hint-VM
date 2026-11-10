@@ -1,0 +1,31 @@
+{
+  "status": "proposed",
+  "proposer": "Нина",
+  "actualAuthor": "Replit",
+  "acceptedBy": null,
+  "writtenToProductionBooks": false,
+  "lessons": [
+    {
+      "employee": "Тихон",
+      "source": "docs/retell-string-filter-dev-review.md",
+      "whatWas": "Кнопка подтверждения ChatGPT доходила до сервера, но ошибка общего клиента Retell скрывалась под backend_start.",
+      "whatLearned": "HTTP 400 запроса списка до создания задачи может выглядеть как отказ подтверждения; callStartAttempted не доказывает дозвон.",
+      "nextTime": "Проверять фактический контракт read-only операции и безопасные коды этапов; при неизвестном исходе искать существующую задачу по UUID, не повторять звонок.",
+      "expectedResult": "0 автоматически повторённых звонков при неизвестном исходе; 100% выводов о дозвоне подкреплены событием провайдера или сохранённой задачей."
+    },
+    {
+      "employee": "Глеб",
+      "source": "docs/retell-string-filter-dev-review.md",
+      "whatWas": "В пакете действий встроенного чата изменился общий клиент Retell, используемый также ChatGPT-поручениями.",
+      "whatLearned": "Пример в документации может расходиться с обязательными полями OpenAPI; тест должен проверять контракт, а не повторять ошибочный пример.",
+      "nextTime": "Для изменений общих интеграций проверять потребителей и обязательные поля схемы, отдельно read-only проверку и реальный звонок.",
+      "expectedResult": "100% запросов list-agents содержат type/string, op/eq, value/voice; 0 созданных или изменённых агентов при проверке списка."
+    }
+  ],
+  "journalProposal": {
+    "status": "proposed",
+    "title": "Восстановлен обязательный StringFilter Retell перед запуском Кати",
+    "expectedResult": "0 HTTP 400 из-за отсутствия type в list-agents; 0 платных звонков в автоматических проверках.",
+    "source": "docs/retell-string-filter-dev-review.md"
+  }
+}

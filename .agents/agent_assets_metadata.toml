@@ -4541,3 +4541,17 @@ mtime_ms = 1794262475295
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dd70a4e5-dc68-4d92-8fe0-b7edb54c133c/58125d6f-1f6d-46d9-b17a-260b6be3fa91"
 storage_version_token = "1794262480437205"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "2m-K--BlFgvAinbBwdN-p"
+uri = "file://generated-artifacts/TalkHint_Retell_StringFilter_Dev_Clavdiy_2026-11-10.zip"
+type = "unspecified"
+title = "Retell — исправление запроса, пакет Клавдию"
+description = "Dev-правка обязательного поля фильтра, тесты, отчёт, diff и proposed-уроки. 4048 тестов прошли, 0 ошибок; production и звонки не изменялись."
+logical_id = "ec704535-ee65-46c5-b8c5-27272929fc92"
+content_hash = "sha256:0e8c836bfd4e6de6e44eb30e192150c730e9fedcb72a2af5de655b2195a50a7d"
+size = 236756
+mtime_ms = 1794298066613
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/ec704535-ee65-46c5-b8c5-27272929fc92/8abfece3-4239-43ee-a466-49f276ad78b9"
+storage_version_token = "1794298079558146"
+content_type = "application/octet-stream"
