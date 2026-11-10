@@ -42,7 +42,7 @@ describe("v3 process plan/fact", () => {
     expect(mail.body).toContain("подтверждено: 14");
     expect(mail.body).toContain("обычно 2154 / в 95% случаев до 3617 мс");
     expect(mail.body).toContain("Проверка вернула разбор");
-    expect(mail.body).not.toContain("#16");
+    expect(mail.body).toMatch(/^QA не подтвердила: #16:/);
     expect(mail.body).not.toContain("Причина по коду");
     expect(mail.body).not.toContain("100%");
     expect(renderProcessLetter({ synthetic: true }).body).not.toContain("ПЯТЬ ВОПРОСОВ");
@@ -64,14 +64,14 @@ describe("v3 process plan/fact", () => {
       expect(processReport({ process_rubric: { ...process_rubric, ...patch } }).percent).toBeNull();
     }
   });
-  it("keeps a short refusal but leaves hint-specific QA reasons in the full report", () => {
+  it("puts QA disagreement at the top of the per-call letter", () => {
     const mail = renderProcessLetter({ qa_status: "QA: расхождения не устранены",
       qa_issues: ["#5: ошибочная — неподтверждённое списание денег"],
       deterministic: { recorded_attempts: 17, with_recorded_text: 14, sent: 14,
         acknowledged: 14, hints_ui_claimed: 11, translations_ui_claimed: 11,
         dropped: 3, drop_reasons: { cooldown: 1 }, stt_final_to_ack_ms: { p50: 2217, p95: 5136, samples: 14 } } });
     expect(mail.body).toContain("Проверка вернула разбор");
-    expect(mail.body).not.toContain("#5: ошибочная");
+    expect(mail.body).toMatch(/^QA не подтвердила: #5: ошибочная/);
     expect(mail.body).toContain("Попыток 17 → отправлено 14 → показано 11");
     expect(mail.subject).toContain("до экрана дошло 11 из 14");
     expect(mail.body).not.toContain("QA: QA:");
@@ -85,7 +85,7 @@ describe("v3 process plan/fact", () => {
     expect(headings).toEqual(["ВОРОНКА — ЦИФРЫ ПРОГРАММЫ", "ГДЕ СЛОМАЛОСЬ", "ЧТО УЖЕ ПРОБОВАЛИ", "НУЖНО РЕШЕНИЕ"]);
     expect(body).not.toContain("owner-calls-v5");
     expect(body).not.toContain("secret technical finding");
-    expect(body).not.toContain("event_id");
+    expect(body).toMatch(/^QA не подтвердила: event_id #777/);
     expect(report.qa_issues[0]).toContain("#777");
   });
   it("does not call a failed analysis a QA return or invent its missing diagnostics", () => {

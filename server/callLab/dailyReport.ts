@@ -35,7 +35,8 @@ export function dueHintDay(now: Date) {
 }
 export function renderHintDaily(...args: Parameters<typeof renderLegacyHintDaily>) {
   const letter = renderLegacyHintDaily(...args);
-  const reports = args[1].filter(row => row.report?.action_delivery === "daily")
+  const reports = args[1].filter(row => row.report?.action_delivery === "daily" ||
+    row.report?.action_summary_delivery === "daily")
     .flatMap(row => row.report.action_reports ?? []);
   const lines = reports.map((r: any) => [
     `${r.role}: ${r.assigned}`, `Итог: ${r.outcome === "completed" ? "выполнено" : r.outcome === "partial" ? "частично" : "не выполнено"}`,

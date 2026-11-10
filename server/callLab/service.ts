@@ -160,8 +160,11 @@ export async function hintLabTick(pool: Pool, dependencies: {
       const needsDecision = result.product_followup.issues.some((i: any) => i.decision === "awaiting_owner");
       if (needsDecision) for (const r of result.action_reports)
         r.needsOwner = ["Есть предложения, ожидающие решения владельца; см. раздел решений этого отчёта."];
-      result.action_delivery = result.action_reports.length ?
+      result.action_summary_delivery = result.action_reports.length ?
         reportDelivery(result.action_reports, result.execution === "analysis_not_completed") : "per_call";
+      // This pipeline is scoped to the owner's personal calls. An ordinary
+      // failure/QA return may also enter the daily digest, never replace mail.
+      result.action_delivery = result.action_summary_delivery === "immediate" ? "immediate" : "per_call";
       await store.finish(key, source, result);
       // Existing per-call execution journal, not an independent product catalogue.
       const decisions = result.product_followup.issues.filter((i: any) => i.decision === "awaiting_owner").length;

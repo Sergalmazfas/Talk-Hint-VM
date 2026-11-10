@@ -16,6 +16,7 @@ type Row = {
   job_updated: string | Date | null; execution: string | null; qa_status: string | null;
   mail_status: string | null; mail_updated: string | Date | null;
   action_delivery?: string | null;
+  action_summary_delivery?: string | null;
   lab_mode?: string; has_report?: boolean;
 };
 export type Incident = {
@@ -70,9 +71,11 @@ export function detectHintIncident(row: Row, now = Date.now()): Incident | null 
     return { code: "ANALYSIS_DELAY", lastStep: "Разбор начат",
       expected: "Результат разбора и QA", reason: "Нет сохранённого результата после технического тайм-аута." };
   if (row.job_status !== "report_ready") return null;
-  // Persisted ordinary failures are intentionally routed to the daily report.
-  // Technical queue/analysis timeouts above remain urgent.
-  if (row.action_delivery === "daily") return null;
+  // Ordinary QA failures are already explained in the per-call letter and
+  // additionally in the digest. Do not send a duplicate QA warning; the
+  // independent 10-minute missing-mail deadline above still applies.
+  // Keep the old field for historical reports.
+  if (row.action_delivery === "daily" || row.action_summary_delivery === "daily") return null;
   // The consolidated per-call outbox sends an urgent report immediately.
   // Give that existing attempt its normal delivery grace, not a second mail.
   if (row.action_delivery === "immediate" && row.mail_status !== "sent_confirmed" &&
@@ -156,6 +159,7 @@ export async function hintWatchdogTick(pool: Pool, configuration: () => Config,
       j.key AS job_key,j.status AS job_status,j.created_at AS job_created,j.updated_at AS job_updated,
       j.report->>'execution' AS execution,j.report->>'qa_status' AS qa_status,
       j.report->>'action_delivery' AS action_delivery,
+      j.report->>'action_summary_delivery' AS action_summary_delivery,
       o.status AS mail_status,o.updated_at AS mail_updated
       FROM (${ownerCallsSql}) c
       LEFT JOIN call_lab_jobs j ON j.call_sid=c.call_sid AND j.owner_id=$1 AND j.environment=$3

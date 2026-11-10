@@ -4569,3 +4569,17 @@ mtime_ms = 1794337124887
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/827aa0a2-9f1a-4085-bb3f-487bfa6ac077/b291c18c-ea70-47ac-a2ab-d033a6933a9e"
 storage_version_token = "1794337136798051"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "C6RguITQ7P0oqg_ob2_si"
+uri = "file://generated-artifacts/TalkHint_Hint_Owner_PerCall_Mail_QA_Dev_2026-11-10.zip"
+type = "unspecified"
+title = "Hint — исправление доставки писем"
+description = "Правка к принятому пакету: письмо после каждого личного звонка, причина QA сверху, сводка дополнительно. Diff, исходники и результаты полного прогона."
+logical_id = "bf4f375f-2646-4d5e-a0f7-9f693d1e7762"
+content_hash = "sha256:1f8782e04d4da4df2111fa5157d15ecd57295de579e76110ec241881d2940419"
+size = 263894
+mtime_ms = 1794340269086
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bf4f375f-2646-4d5e-a0f7-9f693d1e7762/3de3cd51-52fd-4931-ae77-cf58973b3eb7"
+storage_version_token = "1794340279249439"
+content_type = "application/octet-stream"
