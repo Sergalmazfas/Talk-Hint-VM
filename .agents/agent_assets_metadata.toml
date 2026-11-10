@@ -4555,3 +4555,17 @@ mtime_ms = 1794298066613
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/ec704535-ee65-46c5-b8c5-27272929fc92/8abfece3-4239-43ee-a466-49f276ad78b9"
 storage_version_token = "1794298079558146"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "BOZFGXPb-z8Pe9jZ7j7TD"
+uri = "file://generated-artifacts/TalkHint_Hint_Opening_ShortQuestions_Mail10min_Dev_Clavdiy_2026-11-10.zip"
+type = "unspecified"
+title = "Hint: Dev-пакет для Клавдия"
+description = "Стартовая подсказка из плана, короткие вопросы, контроль письма через 10 минут. Код, патч, отчёт, proposed-уроки и результаты полного прогона."
+logical_id = "827aa0a2-9f1a-4085-bb3f-487bfa6ac077"
+content_hash = "sha256:d132b3bf4f2837c7851f17551aed360a13208d2e3386e19daaf50c5ea62a83f1"
+size = 331551
+mtime_ms = 1794337124887
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/827aa0a2-9f1a-4085-bb3f-487bfa6ac077/b291c18c-ea70-47ac-a2ab-d033a6933a9e"
+storage_version_token = "1794337136798051"
+content_type = "application/octet-stream"

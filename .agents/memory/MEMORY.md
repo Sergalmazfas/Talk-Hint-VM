@@ -20,6 +20,7 @@
 - [Diagnostic recording consent](diagnostic-recording-scope.md) — admin flag is not participant consent; unverified recording stays blocked without blocking voice.
 - [Deepgram Flux (v2) STT](deepgram-flux-stt.md) — Flux owns turn detection (TurnInfo events); gate is a thin commitTurn finalizer; μ-law 8kHz native; no KeepAlive; eager off.
 - [Production rollout / DB schema strategy](prod-rollout-strategy.md) — Reserved VM + managed PG: prod schema goes via Publish flow, NOT prod-migrate.ts; Twilio sig check force-enabled in prod.
+- [Проверка production-БД](production-db-identity.md) — отсутствие локального PROD_DATABASE_URL не доказывает недоступность; сначала узкая read-only сверка известного объекта.
 - [iOS XcodeGen source globbing](ios-xcodegen-sources.md) — new .swift files under ios/TalkHint auto-included via project.yml; no pbxproj edits, prefer one file per VC.
 - [Web has no call history view](web-no-call-history.md) — only iOS renders /api/calls; talkhint/ui has Contacts + live-call only, React client has none.
 - [Write-health alerter conventions](write-health-alerter.md) — checkWriteHealthOnce return counts only failure alerts (not recoveries); recovery needs NEW writeSuccesses + sustained window.

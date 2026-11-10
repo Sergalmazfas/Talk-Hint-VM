@@ -22,7 +22,9 @@ import { cardsForCall, profileForCall } from "./callProfiles/policy";
 import { handleIncomingSocket } from "./incomingSecretary/runtime";
 import { handleIncomingDevSocket } from "./incomingSecretary/devMicrophone";
 import { confirmedSecretaryOwnerName } from "./secretary/ownerIdentity";
-import { db } from "./db";
+import { db, pool } from "./db";
+import { SavedPlanOpening, claimSavedPlanOpening } from "./callPlans/opening";
+import { prepareSavedHintOpening } from "./prepare";
 import { pendingCalls } from "@shared/schema";
 import type { DialogueEntry, DialogueLibrary } from "@shared/schema";
 import { eq } from "drizzle-orm";
@@ -1584,6 +1586,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // changes); goalType mirrors the GoalEngine's last reported goalType.
     let callGoalText = "";
     let preparedPlanContext = "";
+    const savedPlanOpening = new SavedPlanOpening();
     let callGoalType: GoalType = "other";
     const HINT_COOLDOWN_MS = 1500;         // Block second hint for 1.5 sec
     
@@ -1804,6 +1807,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     
     // Utterance Gate - wait for end of speech before generating hints
     const utteranceGate = new UtteranceGate(async (speaker, text, utteranceId, confidence) => {
+      // An opening generated after conversation has begun is no longer useful.
+      savedPlanOpening.invalidate();
       // ===== ANTI-ECHO: drop the same speech echoed onto the opposite track =====
       // On speakerphone the mic captures the remote audio (and vice versa), so the
       // same words get transcribed on BOTH Deepgram tracks. Keep the first, drop the echo.
@@ -3082,6 +3087,34 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                   setUserGoal(streamUserId, parsed.data.goal);
                   callGoalText = parsed.data.goal;
                 }
+                const owner = streamUserId, sid = callSid, plan = parsed.data;
+                // Do not block STT or live hint generation on this PREPARE call.
+                void callSettingsReady.then(() => savedPlanOpening.start({ id: snapshot.id, plan }, {
+                  current: async () => {
+                    const settings = await storage.getUserCallSettings(owner);
+                    callSettings = settings;
+                    return !streamClosed && streamUserId === owner && callSid === sid &&
+                      getUserGoal(owner) === plan.goal && settings.liveHintsEnabled;
+                  },
+                  claim: async () => !!pool && claimSavedPlanOpening(pool, owner, sid, snapshot.id),
+                  generate: prepareSavedHintOpening,
+                  send: (opening, planId) => {
+                    // Existing iOS suggestion protocol: bottom Hint banner, no
+                    // new native event required. Opening is not a guest turn.
+                    uiBroadcast({ type: "suggestion", en: opening.phraseEn,
+                      translation: callSettings.translationEnabled ? opening.translation : "",
+                      source: "prepared_opening", planId, callSid: sid, utteranceId: 0 });
+                  },
+                  record: (status, planId) => {
+                    log(`[CallPlanOpening] planId=${planId} status=${status}`, "websocket");
+                    // Atomic merge: do not overwrite live telemetry/metadata.
+                    void pool?.query(`UPDATE calls SET metadata=coalesce(metadata,'{}'::jsonb)||$3::jsonb
+                      WHERE user_id=$1 AND call_sid=$2`, [owner, sid, JSON.stringify({
+                        preparedOpening: { planId, status, at: new Date().toISOString(),
+                          delivery: status === "sent" ? "server_broadcast_not_display_proof" : "not_sent" },
+                      })]).catch(() => log("[CallPlanOpening] status persistence unavailable", "websocket"));
+                  },
+                })).catch(() => log("[CallPlanOpening] unavailable; live hints unchanged", "websocket"));
               }).catch(() => log("[CallPlan] snapshot unavailable; voice unchanged", "websocket"));
               callSettingsReady = Promise.all([callSettingsReady, planReady]).then(() => {});
 

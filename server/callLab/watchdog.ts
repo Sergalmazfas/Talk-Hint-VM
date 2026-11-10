@@ -7,7 +7,7 @@ import { ownerCallsSql, labRelease } from "./policy";
 // Technical grace periods, not approved business deadlines or quality KPIs.
 export const watchdogPolicy = {
   pollMs: 15_000, missingEventMs: 60_000, queuedMs: 120_000,
-  analysisMs: 11 * 60_000, secretaryQueuedMs: 10 * 60_000, mailMs: 120_000, scanLimit: 200,
+  analysisMs: 11 * 60_000, secretaryQueuedMs: 10 * 60_000, mailMs: 120_000, hintMailDeadlineMs: 10 * 60_000, scanLimit: 200,
 };
 type Config = { environment: string; owner?: string; allowed: boolean };
 type Row = {
@@ -49,6 +49,14 @@ export function detectHintIncident(row: Row, now = Date.now()): Incident | null 
   if (!row.ended_at) return older(row.closed_at, watchdogPolicy.missingEventMs, now)
     ? { code: "CALL_END_MISSING", lastStep: "Зафиксировано закрытие Hint",
       expected: "Подтверждённое завершение звонка", reason: "Событие завершения не сохранено за время ожидания." } : null;
+  // Owner-approved deadline applies even when ordinary QA failures were routed
+  // to the morning report. Do not accept a saved report as proof of an email.
+  if (row.lab_mode === "hint" && row.mail_status !== "sent_confirmed" &&
+      older(row.ended_at, watchdogPolicy.hintMailDeadlineMs, now))
+    return { code: "HINT_MAIL_10_MIN", lastStep: row.job_status === "report_ready"
+      ? "Разбор сохранён; письмо не подтверждено" : "Звонок Hint завершён",
+      expected: "Подтверждение письма владельцу в течение 10 минут",
+      reason: "После звонка прошло 10 минут, но отправка письма не подтверждена. QA и доставка проверяются отдельно; повтор звонка или разбора не запускался." };
   if (!row.job_key) return older(row.ended_at, watchdogPolicy.missingEventMs, now)
     ? { code: "JOB_MISSING", lastStep: "Звонок завершён",
       expected: "Задание лаборатории", reason: "Задание не появилось за время ожидания." } : null;
@@ -164,7 +172,11 @@ export async function hintWatchdogTick(pool: Pool, configuration: () => Config,
       scanned.add(callRef);
       const issue = detectHintIncident(row, now);
       if (!issue) continue;
-      const id = createHash("sha256").update(JSON.stringify([key, row.call_sid, issue.code])).digest("hex");
+      // A previously submitted warning about this same call is the owner
+      // notification; a new deadline must not create another ambiguous send.
+      const notified = issue.code === "HINT_MAIL_10_MIN" ? Object.entries(state).find(([, e]) =>
+        e.callRef === callRef && ["sending", "unknown", "needs_review", "sent_confirmed"].includes(e.delivery)) : undefined;
+      const id = notified?.[0] ?? createHash("sha256").update(JSON.stringify([key, row.call_sid, issue.code])).digest("hex");
       active.add(id);
       state[id] ??= { ...issue, callRef, detectedAt: at, lastSeenAt: at, delivery: "prepared" };
       state[id].lastSeenAt = at;

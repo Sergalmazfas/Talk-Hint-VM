@@ -20,6 +20,18 @@ interface CommitResult {
 // Turns shorter than this are ignored (filler like "ok", "mhm").
 const MIN_CHARS = 10;
 
+/** ASR may omit punctuation. Only meaningful questions bypass the short-turn
+ * guard; a greeting/backchannel with a question mark is still not a question
+ * about the owner's assignment. No timing or audio buffering is added. */
+export function isShortGuestQuestion(text: string): boolean {
+  const normalized = text.toLowerCase().trim().replace(/[?!¿？.,;:!"'…]/g, "").replace(/\s+/g, " ").trim();
+  if (/^(?:uh-?huh|uh huh|mhm|mm-hmm|hmm|hello|hi|hey|okay|ok|yes|yeah|yep|no|got it|correct|угу|ага|алло|привет|да|нет|ладно|хорошо)$/.test(normalized)) return false;
+  return /[?？]/.test(text) ||
+    /^(?:(?:how|when|which|what|where|who|why|whose)(?:\s|$)|(?:can|could|would|will|is|are|do|does|did)\s+\S)/i.test(normalized) ||
+    /^(?:сколько|когда|какой|какая|какое|какие|где|куда|кто|зачем|почему|как)(?:\s|$)/i.test(normalized) ||
+    /^(?:cuánto|cuándo|cuál|dónde|qué|cómo)(?:\s|$)/i.test(normalized);
+}
+
 export class UtteranceGate {
   private states: Map<string, TurnState> = new Map();
   private onGenerate: (speaker: Speaker, text: string, utteranceId: number, confidence?: number) => void;
@@ -53,7 +65,7 @@ export class UtteranceGate {
       return { shouldGenerate: false, reason: "empty", text: "", utteranceId: state.utteranceId };
     }
 
-    if (trimmed.length < MIN_CHARS) {
+    if (trimmed.length < MIN_CHARS && !(speaker === "GST" && isShortGuestQuestion(trimmed))) {
       console.log(`[utteranceGate] speaker=${speaker} event=end_of_turn len=${trimmed.length} generate=false reason=min_chars`);
       return { shouldGenerate: false, reason: "min_chars", text: trimmed, utteranceId: state.utteranceId };
     }

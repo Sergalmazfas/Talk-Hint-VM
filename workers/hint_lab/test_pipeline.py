@@ -88,6 +88,9 @@ class FlowTests(unittest.TestCase):
         self.assertIn("P.PREP", mocked.call_args_list[0].args[1])
         self.assertIn("НЕ готовый ответ", mocked.call_args_list[0].args[1])
         self.assertIn("Независимо проверь раздел P.PREP", mocked.call_args_list[1].args[1])
+        for call in mocked.call_args_list[:2]:
+            self.assertIn("только Guest/CALLER, не Owner/HON", call.args[1])
+            self.assertIn("Вопросы Owner не входят", call.args[1])
 
     def test_semantic_preparation_is_structured_and_seen_by_existing_qa(self):
         source = copy.deepcopy(SOURCE)

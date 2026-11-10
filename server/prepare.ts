@@ -9,6 +9,22 @@
 
 export const PREPARE_MODEL = "gpt-5.6-sol";
 
+import { savedPlanOpeningRequest, type PlanOpening } from "./callPlans/opening";
+import type { CallPlan } from "../shared/callPlan";
+
+/** Existing PREPARE provider/format, but no session history, reset or goal
+ * mutation. Invoked only by the live saved-Hint-plan path, not by plan reads. */
+export async function prepareSavedHintOpening(plan: CallPlan): Promise<PlanOpening> {
+  const raw = await callSol(PREPARE_SYSTEM_PROMPT + OPENING_FORMAT_RULES, [
+    { role: "user", content: savedPlanOpeningRequest(plan) },
+  ]);
+  const parsed = parseJsonLoose(raw);
+  if (!parsed || typeof parsed.opening_phrase_en !== "string" || !parsed.opening_phrase_en.trim())
+    throw new PrepareUnavailableError("Не удалось подготовить первую фразу из плана.");
+  return { phraseEn: parsed.opening_phrase_en.trim(),
+    translation: typeof parsed.translation === "string" ? parsed.translation.trim() : "" };
+}
+
 // Fixed system prompt (owner-approved wording; do not tweak casually).
 export const PREPARE_SYSTEM_PROMPT = `You are TalkHint Call Preparation Assistant.
 

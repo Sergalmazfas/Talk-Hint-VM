@@ -30,6 +30,30 @@ beforeEach(() => {
 });
 
 describe("UtteranceGate.commitTurn", () => {
+  it.each(["How much?", "How much", "When?", "When", "Which one?", "Which one", "At two?", "Куда?", "Где", "Cuánto?"])(
+    "keeps a short guest question: %s", text => {
+      const { gate, onGenerate } = makeGate();
+      expect(gate.commitTurn(CALL, "GST", text).shouldGenerate).toBe(true);
+      expect(onGenerate).toHaveBeenCalledTimes(1);
+    });
+  it.each(["uh-huh", "hello", "hello?", "okay", "okay?", "mhm", "Got it.", "Correct", "угу", "is", "can"])(
+    "still filters a short reaction/greeting: %s", text => {
+      const { gate, onGenerate } = makeGate();
+      expect(gate.commitTurn(CALL, "GST", text).reason).toBe("min_chars");
+      expect(onGenerate).not.toHaveBeenCalled();
+    });
+  it("does not change owner filtering and still deduplicates short guest questions", () => {
+    const { gate, onGenerate } = makeGate();
+    expect(gate.commitTurn(CALL, "HON", "When?").shouldGenerate).toBe(false);
+    expect(gate.commitTurn(CALL, "GST", "When?").shouldGenerate).toBe(true);
+    expect(gate.commitTurn(CALL, "GST", "When?").reason).toBe("duplicate");
+    expect(onGenerate).toHaveBeenCalledTimes(1);
+  });
+  it.each(["Got it. Correct. Yes.", "Jade, you can ask for a working."])(
+    "keeps the actual saved Guest turns from the November 10 call unchanged: %s", text => {
+      const { gate } = makeGate();
+      expect(gate.commitTurn(CALL, "GST", text).shouldGenerate).toBe(true);
+    });
   it("fires onGenerate for a normal turn and returns shouldGenerate=true", () => {
     const { gate, onGenerate } = makeGate();
 
