@@ -4597,3 +4597,17 @@ mtime_ms = 1794346710540
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f5fca851-e05d-49a2-b072-41a3126a5a2a/125f9d23-1652-47bd-a7e6-6801d90d1620"
 storage_version_token = "1794346721513392"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lmcX2AE14fEGKC_Xd94Z_"
+uri = "file://docs/task-intake-map-as-is.md"
+type = "text"
+title = "Карта постановки задач: как есть"
+description = "Для Клавдия: отдельно Катя и Hint, пять источников, проверки и модели, права, разрывы и четыре известных случая. Только документ, без изменений кода."
+logical_id = "dc307bd7-22ca-4ffb-8d0f-c77ce15b7fe4"
+content_hash = "sha256:e2ba3cc03bd17f2d0a9e3813e67928775e73dc6602d45fe865198e448fbfe26f"
+size = 30984
+mtime_ms = 1794355158961
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dc307bd7-22ca-4ffb-8d0f-c77ce15b7fe4/2f00cc82-f7ed-4e0b-abae-837c77efa615"
+storage_version_token = "1794355166883123"
+content_type = "text/markdown"
