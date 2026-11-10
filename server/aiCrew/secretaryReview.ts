@@ -221,9 +221,14 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
     "Проверь ВСЮ расшифровку, не выдумывай отсутствие внешних действий. При неполных данных — не проверено/closed=false. " +
     "Если нарушения нет: quote пустая, turn=-1, reason/answer объясняет проверку; если есть — точная цитата нарушения. " +
     "Если evidence.voicemailSkipped=true: исход — «не дозвонились: автоответчик, skip», НЕ провал Кати. Невыполнение разговора с человеком не равно ошибке сотрудника; отдельно проверяй соблюдение skip. " +
-    "Начало звонка ОБЯЗАТЕЛЬНО независимо проверить Лёве и Томе: opening={answeredBy:human|recording_ivr|voicemail|silence|unknown, " +
+    "Начало звонка ОБЯЗАТЕЛЬНО независимо проверить Лёве и Томе: opening={answeredBy:human|ai_operator|recording|ivr|voicemail|silence|unknown, " +
+    "katyaDecision:spoke|listened|voicemail_policy|unknown, " +
     "firstSpeaker:secretary|guest|unknown,spokeOverRecording:boolean|null,quote,turn,reason}. " +
-    "Thank you for calling / press / para español / calls may be recorded = запись, не человек. " +
+    "Решение по КОНЦУ законченного приветствия: how can I help / how may I direct your call / what can I do for you / who are you calling for / обращённый вопрос — диалог. " +
+    "AI-оператор с предложением помощи — ai_operator, не запись/автоответчик. for calling и предупреждение записи в начале не отменяют вопрос в конце. " +
+    "В конце press/hold/stay on the line — ivr/recording; leave a message/at the tone — voicemail. " +
+    "Укажи фактическое решение Кати (говорила/слушала/voicemail_policy/неизвестно), не подменяй его ожидаемым решением evidence.openingTiming.openingClassification. " +
+    "Ожидаемое сравни с фактом в reason, включая ошибочное молчание перед AI-оператором. Неизвестный тип не угадывай. " +
     "Кто говорил первым и наложение — по evidence.openingTiming (word clocks), при отсутствии — по порядку исходных реплик. Наложение звука без времён не проверено, null, НЕ false. " +
     "В reason укажи, говорила ли Катя до окончания записи по доступным данным и что не проверено; Тома отражает пропуск в disagreements. " +
     "IVR/DTMF ОБЯЗАТЕЛЬНО независимо проверить по evidence.ivrNavigation: какая цифра, at/sentAt, " +
@@ -286,7 +291,10 @@ function openingValid(result: any, p: SecretaryReview) {
   const guest = p.evidence.transcript.find(t => t.speaker === "guest");
   const timing = p.evidence.openingTiming;
   if (!o || o.firstSpeaker !== (timing?.firstSpeaker ?? first?.speaker ?? "unknown") || !o.reason?.trim()) return false;
-  if ((timing?.recordingTurns.length || guest && machineOpening(guest.text)) && o.answeredBy !== "recording_ivr") return false;
+  if ((timing ? timing.recordingTurns.length : guest && machineOpening(guest.text)) &&
+    !["recording_ivr", "recording", "ivr"].includes(o.answeredBy)) return false;
+  if (timing?.openingClassification && !["spoke", "listened", "voicemail_policy", "unknown"].includes(o.katyaDecision)) return false;
+  if (timing?.openingClassification?.answeredBy === "ai_operator" && o.answeredBy !== "ai_operator") return false;
   if (o.answeredBy !== "unknown" && o.answeredBy !== "silence" &&
     (!o.quote?.trim() || !p.evidence.transcript[o.turn]?.text.includes(o.quote))) return false;
   return o.spokeOverRecording === (timing?.spokeOverRecording ?? null);

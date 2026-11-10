@@ -1,3 +1,4 @@
+import { openingDecision } from "./openingDecision";
 import { createHash } from "node:crypto";
 import type { SpokenTurn } from "./conversationEngine";
 import { chooseMenuOption } from "./ivrSelection";
@@ -110,7 +111,7 @@ export class SecretaryIvr {
           heard: text, digits: this.pending.digits });
         this.pending = undefined;
       }
-      if (!menuChoices(text).length) {
+      if (!menuChoices(text).length || openingDecision(text).reason === "terminal_invitation") {
         // Even an unfinished next level must not expose the previous menu as current.
         this.menu = text; this.hash = fingerprint(text);
         return;

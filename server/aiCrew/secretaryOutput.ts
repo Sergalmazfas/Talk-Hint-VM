@@ -11,7 +11,8 @@ const manner = object({ kind: { type: "string", enum: mannerKinds },
   value: { type: ["integer", "null"] }, quote: str, turn: integer, reason: str });
 const kind = { type: "string", enum: ["say", "ask", "prohibition", "unknown"] };
 const opening = object({
-  answeredBy: { type: "string", enum: ["human", "recording_ivr", "voicemail", "silence", "unknown"] },
+  answeredBy: { type: "string", enum: ["human", "ai_operator", "recording", "ivr", "recording_ivr", "voicemail", "silence", "unknown"] },
+  katyaDecision: { type: "string", enum: ["spoke", "listened", "voicemail_policy", "unknown"] },
   firstSpeaker: { type: "string", enum: ["secretary", "guest", "unknown"] },
   spokeOverRecording: { type: ["boolean", "null"] },
   quote: str, turn: integer, reason: str,
@@ -42,7 +43,8 @@ const text = z.string().max(6000);
 const itemKind = z.enum(["say", "ask", "prohibition", "unknown"]);
 // Optional only to read historical stored reports; new evidence explicitly requires it.
 const openingCheck = z.object({
-  answeredBy: z.enum(["human", "recording_ivr", "voicemail", "silence", "unknown"]),
+  answeredBy: z.enum(["human", "ai_operator", "recording", "ivr", "recording_ivr", "voicemail", "silence", "unknown"]),
+  katyaDecision: z.enum(["spoke", "listened", "voicemail_policy", "unknown"]).optional(),
   firstSpeaker: z.enum(["secretary", "guest", "unknown"]),
   spokeOverRecording: z.boolean().nullable(), quote: text, turn: z.number().int(), reason: text.min(1),
 }).strict().optional();

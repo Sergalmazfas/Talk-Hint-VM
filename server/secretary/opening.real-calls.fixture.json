@@ -1,7 +1,9 @@
 {
-  "provenance": "Read-only production transcripts, 2026-11-05 UTC. Opening excerpts only; private human name redacted. No inferred audio timing.",
+  "provenance": "Original four openings: read-only production transcripts, 2026-11-05 UTC; private human name redacted. Walmart: production task 1d87889e-2eb3-47cf-9689-56b73552cbfb, 2026-11-10 21:13 UTC. FleetPride: 2026-11-09 saved menu, also replayed in ivrFleetPride.test.ts. Opening excerpts only, no inferred audio timing.",
   "pilot208": ["Good morning. Pilot two zero eight. This is [person]. How can I help you?"],
   "flying706": ["Thank you", "for calling J. Toss"],
   "rd": ["To voicemail. The person you're trying to reach is not available. At the tone, please record your message. When you have finished recording, you may hang up."],
-  "anytime": ["sent me yours. Truck repair."]
+  "anytime": ["sent me yours. Truck repair."],
+  "walmart": ["AI agent. I'm not perfect, and this call is being recorded to improve quality. Thanks for calling your local Walmart here in Weatherford. How can I help you today?"],
+  "fleetpride": ["For parts, press one. For service, press two."]
 }

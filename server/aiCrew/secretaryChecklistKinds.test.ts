@@ -3,6 +3,8 @@ import { initialState } from "./domain";
 import { configureSecretary, queueSecretaryReview, secretaryEvidence, finishSecretaryRun, SECRETARY_AGENTS } from "./secretaryReview";
 import { mannerKinds, secretaryOutputSchema, validSecretaryOutput } from "./secretaryOutput";
 import { legacySecretaryPlan, secretaryInstruction, type CallPlan } from "../../shared/callPlan";
+import { openingTiming } from "../secretary/opening";
+import calls from "../secretary/opening.real-calls.fixture.json";
 
 const at="2026-11-04T19:00:00Z";
 const thought="Объясни, что Сергей оплатил $207.57 сам; сервис ошибочно оставил счёт открытым";
@@ -22,6 +24,27 @@ function fixture(goal:string,kind:string,turn:number,closed=true) {
   return {s,t,a};
 }
 describe("Checklist type, closure evidence and preservation",()=>{
+  it.each(["author", "review"])("requires separate operator type and observed decision in new %s schema", stage => {
+    const schema:any = secretaryOutputSchema(stage);
+    expect(schema.properties.opening.required).toContain("katyaDecision");
+    expect(schema.properties.opening.properties.answeredBy.enum).toEqual(expect.arrayContaining(["ai_operator","recording","ivr"]));
+  });
+  it.each(["human", "recording_ivr", "ai_operator"])("Walmart cannot be mistaken for a passive recording by reviewers: %s", answeredBy => {
+    const {s,t,a}=fixture("Explain that payment is complete","say",1);
+    const evidence=t.secretaryReview!.evidence;
+    evidence.openingReviewRequired=true;
+    evidence.transcript[0].text=calls.walmart[0];
+    evidence.openingTiming=openingTiming(evidence.transcript,undefined);
+    const opening={answeredBy,katyaDecision:"spoke",firstSpeaker:"guest",spokeOverRecording:null,
+      quote:"How can I help you today?",turn:0,reason:"Interactive AI; final question addresses Katya, who answered in turn 1"};
+    finishSecretaryRun(s,t,"author",JSON.stringify({...a,opening}),at);
+    expect(t.secretaryReview!.authorValid).toBe(answeredBy==="ai_operator");
+    if(answeredBy==="ai_operator") {
+      finishSecretaryRun(s,t,"review",JSON.stringify({opening,verdict:"confirmed",checks:a.points.map(({status,...row})=>row),
+        disagreements:[],unverified:[],manners,dialogue:a.dialogue,expectationChecks:[]}),at);
+      expect(t.secretaryReview!.verdict).toBe("confirmed");
+    }
+  });
   it("requires a separate opening assessment for new call reports, without rewriting historical reports",()=>{
     const {s,t,a}=fixture("Explain that payment is complete","say",1);
     t.secretaryReview!.evidence.openingReviewRequired=true;

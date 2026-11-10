@@ -14,14 +14,14 @@ class Socket extends EventEmitter {
 }
 const turn=(content:string)=>[{role:"user" as const,content}];
 const introduction="Hello, I am the owner's secretary.";
-function setup(profile:"C"|"legacy"="C"){
+function setup(profile:"C"|"legacy"="C", version:"C-reserve"|"streaming-v1"="C-reserve"){
   const stream=vi.fn(async function*(_request:any){
     await new Promise(resolve=>setTimeout(resolve,100));
     yield {type:"text" as const,text:introduction};
     yield {type:"complete" as const,tools:[],output:[]};
   });
   const end=vi.fn(async()=>{});
-  const registry=new RetellEngineRegistry(stream,{phone:true,phoneProfile:()=>profile,onNoHuman:end});
+  const registry=new RetellEngineRegistry(stream,{phone:true,phoneProfile:()=>profile,phoneConversationVersion:()=>version,onNoHuman:end});
   const entry=registry.reserve("fixture","Ask about repair","task");
   registry.registered("task","call_fixture");
   const ws=new Socket();registry.attach(ws as any,`/retell-phone-engine/${entry.ticket}/call_fixture`);
@@ -30,6 +30,20 @@ function setup(profile:"C"|"legacy"="C"){
 }
 afterEach(()=>vi.useRealTimers());
 describe("Read-only real call greeting regressions — no network/models",()=>{
+  it.each([["C","C-reserve"],["C","streaming-v1"],["legacy","C-reserve"]] as const)("Walmart: interactive AI receives one introduction and no 20s hangup (%s/%s)", async (profile, version) => {
+    vi.useFakeTimers(); const {ws,registry,stream,end} = setup(profile, version);
+    const transcript = turn(calls.walmart[0]);
+    ws.frame({interaction_type:"update_only",turntaking:"user_turn",transcript});
+    expect(stream).not.toHaveBeenCalled();
+    ws.frame({interaction_type:"response_required",response_id:17,transcript});
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ws.sent.filter(f=>f.content).map(f=>f.content)).toEqual([introduction]);
+    expect(ws.sent.filter(f=>f.content).every(f=>f.response_id===17)).toBe(true);
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(stream.mock.calls[0][0].input.some((t:any)=>t.content?.includes("interactive store AI operator"))).toBe(true);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(end).not.toHaveBeenCalled(); registry.dispose();
+  });
   it("reproduces the old C buffer silence: identical user_turn update pauses the prepared greeting",async()=>{
     vi.useFakeTimers();
     const send=vi.fn();

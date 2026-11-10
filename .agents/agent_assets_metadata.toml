@@ -4583,3 +4583,17 @@ mtime_ms = 1794340269086
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bf4f375f-2646-4d5e-a0f7-9f693d1e7762/3de3cd51-52fd-4931-ae77-cf58973b3eb7"
 storage_version_token = "1794340279249439"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "gwWewCTHT9tiFStvOPF5l"
+uri = "file://generated-artifacts/TalkHint_Walmart_Opening_Dev_Clavdiy_2026-11-10.zip"
+type = "unspecified"
+title = "Катя — исправление начала звонка Walmart"
+description = "Dev-пакет Клавдию: исправления, таблица шести реальных начал до/после, proposed-уроки, diff и полные результаты 4152 успешных тестов. Без Publish и платных звонков."
+logical_id = "f5fca851-e05d-49a2-b072-41a3126a5a2a"
+content_hash = "sha256:4cea56c680de21ddf6079203b2e15511dbf4e00f39752224301b70889f8bbda1"
+size = 284349
+mtime_ms = 1794346710540
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f5fca851-e05d-49a2-b072-41a3126a5a2a/125f9d23-1652-47bd-a7e6-6801d90d1620"
+storage_version_token = "1794346721513392"
+content_type = "application/octet-stream"

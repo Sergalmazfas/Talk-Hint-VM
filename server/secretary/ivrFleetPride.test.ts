@@ -33,6 +33,13 @@ class Socket extends EventEmitter {
 afterEach(() => vi.useRealTimers());
 
 describe("FleetPride November 9 offline replay; no network or paid model", () => {
+  it("a terminal invitation after menu text must not dispatch an old keypad option", async () => {
+    const f = setup(goal);
+    await f.ivr.observe([user(fleet + " How may I direct your call?")]);
+    expect(f.ivr.needsChoice()).toBe(false);
+    expect(await f.ivr.navigate(signal())).toBe(false);
+    expect(f.io.send).not.toHaveBeenCalled();
+  });
   it("parses the actual menu and chooses parts, not service", () => {
     expect(listedOptions(fleet)).toEqual([{ digits: "1", label: "For parts" }, { digits: "2", label: "For service" }]);
     expect(chooseMenuOption(fleet, goal)?.digits).toBe("1");

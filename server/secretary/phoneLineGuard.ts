@@ -1,4 +1,4 @@
-import { voicemailAnnouncement } from "./voicemail";
+import { openingDecision } from "./openingDecision";
 import { humanOpening, machineOpening } from "./opening";
 import { menuChoices } from "./ivr";
 export type NoHumanReason = "voicemail_skip" | "no_human_20s" | "no_speech_45s";
@@ -32,11 +32,12 @@ export class PhoneLineGuard {
     if (!this.heardSpeech) { this.heardSpeech = true; this.arm(); }
     // A recognized menu must get its first navigation attempt before the
     // no-human countdown. The existing overall telephone limit still applies.
-    if (!this.attemptedMenu && menuChoices(text).length) {
+    const decision = openingDecision(text);
+    if (!this.attemptedMenu && menuChoices(text).length && decision.action === "listen") {
       if (this.timer) clearTimeout(this.timer);
       this.timer = undefined;
     }
-    if (voicemailAnnouncement(text)) {
+    if (decision.action === "voicemail") {
       if (!this.voicemail && !this.timer) this.arm();
       this.voicemail = true;
       if (this.skip && !this.vmTimer) {

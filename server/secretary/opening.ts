@@ -1,7 +1,8 @@
-import { voicemailAnnouncement } from "./voicemail";
+import { openingDecision } from "./openingDecision";
+export { openingDecision } from "./openingDecision";
 type Turn = { role: "agent" | "user"; content: string };
 export const machineOpening = (text: string) =>
-  /(?:thank you |thanks )?for calling|press\s+(?:\d|one|two|three|four)|para espa[ñn]ol|your call is important|calls? may be recorded|please (?:hold|wait)|благодарим за звонок|нажмите|звонок.*запис|оставайтесь на линии/i.test(text);
+  ["recording", "ivr"].includes(openingDecision(text).answeredBy);
 export const humanOpening = (text: string) =>
   /\bthis is\s+[a-z]+|\b(?:speaking|how (?:can|may) I help|hello|hi there|good morning|good afternoon)\b|здравствуйте|добрый день|слушаю/i.test(text);
 
@@ -17,9 +18,10 @@ export class PhoneOpeningGate {
     this.heardSpeech ||= guest.length > 0;
     const last = guest.at(-1)?.content ?? "";
     if (!last) return false;
-    if (voicemailAnnouncement(last)) return true;
-    if (machineOpening(last)) return false;
     if (!final) return false;
+    const decision = openingDecision(last);
+    if (decision.action === "voicemail") return true; // existing leave/skip handler
+    if (decision.action === "listen") return false;
     this.live = true;
     return true;
   }
@@ -30,7 +32,12 @@ export class PhoneOpeningGate {
   }
 }
 export const PHONE_OPENING_POLICY = `Opening: wait for the other party's first speech. Never speak over a recorded announcement or IVR.
-"Thank you for calling", "press", "para español", "your call is important" and "calls may be recorded" are recordings, NOT human greetings.
+Decide by the END of the completed greeting, not words at its beginning.
+"Thanks for calling" or a recording disclosure alone cannot override a later invitation to answer.
+A terminal "how can I help", "how may I direct your call", "what can I do for you",
+"who are you calling for" or a directed question means introduce yourself and ask the authorized question.
+A terminal press/hold/stay-on-the-line instruction means listen/navigate; leave-a-message/at-the-tone means the existing voicemail policy.
+An interactive store AI operator is a conversation partner, not voicemail: speak normally and ask for the relevant department or employee if it cannot answer authorized availability/price questions. Never invent an answer or claim a transfer succeeded.
 Listen and navigate IVR using the existing tools. Only explicit IVR/voicemail evidence is a reason to remain silent.
 A completed short greeting, "hello", company name, or unclear greeting without those markers is enough: introduce yourself immediately, do not wait for a personal name.
 Partial ASR such as "Thank you" must finish before deciding; it may become "Thank you for calling".
@@ -45,7 +52,15 @@ export function openingTiming(
   const guests = turns.map((t, index) => ({ ...t, index })).filter(t => t.speaker === "guest").slice(0, 2);
   const fragmented = guests.length === 2 && /^thank you[.! ]*$/i.test(guests[0].text.trim()) &&
     machineOpening(guests.map(t => t.text).join(" "));
-  const recordingTurns = guests.filter(t => machineOpening(t.text) || fragmented).map(t => t.index);
+  const firstGuestIndex = guests[0]?.index ?? -1;
+  const burst: string[] = [];
+  for (let i = firstGuestIndex; i >= 0 && i < turns.length; i++) {
+    if (turns[i].speaker === "guest") burst.push(turns[i].text);
+    else if (turns[i].speaker === "secretary" && turns[i].text.trim() !== "Hi, hello?") break;
+  }
+  const classification = openingDecision(fragmented ? guests.map(t => t.text).join(" ") : burst.join(" "));
+  const recordingTurns = classification.reason === "terminal_invitation" ? [] :
+    guests.filter(t => machineOpening(t.text) || fragmented).map(t => t.index);
   const clocks = Array.isArray(playback) && playback.length === turns.length && playback.every((p, i) =>
     p?.index === i && (p.role === "agent" ? "secretary" : p.role === "user" ? "guest" : "unknown") === turns[i].speaker &&
     typeof p.start === "number" && typeof p.end === "number" &&
@@ -56,6 +71,7 @@ export function openingTiming(
     firstSpeaker: first ? (first.role === "agent" ? "secretary" : "guest") :
       turns.find(t => t.speaker !== "unknown")?.speaker ?? "unknown",
     recordingTurns,
+    openingClassification: classification,
     spokeOverRecording: clocks && recordingTurns.length ? clocks.some(a => a.role === "agent" &&
       recordingTurns.some(i => a.start < clocks[i].end && a.end > clocks[i].start)) : null,
     clockLimit: "Provider word clocks, not independently listened audio. Missing or mismatched clocks = not measured.",

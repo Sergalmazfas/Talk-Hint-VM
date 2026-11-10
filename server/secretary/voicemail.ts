@@ -1,13 +1,13 @@
 import { secretaryPlanFromInstruction } from "../../shared/callPlan";
+import { openingDecision } from "./openingDecision";
+export { voicemailAnnouncement } from "./openingDecision";
+import { voicemailAnnouncement } from "./openingDecision";
 
 export type VmTurn = { role: "agent" | "user"; content: string };
 /** Announcement evidence, not a guess based on a long pause or a person's request. */
-export function voicemailAnnouncement(text: string) {
-  return /(?:your call has been forwarded|(?:at|after) the (?:tone|beep)|(?:person|subscriber) (?:you(?:'re| are) trying to reach|you have called).*(?:not available|unavailable)|please (?:record|leave) (?:your |a )?(?:message|name)|(?:mailbox|voice ?mail).*(?:unavailable|message)|после (?:звукового )?сигнала|абонент.*(?:недоступен|сообщени))/i.test(text);
-}
 export function voicemailTurn(turns: VmTurn[]) {
   const last = [...turns].reverse().find(t => t.role === "user");
-  return !!last && voicemailAnnouncement(last.content);
+  return !!last && openingDecision(last.content).action === "voicemail";
 }
 export function voicemailPolicy(instruction: string): string {
   const mode = voicemailChoice(instruction);
