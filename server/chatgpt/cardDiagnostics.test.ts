@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { cardFailure } from "./cardDiagnostics";
+import { RetellApiError } from "../secretaryLab/retellApi";
 
 describe("bounded card diagnostics", () => {
+  it("bounds legacy and unrecognized Retell errors instead of echoing their details", () => {
+    const diagnostic = cardFailure(new RetellApiError(400, "private-message", "private-operation", "private-reason"), "backend_start");
+    expect(diagnostic).toMatchObject({
+      check: "retell_unknown_operation",
+      retell: { operation: "unknown_operation", reason: "unknown_error" },
+    });
+    expect(JSON.stringify(diagnostic)).not.toContain("private");
+    expect(cardFailure(new RetellApiError(400, "private"), "authentication").retell).toBeUndefined();
+  });
   it("records known backend checks, not provider messages or arbitrary error codes", () => {
     expect(cardFailure(new Error("The task is empty, too long, or contains protected card or authentication data."),
       "backend_start").check).toBe("secretary_instruction");

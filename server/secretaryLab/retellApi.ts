@@ -9,16 +9,45 @@ export interface RetellNetwork {
   fetch: typeof fetch;
   socket(url: string, headers: Record<string, string>): WebSocket;
 }
+const operations = new Set(["list_agents", "get_agent", "get_llm", "create_agent", "create_llm",
+  "update_agent", "create_web_call", "register_phone_call", "get_call", "stop_call", "unknown_operation"]);
+const failureReasons = new Set(["invalid_request", "authentication_failed", "payment_required",
+  "permission_denied", "not_found", "invalid_parameters", "rate_limited", "provider_error",
+  "credentials_missing", "network_error", "invalid_response", "incomplete_list", "unknown_error"]);
+function operationFor(path: string): string {
+  const endpoint = path.split("?")[0];
+  const fixed: Record<string, string> = {
+    "/v2/list-agents": "list_agents", "/create-agent": "create_agent",
+    "/create-retell-llm": "create_llm", "/v3/create-web-call": "create_web_call",
+    "/v2/register-phone-call": "register_phone_call",
+  };
+  if (Object.hasOwn(fixed, endpoint)) return fixed[endpoint];
+  for (const [prefix, operation] of [
+    ["/get-agent/", "get_agent"], ["/get-retell-llm/", "get_llm"], ["/update-agent/", "update_agent"],
+    ["/v2/get-call/", "get_call"], ["/v2/stop-call/", "stop_call"],
+  ]) if (endpoint.startsWith(prefix) && endpoint.length > prefix.length) return operation;
+  return "unknown_operation";
+}
 export class RetellApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string,
+    public operation = "unknown_operation", public reason = "unknown_error") { super(message); }
+}
+/** Re-allowlist at the diagnostic boundary; never expose messages, paths or response bodies. */
+export function retellFailure(error: unknown) {
+  if (!(error instanceof RetellApiError)) return undefined;
+  return {
+    operation: operations.has(error.operation) ? error.operation : "unknown_operation",
+    reason: failureReasons.has(error.reason) ? error.reason : "unknown_error",
+  };
 }
 export class RetellApi {
   constructor(private net: RetellNetwork = {
     fetch, socket: (url, headers) => new WebSocket(url, { headers, maxPayload: 128 * 1024 }),
   }) {}
   async request(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<any> {
+    const operation = operationFor(path);
     const key = process.env.RETELL_API_KEY;
-    if (!key) throw new RetellApiError(409, "Retell: RETELL_API_KEY не настроен");
+    if (!key) throw new RetellApiError(409, "Retell: RETELL_API_KEY не настроен", operation, "credentials_missing");
     let response: Response;
     try {
       response = await this.net.fetch(API + path, {
@@ -27,7 +56,7 @@ export class RetellApi {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(15_000), redirect: "error",
       });
-    } catch { throw new RetellApiError(503, "Retell: сетевой таймаут. Автоматический повтор создания запрещён."); }
+    } catch { throw new RetellApiError(503, "Retell: сетевой таймаут. Автоматический повтор создания запрещён.", operation, "network_error"); }
     if (!response.ok) {
       const labels: Record<number, string> = {
         400: "конфигурация/API отклонены; требуется проверка совместимости",
@@ -38,13 +67,18 @@ export class RetellApi {
         422: "Retell не принял параметры",
         429: "лимит одновременных сессий или запросов Retell",
       };
+      const reasons: Record<number, string> = {
+        400: "invalid_request", 401: "authentication_failed", 402: "payment_required",
+        403: "permission_denied", 404: "not_found", 422: "invalid_parameters", 429: "rate_limited",
+      };
       // Never relay arbitrary provider bodies: they may echo credentials or prompt data.
-      throw new RetellApiError(response.status, `Retell HTTP ${response.status}: ${labels[response.status] ?? "ошибка сервиса"}`);
+      throw new RetellApiError(response.status, `Retell HTTP ${response.status}: ${labels[response.status] ?? "ошибка сервиса"}`,
+        operation, reasons[response.status] ?? "provider_error");
     }
     if (response.status === 204) return {};
     const text = await response.text();
     if (!text) return {};
-    try { return JSON.parse(text); } catch { throw new RetellApiError(503, "Retell: некорректный ответ API"); }
+    try { return JSON.parse(text); } catch { throw new RetellApiError(503, "Retell: некорректный ответ API", operation, "invalid_response"); }
   }
   monitor(callId: string) {
     return this.net.socket(`wss://api.retellai.com/v2/monitor-call/${encodeURIComponent(callId)}`, {
@@ -63,14 +97,14 @@ export class RetellApi {
         filter_criteria: { channel: { type: "string", op: "eq", value: "voice" } },
       });
       if (!Array.isArray(data.items) || typeof data.has_more !== "boolean")
-        throw new RetellApiError(503, "Retell: несовместимый формат списка агентов");
+        throw new RetellApiError(503, "Retell: несовместимый формат списка агентов", "list_agents", "invalid_response");
       items.push(...data.items);
       if (!data.has_more) return items;
       if (typeof data.pagination_key !== "string" || !data.pagination_key || seen.has(data.pagination_key)) break;
       seen.add(data.pagination_key);
       pagination_key = data.pagination_key;
     }
-    throw new RetellApiError(503, "Retell: неполный список агентов; создание дубликата запрещено");
+    throw new RetellApiError(503, "Retell: неполный список агентов; создание дубликата запрещено", "list_agents", "incomplete_list");
   }
   async inspectAgent(id: string) {
     const agent = await this.request(`/get-agent/${encodeURIComponent(id)}`);

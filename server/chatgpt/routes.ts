@@ -668,6 +668,7 @@ export function registerChatGPTIntegration(
         if (cardDiagnostic) console.info("[TalkHint card approval failure] " + JSON.stringify({
           status: errorStatus, code: cardDiagnostic.code, check: cardDiagnostic.check,
           validation: cardDiagnostic.validation, clientRequestId: cardClientRequestId,
+          ...(cardDiagnostic.retell ? { retell: cardDiagnostic.retell } : {}),
           callStartAttempted,
         }));
         const authenticate = error?.status === 401 && cardDiagnostic?.code !== "CREDENTIAL_EXPIRED" ? challenge :
@@ -682,12 +683,13 @@ export function registerChatGPTIntegration(
               errorStatus === 404 ? "TASK_NOT_FOUND" : errorStatus === 400 ? "INVALID_LOCATOR" : "RESULT_UNAVAILABLE",
             retryReadOnly: true,
           } } : {}),
-          ...(cardDiagnostic && !callStartAttempted ? {
+          ...(cardDiagnostic && (!callStartAttempted || cardDiagnostic.retell) ? {
             structuredContent: {
               code: cardDiagnostic.code,
               check: cardDiagnostic.check,
               fields: cardDiagnostic.validation,
-              requestNotStarted: true,
+              ...(!callStartAttempted ? { requestNotStarted: true } : {}),
+              ...(cardDiagnostic.retell ? { retell: cardDiagnostic.retell } : {}),
               note: cardDiagnostic.note,
             },
           } : {}),

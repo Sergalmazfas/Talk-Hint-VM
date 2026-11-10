@@ -7,6 +7,7 @@ import { testMarkerStore } from "./testSupport";
 import { CALL_APPROVAL_RESOURCE } from "./callApprovalWidget";
 import { LEGACY_CALL_APPROVAL_RESOURCES, hostUiSupport, uiResourceLabel } from "./uiResources";
 import { legacySecretaryPlan, secretaryInstruction } from "../../shared/callPlan";
+import { RetellApi, RetellApiError } from "../secretaryLab/retellApi";
 
 vi.mock("../auth", () => ({ authMiddleware: (_req: any, res: any) => res.sendStatus(401) }));
 const config: IntegrationConfig = {
@@ -408,4 +409,59 @@ describe("v7 post-publish offline replay (backend is a mock, never dials)", () =
       expect(output).not.toContain("private provider data");
     } finally { log.mockRestore(); }
   });
+  it.each(["list_agents", "get_agent", "unknown_retell", "unknown_error"])(
+    "returns bounded %s failure through confirmation, without automatic start retry", async operation => {
+      const { token } = await connect();
+      const prepared = await structured(token, input.clientRequestId);
+      const args = decision(prepared);
+      const privateBody = `${input.phoneNumber} ${input.instruction} private-key private-agent-id`;
+      const net = { fetch: vi.fn().mockResolvedValue(new Response(privateBody, { status: 400 })), socket: vi.fn() };
+      const api = new RetellApi(net);
+      // Even with no configured credentials, this fixture performs only injected offline I/O.
+      const requestKey = vi.spyOn(api, "request");
+      if (operation === "unknown_error")
+        backend.start.mockRejectedValue(new Error(privateBody));
+      else if (operation === "unknown_retell")
+        backend.start.mockRejectedValue(new RetellApiError(400, privateBody, "private-operation", "private-reason"));
+      else {
+        // Stub credentials only for this injected transport; never read workspace secrets.
+        vi.stubEnv("RETELL_API_KEY", "fake-offline-key");
+        backend.start.mockImplementation(() => operation === "list_agents" ?
+          api.listAgents() : api.inspectAgent("private-agent-id"));
+      }
+      const log = vi.spyOn(console, "info").mockImplementation(() => {});
+      try {
+        const result = await tool("confirm_call_from_card", args, token);
+        expect(result.isError).toBe(true);
+        expect(result.structuredContent?.requestNotStarted).toBeUndefined();
+        if (operation === "unknown_error") {
+          expect(result.structuredContent).toBeUndefined();
+          expect(JSON.stringify(log.mock.calls)).toContain("backend_start");
+        } else if (operation === "unknown_retell") {
+          expect(result.structuredContent).toMatchObject({
+            check: "retell_unknown_operation",
+            retell: { operation: "unknown_operation", reason: "unknown_error" },
+          });
+        } else {
+          expect(result.structuredContent).toMatchObject({
+            check: `retell_${operation}`, retell: { operation, reason: "invalid_request" },
+          });
+          expect(result.content[0].text).toContain(operation);
+          expect(result.content[0].text).toContain("invalid_request");
+          expect(net.fetch).toHaveBeenCalledTimes(1);
+          expect(requestKey).toHaveBeenCalledTimes(1);
+        }
+        expect(result.content[0].text).toContain("не запускайте повторный звонок");
+        const output = JSON.stringify([result, log.mock.calls]);
+        for (const secret of [input.phoneNumber, input.instruction, args.confirmation, args.approvalToken,
+          token, "private-key", "private-agent-id", "fake-offline-key"])
+          expect(output).not.toContain(secret);
+        expect(backend.start).toHaveBeenCalledTimes(1);
+        expect(net.socket).not.toHaveBeenCalled();
+      } finally {
+        log.mockRestore();
+        requestKey.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
 });
