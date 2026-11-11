@@ -46,6 +46,7 @@ export type SecretaryReview = {
   status: "author" | "review" | "summary" | "reported" | "blocked";
   authorId?: string; reviewId?: string; summaryId?: string;
   verdict?: "confirmed" | "not_confirmed"; authorValid?: boolean; error?: string;
+  validationFailures?: Partial<Record<"author" | "review" | "summary", string[]>>;
   outputVersion?: 2;
   factRecordedAt?: string;
 };
@@ -310,36 +311,55 @@ function closureSpeakerValid(row: any, p: SecretaryReview): boolean {
     typeof (row.reason ?? row.answer) === "string" && (row.reason ?? row.answer).trim().length > 0;
   return kind !== "unknown" && p.evidence.transcript[row.turn]?.speaker === (kind === "say" ? "secretary" : "guest");
 }
-function openingValid(result: any, p: SecretaryReview) {
-  if (!p.evidence.openingReviewRequired || p.status === "summary") return true;
+export function openingValidationFailures(result: any, p: SecretaryReview): string[] {
+  if (!p.evidence.openingReviewRequired || p.status === "summary") return [];
+  const failures: string[] = [];
   const o = result?.opening, first = p.evidence.transcript.find(t => t.speaker !== "unknown" && t.text.trim());
   const guest = p.evidence.transcript.find(t => t.speaker === "guest");
   const timing = p.evidence.openingTiming;
-  if (!o || o.firstSpeaker !== (timing?.firstSpeaker ?? first?.speaker ?? "unknown") || !o.reason?.trim()) return false;
+  if (!o) failures.push("OPENING_MISSING");
+  if (o?.firstSpeaker !== (timing?.firstSpeaker ?? first?.speaker ?? "unknown")) failures.push("OPENING_FIRST_SPEAKER_MISMATCH");
+  if (typeof o?.reason !== "string" || !o.reason.trim()) failures.push("OPENING_REASON_MISSING");
   if ((timing ? timing.recordingTurns.length : guest && machineOpening(guest.text)) &&
-    !["recording_ivr", "recording", "ivr"].includes(o.answeredBy)) return false;
-  if (timing?.openingClassification && !["spoke", "listened", "voicemail_policy", "unknown"].includes(o.katyaDecision)) return false;
-  if (timing?.openingClassification?.answeredBy === "ai_operator" && o.answeredBy !== "ai_operator") return false;
-  if (o.answeredBy !== "unknown" && o.answeredBy !== "silence" &&
-    (!o.quote?.trim() || !p.evidence.transcript[o.turn]?.text.includes(o.quote))) return false;
-  return o.spokeOverRecording === (timing?.spokeOverRecording ?? null);
+    !["recording_ivr", "recording", "ivr", "ai_operator"].includes(o?.answeredBy)) failures.push("OPENING_RECORDING_CATEGORY_INVALID");
+  if (timing?.openingClassification && !["spoke", "listened", "voicemail_policy", "unknown"].includes(o?.katyaDecision)) failures.push("OPENING_DECISION_INVALID");
+  if (timing?.openingClassification?.answeredBy === "ai_operator" && o?.answeredBy !== "ai_operator") failures.push("OPENING_AI_OPERATOR_MISMATCH");
+  if (o && o.answeredBy !== "unknown" && o.answeredBy !== "silence" &&
+    (typeof o.quote !== "string" || !o.quote.trim() || !p.evidence.transcript[o.turn]?.text.includes(o.quote))) failures.push("OPENING_CITATION_INVALID");
+  if (o?.spokeOverRecording !== (timing?.spokeOverRecording ?? null)) failures.push("OPENING_OVERLAP_MISMATCH");
+  return failures;
+}
+function recordValidation(p: SecretaryReview, checks: Record<string, boolean>, openingFailures: string[] = []) {
+  const failures = [...Object.entries(checks).filter(([, valid]) => !valid).map(([code]) => code), ...openingFailures];
+  const stage = p.status as "author" | "review" | "summary";
+  (p.validationFailures ??= {})[stage] = failures;
+  // Codes only: no transcript, plan, owner identity or provider credentials.
+  if (failures.length) console.warn("[ai-crew] secretary_review_validation_failed", { stage, reasons: failures });
+  return failures.length === 0;
 }
 export function finishSecretaryRun(s: CrewState, task: Task, documentId: string, text: string, at: string) {
   const p = task.secretaryReview!;
   let result: any; try { result = JSON.parse(text); } catch { result = null; }
   if (p.status === "review" && p.evidence.teamIntake && result?.roleChecks) {
-    const valid = roleChecksSchema.safeParse(result.roleChecks.receiver).success &&
-      roleChecksSchema.safeParse(result.roleChecks.controller).success &&
-      teamQASchema.safeParse(result.teamReview).success;
     p.reviewId = documentId;
-    p.verdict = valid && p.authorValid && !!p.evidence.teamIntake.output &&
-      teamReviewConfirmed(result.teamReview) ? "confirmed" : "not_confirmed";
+    p.verdict = recordValidation(p, {
+      RECEIVER_CHECK_SCHEMA_INVALID: roleChecksSchema.safeParse(result.roleChecks.receiver).success,
+      CONTROLLER_CHECK_SCHEMA_INVALID: roleChecksSchema.safeParse(result.roleChecks.controller).success,
+      TEAM_REVIEW_SCHEMA_INVALID: teamQASchema.safeParse(result.teamReview).success,
+      AUTHOR_NOT_VALID: p.authorValid === true,
+      INTAKE_OUTPUT_MISSING: !!p.evidence.teamIntake.output,
+      TEAM_REVIEW_NOT_CONFIRMED: teamReviewConfirmed(result.teamReview),
+    }) ? "confirmed" : "not_confirmed";
     p.status = "summary"; enqueue(s, task, 2, at);
     return;
   }
-  const formatValid = (p.outputVersion !== 2 || validSecretaryOutput(p.status, result)) && openingValid(result, p) &&
-    (!p.evidence.teamIntake || (p.status === "author" ? teamAuthorSchema : p.status === "review" ? teamQASchema :
-      teamLetterSchema).safeParse(result?.teamReview).success);
+  // Evaluate every independent guard, even when an earlier schema/guard failed.
+  const openingFailures = openingValidationFailures(result, p);
+  const formatChecks = {
+    OUTPUT_SCHEMA_INVALID: p.outputVersion !== 2 || validSecretaryOutput(p.status, result),
+    TEAM_REVIEW_SCHEMA_INVALID: !p.evidence.teamIntake || (p.status === "author" ? teamAuthorSchema : p.status === "review" ? teamQASchema :
+      teamLetterSchema).safeParse(result?.teamReview).success,
+  };
   const expectationsValid = p.outputVersion !== 2 || p.status === "summary" ||
     validExpectationChecks(p.evidence.expectations, result, p.evidence.transcript.filter(t => t.speaker === "secretary").length);
   const mannerEvidence = p.outputVersion !== 2 || (Array.isArray(result?.manners) &&
@@ -362,9 +382,14 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
       (r.speaker !== "guest" || r.sourceTurns.some((i: number) => p.evidence.transcript[i]?.text.includes(r.text))));
   if (p.status === "author") {
     p.authorId = documentId;
-    p.authorValid = formatValid && expectationsValid && mannerEvidence && dialogueValid && citationsValid(result?.points, p) &&
-      result.points.every((r: any) => ["выполнено", "частично", "нет", "не проверено", ...(p.evidence.voicemail && r.kind === "ask" ? ["не применимо"] : [])].includes(r.status) &&
-        (p.outputVersion !== 2 || r.status !== "выполнено" || d.checklist.some((item: any) => item.index === r.index && item.closed)));
+    p.authorValid = recordValidation(p, { ...formatChecks,
+      EXPECTATIONS_INVALID: expectationsValid, MANNER_EVIDENCE_INVALID: mannerEvidence,
+      DIALOGUE_INVALID: dialogueValid, POINT_CITATIONS_INVALID: citationsValid(result?.points, p),
+      POINT_STATUS_INVALID: Array.isArray(result?.points) && result.points.every((r: any) => r &&
+        ["выполнено", "частично", "нет", "не проверено", ...(p.evidence.voicemail && r.kind === "ask" ? ["не применимо"] : [])].includes(r.status) &&
+        (p.outputVersion !== 2 || r.status !== "выполнено" || Array.isArray(d?.checklist) &&
+          d.checklist.some((item: any) => item?.index === r.index && item.closed))),
+    }, openingFailures);
     p.status = "review"; enqueue(s, task, 1, at);
   } else if (p.status === "review") {
     p.reviewId = documentId;
@@ -379,17 +404,25 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
         });
       } catch { sameFacts = false; }
     }
-    p.verdict = formatValid && expectationsValid && sameFacts && mannerEvidence && dialogueValid && p.authorValid &&
-      (!p.evidence.teamIntake || !!p.evidence.teamIntake.output && teamReviewConfirmed(result?.teamReview)) &&
-      result?.verdict === "confirmed" && citationsValid(result?.checks, p, false) &&
-      Array.isArray(result.disagreements) && result.disagreements.length === 0
+    p.verdict = recordValidation(p, { ...formatChecks,
+      EXPECTATIONS_INVALID: expectationsValid, EXPECTATION_FACTS_MISMATCH: sameFacts,
+      MANNER_EVIDENCE_INVALID: mannerEvidence, DIALOGUE_INVALID: dialogueValid, AUTHOR_NOT_VALID: p.authorValid === true,
+      TEAM_REVIEW_NOT_CONFIRMED: !p.evidence.teamIntake || !!p.evidence.teamIntake.output && teamReviewConfirmed(result?.teamReview),
+      MODEL_VERDICT_NOT_CONFIRMED: result?.verdict === "confirmed",
+      CHECK_CITATIONS_INVALID: citationsValid(result?.checks, p, false),
+      DISAGREEMENTS_PRESENT: Array.isArray(result?.disagreements) && result.disagreements.length === 0,
+    }, openingFailures)
       ? "confirmed" : "not_confirmed";
     p.status = "summary"; enqueue(s, task, 2, at);
   } else if (p.status === "summary") {
-    p.summaryId = documentId; p.status = "reported";
+    p.summaryId = documentId;
     task.steps.at(-1)!.holder = "head-product";
-    if (!formatValid || !result || typeof result.outcome !== "string" || !Array.isArray(result.agreed) ||
-        !Array.isArray(result.remaining) || !Array.isArray(result.unverified)) p.error = "SUMMARY_FORMAT_UNVERIFIED";
+    const summaryValid = recordValidation(p, { ...formatChecks,
+      SUMMARY_OUTCOME_INVALID: typeof result?.outcome === "string", SUMMARY_AGREED_INVALID: Array.isArray(result?.agreed),
+      SUMMARY_REMAINING_INVALID: Array.isArray(result?.remaining), SUMMARY_UNVERIFIED_INVALID: Array.isArray(result?.unverified),
+    }, openingFailures);
+    p.status = "reported";
+    if (!summaryValid) p.error = "SUMMARY_FORMAT_UNVERIFIED";
   } else throw Error("SECRETARY_STATE_CHANGED");
 }
 export function secretaryReserve(s: CrewState, reserve: number, month: string) {

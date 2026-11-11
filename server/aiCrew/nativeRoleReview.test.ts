@@ -42,4 +42,17 @@ describe("Native short separate role checks", () => {
     expect(teamMailDetails(report)).toContain(missing[4]);
     expect(normalizedRoleReport("Паша",["1","2","3","4"],p).actions[3].performed).toBe(true);
   });
+  it("removes unconfirmed markers only after the code verdict and both role checks confirm", () => {
+    const intake = { entry: null, plan_found: true, status: "по стандарту", missing: [], unanswered: [],
+      opening_ready: null, duties_done: [1,2,3,4].map(duty => ({ duty, done: true, evidence: "Hello", note: null })),
+      note: "Данные проверены." };
+    const qa = aggregateRoleChecks(roleChecksSchema.parse(checks()), roleChecksSchema.parse(checks()),
+      { execution: "Разбор выполнен", broken_at: "Начало звонка" });
+    const report = { team_review: { intake, qa, confirmed: true } };
+    expect(teamMailHeader(report).every(line => !line.includes("не подтверждено проверкой"))).toBe(true);
+    report.team_review.confirmed = false;
+    const lines = teamMailHeader(report);
+    expect(lines[0]).not.toContain("не подтверждено проверкой");
+    expect(lines.slice(1).every(line => line.includes("не подтверждено проверкой"))).toBe(true);
+  });
 });
