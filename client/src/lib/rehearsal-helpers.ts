@@ -22,6 +22,11 @@ export function isRehearsalCallEnded(status: string): boolean {
   return status === "ended" || status === "completed" || status === "failed";
 }
 
+/** Late review/poll responses belong in history, not over a newer admission. */
+export function canApplyRehearsalReport(reportId: string, currentSessionId: string | null, admissionPending: boolean): boolean {
+  return reportId === currentSessionId || (!currentSessionId && !admissionPending);
+}
+
 /** A server end is not the end of report polling while the review is still running. */
 export function shouldContinueRehearsalPolling(result: RehearsalResult): boolean {
   if (!isRehearsalCallEnded(result.status)) return true;

@@ -43,7 +43,7 @@ describe("owner rehearsal composer", () => {
   });
 
   it("uses the owner's real truck rehearsal subjects, not invented car-sale scenes", () => {
-    expect(Object.keys(assignmentPresets)).toEqual(["Шины", "Парковка", "Мойка"]);
+    expect(Object.keys(assignmentPresets)).toEqual(["Шины", "Парковка", "Мойка", "Walmart"]);
     const presets = rehearsalAssignmentPresets(defaultRehearsalScenes());
     expect(presets.Шины).toContain("295/75R22.5");
     expect(presets.Шины).toContain("$400");

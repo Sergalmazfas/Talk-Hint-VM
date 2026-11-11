@@ -8,6 +8,15 @@ export const assignmentPresets = {
   Шины: "",
   Парковка: "Узнай о парковке для тягача на одну ночь. Спроси наличие мест. Спроси цену и разрешённое время въезда и выезда. Спроси, нужна ли бронь. Дата пока неизвестна, не выдумывать. Не бронировать и не платить.",
   Мойка: "Узнай о мойке тягача и трейлера. Спроси, моют ли тягач и трейлер. Спроси полную цену. Спроси часы работы и время ожидания. Не бронировать и не платить.",
+  Walmart: `Call Walmart Supercenter, 350 Park Ridge Rd, Sullivan, MO. Ask what compact refrigerators are physically in stock right now for pickup today, price up to $250.
+1. Which mini fridges are in stock in this store now?
+2. Any two-door models with a separate freezer?
+3. Brand and model of each option under $250?
+4. Capacity in cubic feet?
+5. In-store price?
+6. Can I buy and take it home today?
+7. Which aisle or department?
+Do not reserve, order or pay. Do not share personal or payment info. Do not invent availability.`,
 };
 export function rehearsalAssignmentPresets(scenes: readonly RehearsalScene[]) {
   const tires = scenes.find(scene => scene.id === "trailer-tire");

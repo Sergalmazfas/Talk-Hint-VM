@@ -7,7 +7,7 @@ import { savedRetellAdmission, retellError } from "@/lib/secretary-lab-retell";
 import { watchWaitingMicrophone } from "@/lib/secretary-lab-waiting-audio";
 import type { RehearsalResult, RehearsalScene, RehearsalSnapshot } from "@shared/rehearsal";
 import { REHEARSAL_API } from "@shared/rehearsal";
-import { canStartRehearsalVersion, isRehearsalCallEnded, parsePastedRehearsalPlan, rehearsalVersionReason, sameRehearsalSceneSnapshot, selectRehearsalVersion, serializeRehearsalResult, shouldAnalyseRehearsal, shouldContinueRehearsalPolling } from "@/lib/rehearsal-helpers";
+import { canApplyRehearsalReport, canStartRehearsalVersion, isRehearsalCallEnded, parsePastedRehearsalPlan, rehearsalVersionReason, sameRehearsalSceneSnapshot, selectRehearsalVersion, serializeRehearsalResult, shouldAnalyseRehearsal, shouldContinueRehearsalPolling } from "@/lib/rehearsal-helpers";
 import { RehearsalComposer } from "@/lib/rehearsal-composer";
 import { AlertCircle, ArrowDownToLine, Check, Download, FileAudio2, LoaderCircle, RefreshCw, ShieldCheck, Volume2, Settings2, X } from "lucide-react";
 import "@/lib/rehearsal.css";
@@ -192,12 +192,21 @@ export default function RehearsalPage() {
 
   const acceptReport = useCallback((next: RehearsalResult) => {
     if (!mountedRef.current) return;
+    setSnapshot((old) => old ? { ...old, history: [next, ...old.history.filter((item) => item.id !== next.id)] } : old);
+    if (!canApplyRehearsalReport(next.id, createdIdRef.current, startLockRef.current)) return;
     const previous = reportRef.current;
     if (previous?.id === next.id && !ended(previous.status) && ended(next.status)) setMoreOpen(true);
     reportRef.current = next;
     setActive(next);
     setSelectedResultId(next.id);
-    setSnapshot((old) => old ? { ...old, history: [next, ...old.history.filter((item) => item.id !== next.id)] } : old);
+    if (next.status === "ended" || next.status === "completed") {
+      // A new MANUAL attempt gets a new UUID. Never clear these on an unclear
+      // admission or an unconfirmed stop, and never auto-start another session.
+      requestIdRef.current = null;
+      createdIdRef.current = null;
+      setUncertain(false);
+      setPending(false);
+    }
   }, []);
 
   const csrfRequest = useCallback(<T,>(path: string, init: RequestInit = {}) => {
