@@ -21,7 +21,7 @@ export const SECRETARY_AGENTS = [
 export type SecretaryEvidence = {
   intakeSource?: { entry: string | null; plan: unknown; plan_found: boolean; opening_ready: boolean | null;
     profession_card?: unknown; basis?: string };
-  teamIntake?: { output: TeamIntake | null; note: string | null };
+  teamIntake?: { output: TeamIntake | null; primary?: unknown; note: string | null };
   version: 1; points: string[]; transcript: { speaker: string; text: string }[];
   pointKinds?: ChecklistItemKind[];
   voicemail?: boolean;
@@ -220,7 +220,7 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
     ...(p.evidence.teamIntake ? { outputContract: secretaryOutputContract(p.status),
       wireInstruction: "Нативный JSON-объект по outputContract. Никакого JSON внутри строк. teamReview НЕ включай: действия проверяются отдельным нативным запросом. КОРОТКО: 1–2 предложения на поле, до 5 замечаний/предложений; ideal до 4 реплик. Не пересказывай весь источник.",
       ...(index === 1 ? { factReviewRules,
-        receiver_report: normalizedRoleReport("Глеб", teamDuties.gleb, p.evidence.teamIntake.output) } : {}),
+        receiver_report: normalizedRoleReport("Глеб", teamDuties.gleb, p.evidence.teamIntake.output ?? p.evidence.teamIntake.primary) } : {}),
     } : {}),
     ...(p.evidence.teamIntake ? { teamContract: {
       rules: teamReviewRules, standards: standardsFor("secretary", p.evidence.intakeSource),

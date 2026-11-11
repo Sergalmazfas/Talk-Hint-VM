@@ -67,11 +67,26 @@ export const teamIntakeSchema = z.object({
 }).strict().refine(v => v.plan_found || v.status === "плана не было")
   .refine(v => v.status !== "по стандарту" || !v.missing.length);
 export type TeamIntake = z.infer<typeof teamIntakeSchema>;
+const optionalPoint = text.min(1).refine(v => !!v.trim()).nullable();
+const pointSlots = z.object({ point1: optionalPoint, point2: optionalPoint, point3: optionalPoint,
+  point4: optionalPoint, point5: optionalPoint }).strict();
+/** Structural normalization only: never shorten, merge, invent or silently drop findings. */
+export function normalizeIntakeWire(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const raw = value as Record<string, unknown>, normalized = { ...raw };
+  for (const key of ["missing", "unanswered"]) {
+    if (Array.isArray(raw[key])) continue; // Historical canonical form; still checked against the same five-item bound.
+    const slots = pointSlots.safeParse(raw[key]);
+    if (!slots.success) continue; // Invalid form must fail validation, not become an empty list.
+    normalized[key] = Object.values(slots.data).filter((v): v is string => v !== null);
+  }
+  return normalized;
+}
 export function intakeForSource(source: { plan_found: boolean; entry?: string | null; opening_ready?: boolean | null }) {
-  return teamIntakeSchema.refine(v => v.plan_found === source.plan_found &&
+  return z.preprocess(normalizeIntakeWire, teamIntakeSchema.refine(v => v.plan_found === source.plan_found &&
     (source.entry ? v.entry === source.entry : v.entry === null) &&
     (typeof source.opening_ready === "boolean" ? v.opening_ready === source.opening_ready : v.opening_ready === null),
-  "Do not invent plan presence, entry provenance or opening telemetry");
+  "Do not invent plan presence, entry provenance or opening telemetry"));
 }
 export const teamAuthorSchema = z.object({ duties_done: dutyRows, execution: text.nullable(),
   broken_at: text.nullable(), issues: z.array(text).max(5), note: text }).strict();
@@ -93,10 +108,17 @@ const checkedJson = strictObject({ duty: { type: "integer", enum: [1, 2, 3, 4] }
   confirmed: { type: ["boolean", "null"] }, evidence: nullable, note: nullable });
 const four = (items: unknown) => ({ type: "array", items,
   description: "Exactly four entries, one each for duty 1, 2, 3, 4. Validated by the server." });
+const fivePointSlots = { ...strictObject({ point1: nullable, point2: nullable, point3: nullable,
+  point4: nullable, point5: nullable }),
+  description: "At most five short findings, one per named position. Unused positions MUST be null. Each finding 1–2 short sentences. No JSON strings." };
+const intakeDutyJson = strictObject({ duty: { type: "integer", enum: [1, 2, 3, 4] },
+  done: { type: ["boolean", "null"] },
+  evidence: { type: "string", description: "Exact quote or explicit source fact. Unknown entry: source.entry=null. Unknown opening: source.opening_ready=null. Never invent a quote." },
+  note: nullable });
 export const intakeJsonSchema = strictObject({ entry: nullable, plan_found: { type: "boolean" },
   status: { type: "string", enum: ["по стандарту", "не по стандарту", "плана не было", "не проверено"] },
-  missing: strings, unanswered: strings, opening_ready: { type: ["boolean", "null"] },
-  duties_done: four(dutyJson), note: str });
+  missing: fivePointSlots, unanswered: fivePointSlots, opening_ready: { type: ["boolean", "null"] },
+  duties_done: four(intakeDutyJson), note: str });
 export const authorJsonSchema = strictObject({ duties_done: four(dutyJson), execution: nullable,
   broken_at: nullable, issues: strings, note: str });
 export const qaJsonSchema = strictObject({ intake_checks: four(checkedJson), author_checks: four(checkedJson),
@@ -120,16 +142,18 @@ done означает «роль выполнила это действие ра
 «Плана не было» допустимо только при отсутствии и плана, и цели.
 Если контролёру не хватило данных, а приёмщик написал «по стандарту», укажи промах приёмщика.
 Наличие сохранённого текста/ACK не равно показу до ответа, прочтению или использованию подсказки.`;
-export const factReviewRules = `ФОРМУ ПРОВЕРИЛ КОД. Основной вход — receiver_report и его 4 actions.
-Проверь ВСЕ 4 действия приёмщика, затем ВСЕ 4 действия контролёра из author_report.
+export const factReviewRules = `ФОРМУ ПРОВЕРИЛ КОД. Основной вход — receiver_report и его 4 actions ОДНОЙ целевой роли.
+Этот вызов проверяет ТОЛЬКО целевую роль. Вторую роль проверяет отдельный вызов; общий итог собирает код.
 Поля уже нормализованы кодом: action/name/performed/evidence/note.
 Не обсуждай названия полей, done/confirmed, схему или JSON. Это НЕ твоя обязанность.
 Только суть по расшифровке/сохранённым фактам: верно, неверно, недоказуемо.
 confirmed=true означает вывод роли подтверждён, а не что сам звонок успешен.
 Честное указание отсутствия данных может быть верным выводом. Нет доказательств — null с причиной.
-Верни свои intake_checks/author_checks по 4 действия, с evidence/note. До 5 замечаний, каждое 1–2 предложения.`;
+Верни checks из 4 действий: action, verdict (верно/неверно/недоказуемо), одна короткая reason и quote.
+Не возвращай общий отчёт двух ролей. Не добавляй замечания о форме.`;
 export function normalizedRoleReport(role: string, duties: readonly string[], raw: any) {
-  const { teamReview, duties_done, ...summary } = raw && typeof raw === "object" ? raw : {};
+  const normalized: any = normalizeIntakeWire(raw);
+  const { teamReview, duties_done, ...summary } = normalized && typeof normalized === "object" ? normalized : {};
   const rows = teamReview?.duties_done ?? duties_done;
   return { role, summary, actions: duties.map((name, i) => {
     const row = Array.isArray(rows) ? rows.find(r => r.duty === i + 1) : null;
@@ -138,7 +162,9 @@ export function normalizedRoleReport(role: string, duties: readonly string[], ra
   }) };
 }
 export function teamIntakeInput(mode: "secretary" | "hint", source: unknown) {
-  return JSON.stringify({ instruction: teamReviewRules, role: mode === "secretary" ? "Глеб" : "Паша",
+  return JSON.stringify({ instruction: teamReviewRules,
+    outputInstruction: "missing и unanswered: нативные объекты point1..point5, не массивы. Неиспользуемые позиции null. До пяти главных пунктов, каждый 1–2 коротких предложения. Если entry=null, так и сохрани entry=null, evidence='source.entry=null', в note объясни отсутствие метаданных. Это факт, а не придуманная цитата и не нарушение. Проверка неизвестного входа выполнена, если ты действительно сверил метаданные; done относится к своей проверке, не к успеху звонка. Аналогично opening_ready=null: evidence='source.opening_ready=null', без выдуманной первой фразы.",
+    role: mode === "secretary" ? "Глеб" : "Паша",
     duties: mode === "secretary" ? teamDuties.gleb : teamDuties.pashaIntake,
     standards: standardsFor(mode, source), source });
 }
@@ -149,16 +175,24 @@ export function teamReviewConfirmed(qa: unknown) {
 export function teamMailDetails(report: any): string {
   const t = report?.team_review;
   if (!t) return "";
-  const items = [...(t.intake?.missing ?? []), ...(t.intake?.unanswered ?? []),
+  const intake = intakeForDisplay(t);
+  const items = [...(intake?.missing ?? []), ...(intake?.unanswered ?? []),
     ...(t.qa?.issues ?? []), ...(t.qa?.missed ?? []), ...(t.author?.issues ?? t.raw?.author?.teamReview?.issues ?? []),
-    ...(t.letter?.limitations_ru ?? []), t.letter?.found, t.intake?.note, t.qa?.note].filter(Boolean);
+    ...(t.letter?.limitations_ru ?? []), t.letter?.found, intake?.note, t.qa?.note].filter(Boolean);
   return items.length ? "ПОДРОБНОСТИ ПРОВЕРКИ (не сокращены)\n" + items.map((s, i) => `${i + 1}. ${s}`).join("\n") : "";
+}
+function intakeForDisplay(team: any) {
+  // Claims are displayable even when their form is invalid, but NEVER become confirmed.
+  const partial = z.object({ status: z.enum(["по стандарту", "не по стандарту", "плана не было", "не проверено"]),
+    entry: text.nullable(), missing: z.array(text).max(40), unanswered: z.array(text).max(40), note: text }).passthrough()
+    .safeParse(normalizeIntakeWire(team.intake ?? team.intake_primary));
+  return partial.success ? partial.data : null;
 }
 export function teamMailHeader(report: any): string[] {
   const t = report?.team_review;
   if (!t) return [];
   const parsed = teamIntakeSchema.safeParse(t.intake);
-  const p = parsed.success ? parsed.data : null;
+  const p = parsed.success ? parsed.data : intakeForDisplay(t);
   const verified = t.confirmed === true && teamReviewConfirmed(t.qa);
   const checked = teamQASchema.safeParse(t.qa);
   const intakeVerified = parsed.success && checked.success &&

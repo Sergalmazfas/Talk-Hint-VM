@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { intakeSource, professionCardFromProfile } from "../../shared/taskIntake";
-import { standardsFor, teamMailHeader, teamIntakeInput, teamReviewRules } from "../../shared/teamReview";
+import { standardsFor, teamMailHeader, teamIntakeInput, teamReviewRules, intakeJsonSchema,
+  intakeForSource, normalizedRoleReport } from "../../shared/teamReview";
 import { decodeSecretaryOutput, secretaryOutputSchema, secretaryOutputContract, validSecretaryOutput } from "./secretaryOutput";
 import { actionReportText } from "../team/actionReports";
 import { confirmedIntakeOrigin, signSecretaryConfirmation } from "../secretary/confirmation";
@@ -46,6 +47,32 @@ describe("Owner's second replay correction", () => {
   });
   it("assigns checks to QA, not to the author", () => {
     expect(teamReviewRules).toContain("НЕ проверяют приёмщика");
+  });
+  it("uses exactly five native positions and preserves unknown source facts without invention", () => {
+    const slots = {point1:"Нет ожидаемого результата",point2:null,point3:null,point4:null,point5:null};
+    const raw = { entry:null,plan_found:true,status:"не по стандарту",missing:slots,
+      unanswered:{...slots,point1:null},opening_ready:null,note:"Источник не сохранён.",
+      duties_done:[1,2,3,4].map(duty=>({duty,done:true,
+        evidence:duty===1?"source.entry=null":"Сохранённая цель",note:null})) };
+    const schema = intakeForSource({plan_found:true,entry:null,opening_ready:null});
+    const result = schema.parse(raw);
+    expect(result.entry).toBeNull();
+    expect(result.missing).toEqual(["Нет ожидаемого результата"]);
+    expect(result.unanswered).toEqual([]);
+    expect(result.duties_done[0].evidence).toBe("source.entry=null");
+    expect(Object.keys((intakeJsonSchema.properties.missing as any).properties)).toHaveLength(5);
+    expect(schema.safeParse({...raw,missing:{...slots,point6:"Лишнее"}}).success).toBe(false);
+    expect(schema.safeParse({...raw,missing:["1","2","3","4","5","6"]}).success).toBe(false);
+    expect(schema.safeParse({...raw,missing:{...slots,point1:""}}).success).toBe(false);
+    expect(schema.safeParse({...raw,entry:"gpt_with_prompt"}).success).toBe(false);
+  });
+  it("keeps substantive claims visible but unconfirmed when form validation fails", () => {
+    const primary = {entry:null,status:"не по стандарту",missing:["нет бюджета"],unanswered:[],note:"Источник неизвестен.",
+      duties_done:[1,2,3,4].map(duty=>({duty,done:null,evidence:null,note:"Нет данных."}))};
+    const lines = teamMailHeader({team_review:{intake:null,intake_primary:primary,confirmed:false}});
+    expect(lines[0]).toContain("нет бюджета");
+    expect(lines[0]).toContain("(не подтверждено проверкой)");
+    expect(normalizedRoleReport("Глеб",["1","2","3","4"],primary).summary.missing).toEqual(["нет бюджета"]);
   });
   it("binds new native intake labels to the signed confirmation, not a user claim", () => {
     const previous = process.env.SESSION_SECRET; process.env.SESSION_SECRET = "test-not-real-secret";

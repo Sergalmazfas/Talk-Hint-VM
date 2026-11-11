@@ -110,7 +110,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
     if (dependencies.intake) {
       const intake = await dependencies.intake(teamIntakeInput("secretary", evidence.intakeSource),
         ownerId, String(call.user_id), call.call_sid);
-      evidence.teamIntake = { output: intake.output, note: intake.note };
+      evidence.teamIntake = { output: intake.output, primary: intake.output ?? intake.rawOutput ?? null, note: intake.note };
     }
     await store.change(s => {
       const queued = queueSecretaryReview(s, ownerId, call.call_sid, evidence, characters, now.toISOString());
@@ -205,7 +205,8 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
     value.replace(/[\r\n]+/g, " ").slice(0, 300) : fallback;
   return { pending: false, ...cost,
     ...(p.evidence.teamIntake ? { teamReview: { version: 1,
-      intake: p.evidence.teamIntake.output, author: author?.teamReview ?? null,
+      intake: p.evidence.teamIntake.output, intake_primary: p.evidence.teamIntake.primary ?? null,
+      author: author?.teamReview ?? null,
       qa: review?.teamReview ?? null, letter: summary?.teamReview ?? null,
       confirmed: p.verdict === "confirmed" && teamReviewConfirmed(review?.teamReview),
       note: p.evidence.teamIntake.note, raw: { author, qa: review, letter: summary },

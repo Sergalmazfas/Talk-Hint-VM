@@ -31,3 +31,17 @@ that had genuinely found nothing.
 weaken validators, silently truncate findings, or describe rejected formatting
 as absent factual work. Hard output bounds need a provider-supported native
 representation; verify it before claiming the entire chain is ready.
+
+For bounded findings, fixed named nullable positions were chosen instead of an
+unbounded array: the provider enforces the number of positions, while code
+losslessly converts non-null positions to the historical array form.
+
+**Why:** Prompt-only array bounds failed real paid checks; native named positions
+passed with the same receiver models. Explicitly absent metadata can be cited as
+a source fact (for example, `source.entry=null`), without inventing a transcript
+quote or guessing where a task came from.
+
+**How to apply:** Keep unknown source fields null, preserve the raw native
+response, and never replace source facts with inferred labels to satisfy a
+validator. Authorized raw claims may reach the factual checker even when local
+form validation failed; they must still remain unconfirmed in acceptance.

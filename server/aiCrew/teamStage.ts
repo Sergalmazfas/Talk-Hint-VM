@@ -18,7 +18,7 @@ export type TeamStageRecord = {
   usage?: { input_tokens: number; output_tokens: number }; note?: string;
   http?: CrewHttp; category?: string;
 };
-export type StageResult = { output: any | null; note: string | null; record: TeamStageRecord | null };
+export type StageResult = { output: any | null; rawOutput?: any | null; note: string | null; record: TeamStageRecord | null };
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 /** Durable reservation BEFORE provider call. Unknown never retried or released.
  * Uses the existing company daily budget and Secretary monthly budget.
@@ -89,11 +89,12 @@ export async function runTeamStage(options: {
       agent.modelId, o.input, maxTokens, controller.signal, { schema: o.schema });
     const cost = result.usage.input_tokens * agent.inputMicroUsdPerToken +
       result.usage.output_tokens * agent.outputMicroUsdPerToken;
-    let output: any = null;
+    let output: any = null, rawOutput: any = null;
     try {
       if (result.model !== agent.modelId || result.stopReason === "max_tokens" ||
           result.stopReason === "refusal" || controller.signal.aborted) throw Error();
-      output = o.validator.parse(JSON.parse(result.text));
+      rawOutput = JSON.parse(result.text);
+      output = o.validator.parse(rawOutput);
     } catch { /* Retain actual raw output and cost, never silently fix model output. */ }
     const record = await o.store.change(s => {
       const r = s.postCallStages![key];
@@ -101,12 +102,12 @@ export async function runTeamStage(options: {
       if (o.mode === "secretary") secretarySettle(s, r.month, r.reserve, cost);
       const stillAuthorized = s.control.enabled && s.control.epoch === r.epoch &&
         (o.mode !== "secretary" || s.secretarySettings?.ownerId === o.owner && s.secretarySettings.enabled);
-      if (!stillAuthorized) output = null;
+      if (!stillAuthorized) { output = null; rawOutput = null; }
       Object.assign(r, { status: output ? "done" : "invalid", cost, usage: result.usage, text: result.text,
         note: output ? undefined : "TEAM_STAGE_OUTPUT_OR_AUTHORIZATION_NOT_CONFIRMED" });
       return structuredClone(r);
     });
-    return { output, record, note: output ? null : record.note! };
+    return { output, rawOutput, record, note: output ? null : record.note! };
   } catch (error) {
     const record = await o.store.change(s => {
       const r = s.postCallStages![key]; r.status = "unknown"; r.note = "TEAM_STAGE_UNKNOWN_NO_RETRY";

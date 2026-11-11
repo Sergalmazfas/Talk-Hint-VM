@@ -59,4 +59,23 @@ describe("post-call receivers: approved models, durable reservation, no calls", 
     expect((await runTeamStage({ ...opts, mode: "hint" })).output).toEqual(intakeFixture);
     expect(provider.message).toHaveBeenCalledTimes(1);
   });
+  it("preserves primary claims on local form failure without accepting them as valid", async () => {
+    const { provider, opts } = harness();
+    const raw = {...intakeFixture, missing: ["a","b","c","d","e","f"]};
+    provider.message.mockResolvedValue({model:"claude-sonnet-5-5",text:JSON.stringify(raw),
+      usage:{input_tokens:12,output_tokens:25}});
+    const result = await runTeamStage(opts);
+    expect(result.output).toBeNull();
+    expect(result.rawOutput).toEqual(raw);
+    expect(result.record?.status).toBe("invalid");
+  });
+  it("does not expose raw claims after authorization is revoked during a request", async () => {
+    const { s, provider, opts } = harness();
+    provider.message.mockImplementation(async () => {
+      s.control.enabled=false;
+      return {model:"claude-sonnet-5-5",text:JSON.stringify(intakeFixture),usage:{input_tokens:12,output_tokens:25}};
+    });
+    const result = await runTeamStage(opts);
+    expect(result.output).toBeNull(); expect(result.rawOutput).toBeNull();
+  });
 });

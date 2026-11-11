@@ -4947,3 +4947,73 @@ mtime_ms = 1794373834510
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4dc99232-aaf5-4ca7-8d29-e17ac42860e6/34c03251-a5c0-47d5-a137-4a7438ceaef4"
 storage_version_token = "1794374647048176"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "tQnPYeymSzSJNdl-M1Ytb"
+uri = "file://generated-artifacts/TalkHint_Intake_Fixed_Two_Replays_2026-11-11.zip"
+type = "unspecified"
+title = "Новый ZIP Клавдию — 8 из 8 ответов валидны"
+description = "Совокупный Dev-патч, исходные ответы, два полных письма, стоимость и результаты проверок. Содержательные замечания QA сохранены; Publish не выполнялся."
+logical_id = "5b708f3b-3d17-4524-be5c-4bb358b7b362"
+content_hash = "sha256:8b9bd9638915df36aa90d2cc7bdb65fd8278f4390b84dfed787215233b014fdd"
+size = 426079
+mtime_ms = 1794375560494
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/5b708f3b-3d17-4524-be5c-4bb358b7b362/b879faf2-55ce-4a84-8db3-29fb1ab6cc69"
+storage_version_token = "1794375593629641"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "gFuctEKwlhgOVwJIged3Q"
+uri = "file://generated-artifacts/team-intake-slots-2026-11-11/structure.json"
+type = "unspecified"
+title = "Структура команды и стандарты"
+description = "Отдельный JSON для владельца и Клавдия; без ручного исправления ответов моделей."
+logical_id = "53e7171f-a8ee-4ce2-9639-a47739b9a50a"
+content_hash = "sha256:dabc8ce96c2d49e1b4bf356bd5c07ebc8a1a734e5766d02421c97d0389a2eafb"
+size = 17176
+mtime_ms = 1794375559990
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/53e7171f-a8ee-4ce2-9639-a47739b9a50a/56bf7284-fe89-4bce-b0f7-5cf762119efa"
+storage_version_token = "1794375594188483"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "-EvACzCXpkvg0lhqYbets"
+uri = "file://generated-artifacts/team-intake-slots-2026-11-11/run_secretary.json"
+type = "unspecified"
+title = "JSON разбора Walmart"
+description = "Отдельный JSON для владельца и Клавдия; без ручного исправления ответов моделей."
+logical_id = "b12b7bef-6f8c-4a41-982c-9d8fa2fc0958"
+content_hash = "sha256:25c8815e4d4b94bf9860a1bf1be78c2064c7b80f48085e9888287de261e5cbcb"
+size = 207472
+mtime_ms = 1794375558670
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b12b7bef-6f8c-4a41-982c-9d8fa2fc0958/fe531f62-dedb-49b1-91f7-c9d501b2dde2"
+storage_version_token = "1794375594854709"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lDy9EJSv8rHS7g8-PORQh"
+uri = "file://generated-artifacts/team-intake-slots-2026-11-11/run_hint.json"
+type = "unspecified"
+title = "JSON разбора Hint"
+description = "Отдельный JSON для владельца и Клавдия; без ручного исправления ответов моделей."
+logical_id = "d46ec633-acb6-430e-9cbb-bc426e5c00bd"
+content_hash = "sha256:544b62c091c63d652bb7ce52c24b19e3d4564c93f558c19409d19a7a1f36c560"
+size = 162794
+mtime_ms = 1794375152778
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d46ec633-acb6-430e-9cbb-bc426e5c00bd/0b8acd56-9ec5-462b-b65b-0ddb99b4bced"
+storage_version_token = "1794375595654143"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "snlrSlUf3H0bm24XnZ3eJ"
+uri = "file://generated-artifacts/team-intake-slots-2026-11-11/usage.json"
+type = "unspecified"
+title = "Расходы новой пары и общий итог"
+description = "Отдельный JSON для владельца и Клавдия; без ручного исправления ответов моделей."
+logical_id = "d6a19edf-63c5-41f7-86a3-0dab40ff39f3"
+content_hash = "sha256:5b3433c44b576609b01cac2eea2218bd13ec22c8109dc68fc439fa591071a99d"
+size = 14434
+mtime_ms = 1794375135016
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d6a19edf-63c5-41f7-86a3-0dab40ff39f3/a4516724-6b20-4cb5-8279-e6ee6441865a"
+storage_version_token = "1794375596313851"
+content_type = "application/octet-stream"

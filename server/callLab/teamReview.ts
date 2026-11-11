@@ -22,7 +22,8 @@ export async function runHintTeamReview(pool: Pool, source: any, owner: string,
   const intake = await runTeamStage({ ...base, stage: "intake",
     input: teamIntakeInput("hint", intakeSource),
     schema: intakeJsonSchema, validator: intakeForSource(intakeSource) });
-  const report = await (dependencies.run ?? runHintLab)({ ...source, team_intake: intake.output,
+  const primaryIntake = intake.output ?? intake.rawOutput ?? null;
+  const report = await (dependencies.run ?? runHintLab)({ ...source, team_intake: primaryIntake,
     team_contract: { rules: teamReviewRules, standards: standardsFor("hint", intakeSource),
       intakeDuties: teamDuties.pashaIntake, authorDuties: teamDuties.zamir, qaDuties: teamDuties.foma,
       intakeNote: intake.note } }, options);
@@ -32,10 +33,10 @@ export async function runHintTeamReview(pool: Pool, source: any, owner: string,
     input: JSON.stringify({ instruction: teamReviewRules,
       role: "Паша — письмо", duties: teamDuties.pashaEmail,
       instructionForLetter: "Изложи СУТЬ выводов ролей. При confirmed=false оставь содержание и пометь «не подтверждено проверкой». Не заменяй всё на «не проверено», не объявляй успех. Без новых предложений продукта.",
-      confirmed, intake: intake.output, analysis: report.analysis, qa, qa_status: report.qa_status,
+      confirmed, intake: primaryIntake, analysis: report.analysis, qa, qa_status: report.qa_status,
       qa_issues: report.qa_issues }), schema: letterJsonSchema, validator: teamLetterSchema });
   return { ...report, ...(letter.output ? { letter: letter.output } : {}),
-    team_review: { ...report.team_review, version: 1, intake: intake.output, confirmed,
+    team_review: { ...report.team_review, version: 1, intake: intake.output, intake_primary: primaryIntake, confirmed,
       letter: letter.output, note: [intake.note, letter.note].filter(Boolean).join("; ") || null,
       receiver_model: intake.record?.model ?? null, letter_model: letter.record?.model ?? null } };
 }

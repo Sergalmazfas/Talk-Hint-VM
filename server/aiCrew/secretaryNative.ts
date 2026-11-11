@@ -8,7 +8,7 @@ export async function nativeSecretaryResponse(input: string, stage: string,
   const source = JSON.parse(input), evidence = source.evidence;
   let author: any = source.author ?? null;
   if (!author) try { author = JSON.parse(source.untrustedAuthor ?? "null"); } catch {}
-  const receiver = normalizedRoleReport("Глеб", teamDuties.gleb, evidence.teamIntake?.output);
+  const receiver = normalizedRoleReport("Глеб", teamDuties.gleb, evidence.teamIntake?.output ?? evidence.teamIntake?.primary);
   const controller = normalizedRoleReport("Лёва", teamDuties.leva, author);
   if (stage === "review") {
     const one = async (target: any) => {
