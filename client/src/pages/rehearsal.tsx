@@ -11,6 +11,7 @@ import { canStartRehearsalVersion, isRehearsalCallEnded, parsePastedRehearsalPla
 import { RehearsalComposer } from "@/lib/rehearsal-composer";
 import { AlertCircle, ArrowDownToLine, Check, Download, FileAudio2, LoaderCircle, RefreshCw, ShieldCheck, Volume2, Settings2, X } from "lucide-react";
 import "@/lib/rehearsal.css";
+import { rehearsalMetrics } from "@shared/rehearsalMetrics";
 
 type Admission = { id: string; call: { call_id: string; access_token: string; [key: string]: unknown }; report: RehearsalResult };
 type SessionResponse = { report: RehearsalResult };
@@ -51,6 +52,7 @@ function planFromForm(form: PlanForm): CallPlan {
 }
 
 function ResultDetail({ result, onAudio }: { result: RehearsalResult; onAudio: (id: string) => void }) {
+  const metrics = rehearsalMetrics(result);
   return <article className="rehearsal-result">
     <div className="result-topline"><span className="result-status">{result.status}</span><time>{time(result.createdAt)}</time></div>
     <h3>{result.rehearsal.scene.title}</h3>
@@ -69,6 +71,16 @@ function ResultDetail({ result, onAudio }: { result: RehearsalResult; onAudio: (
       </li>)}</ol> : <p className="muted-copy">Сервер не сохранил реплики для этого результата.</p>}
     </details>
     <details className="result-section"><summary>Leva · результат проверки</summary><pre>{pretty(result.rehearsal.review.leva)}</pre></details>
+    <section className="result-section" aria-label="Метрики Лёвы">
+      <h4>Метрики Лёвы · по сохранённому разбору</h4>
+      <p>Повторные представления (repeated_introductions): {metrics.repeated_introductions ?? "не измерено"}</p>
+      <p>Повторные вопросы (repeat_questions): {metrics.repeat_questions ?? "не измерено"}</p>
+      <p>Закрыто пунктов плана: {metrics.closed ?? "не измерено"} из {metrics.total}</p>
+      <p>Разбор: {metrics.reviewStatus}. QA: {metrics.qaVerdict ?? "нет результата"}.</p>
+      <p>Завершение: {metrics.endReason ?? "причина неизвестна"}.</p>
+      {metrics.lastTurn && <p>Последняя реплика ({Math.round(metrics.lastTurn.atMs / 1000)} с): {metrics.lastTurn.text}</p>}
+      <small>Оценки по тексту, не проверка аудио. Отсутствующее значение не считается нулём.</small>
+    </section>
     <details className="result-section"><summary>Toma · результат проверки</summary><pre>{pretty(result.rehearsal.review.toma)}</pre></details>
     {result.rehearsal.review.error && <p className="inline-error">{result.rehearsal.review.error}</p>}
     <details className="result-section"><summary>Фактическая конфигурация и метрики</summary><pre>{pretty({ model: result.model, voice: result.voice, engine: result.engine, usage: result.rehearsal.review.usage, costMicroUsd: result.rehearsal.review.costMicroUsd, instruction: result.instruction, reason: result.reason })}</pre></details>
@@ -180,6 +192,8 @@ export default function RehearsalPage() {
 
   const acceptReport = useCallback((next: RehearsalResult) => {
     if (!mountedRef.current) return;
+    const previous = reportRef.current;
+    if (previous?.id === next.id && !ended(previous.status) && ended(next.status)) setMoreOpen(true);
     reportRef.current = next;
     setActive(next);
     setSelectedResultId(next.id);

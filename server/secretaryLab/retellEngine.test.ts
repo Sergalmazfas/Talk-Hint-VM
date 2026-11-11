@@ -28,6 +28,33 @@ function fixture(stream: EngineStream, buffered = false) {
   const ws = new Socket(); registry.attach(ws as any, path);
   return { registry, path, ws, r };
 }
+it("manners v1 suppresses transfer filler, acknowledges a hold once, and resumes on a new department greeting", async () => {
+  vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "");
+  rehearsalBindings.set("test-session", { waiting: false, buffered: true, advanceCompletedTurn: true,
+    retellStreaming: true, mannersV1: true, create: () => { throw Error("Unused"); } });
+  try {
+    let calls = 0;
+    const { ws } = fixture(async function* () {
+      calls++; yield { type: "text", text: "Hi, which models are in stock?" }; yield done;
+    }, true);
+    const history = [{ role: "user", content: "I'm connecting you to our electronics department now." }];
+    ws.frame({ interaction_type: "response_required", response_id: 1, transcript: history });
+    ws.frame({ interaction_type: "reminder_required", response_id: 2, transcript: history });
+    await wait();
+    expect(calls).toBe(0);
+    expect(ws.sent.filter(f => f.response_type === "response").every(f => f.content === "")).toBe(true);
+    history.push({ role: "user", content: "Hello, electronics. How may I help you?" });
+    ws.frame({ interaction_type: "response_required", response_id: 3, transcript: history });
+    await wait(); await wait();
+    expect(calls).toBe(1);
+    history.push({ role: "agent", content: "Hi, which models are in stock?" }, { role: "user", content: "One moment." });
+    ws.frame({ interaction_type: "response_required", response_id: 4, transcript: history });
+    ws.frame({ interaction_type: "reminder_required", response_id: 5, transcript: history });
+    expect(ws.sent.filter(f => f.content === "Sure.")).toHaveLength(1);
+    expect(ws.sent.find(f => f.response_id === 5)?.content).toBe("");
+    expect(calls).toBe(1);
+  } finally { rehearsalBindings.delete("test-session"); }
+});
 it.each([true, false])("completed-question handoff is wired only to the selected New Dev binding (enabled=%s)", async enabled => {
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

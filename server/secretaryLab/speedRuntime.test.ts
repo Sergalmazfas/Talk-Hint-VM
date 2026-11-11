@@ -4,6 +4,8 @@ vi.mock("openai", () => ({ default: class { responses = { create: network.create
 import { SecretaryConversationEngine } from "../secretary/conversationEngine";
 import { speedEngine } from "./speedRuntime";
 import { C_NO_LOOP_POLICY } from "../rehearsal/cNoLoop";
+import { MANNERS_V1_POLICY } from "../rehearsal/mannersV1";
+import { PHONE_C_NO_LOOP_POLICY } from "../secretary/cNoLoop";
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.clearAllMocks(); });
 it("refuses experimental engines outside Dev and in a deployment", () => {
   vi.stubEnv("NODE_ENV", "production");
@@ -64,6 +66,23 @@ it("rejects mixing the prompt-only variant with waiting/manners or non-C profile
     expect(() => speedEngine("fixture", "Fictional", variant, undefined,
       { productionRules: false, waiting: true, noLoop: true })).toThrow("DEV_REHEARSAL_C_NO_LOOP_ONLY");
   }
+});
+it("manners v1 retains promoted C model/reasoning/stream/clarification and only adds the new policy", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
+  setup(); network.create.mockImplementation(() => response());
+  const base = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,
+    { productionRules: true, waiting: false, timed: true });
+  base.configurePhoneConversation("streaming-v1");
+  const next = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,
+    { productionRules: true, waiting: false, timed: true, mannersV1: true });
+  expect(next.instructions).toBe(base.instructions);
+  for (const e of [base, next])
+    await e.respond([{ role: "user", content: "Hello, store electronics." }], new AbortController().signal, () => {});
+  const [a, b] = network.create.mock.calls.map(c => c[0]);
+  expect(b).toEqual({ ...a, input: [...a.input, { role: "developer", content: MANNERS_V1_POLICY }] });
+  expect(b.input.some((m: any) => m.content === PHONE_C_NO_LOOP_POLICY)).toBe(true);
+  expect(b).toMatchObject({ model: "gpt-6-sol", reasoning: { effort: "low" }, max_output_tokens: 300, stream: true });
+  expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
 });
 it("reproduces the silent rehearsal full-prompt fallback and now streams without a money envelope", async () => {
   setup(); network.create.mockImplementation(() => response());

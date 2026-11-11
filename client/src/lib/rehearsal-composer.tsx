@@ -46,6 +46,8 @@ export function RehearsalComposer(props: RehearsalComposerProps) {
     <div className="version-choice" role="group" aria-label="Версия секретаря">
       <button type="button" id="production-C" className={props.versionId === "production-C" ? "version-option selected" : "version-option"} onClick={() => props.onVersionChange("production-C")} disabled={!props.versions.some((version) => version.id === "production-C")}>Как в бою (C)</button>
       <button type="button" id="dev-C" className={props.versionId === "dev-C" ? "version-option selected" : "version-option"} onClick={() => props.onVersionChange("dev-C")} disabled={!props.versions.some((version) => version.id === "dev-C")}>Новая (Dev)</button>
+      {props.versions.some(version => version.id === "manners-v1") &&
+        <button type="button" id="manners-v1" className={props.versionId === "manners-v1" ? "version-option selected" : "version-option"} onClick={() => props.onVersionChange("manners-v1")}>Катя · манеры v1 (стенд)</button>}
     </div>
     {props.selectedVersion && <div className="version-inline">
       <span className={canStartRehearsalVersion(props.selectedVersion) ? "availability available" : "availability unavailable"}>{canStartRehearsalVersion(props.selectedVersion) ? "Готова к репетиции" : "Версия недоступна"}</span>

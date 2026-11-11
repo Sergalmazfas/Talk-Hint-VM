@@ -9,6 +9,7 @@ import { WAITING_DEV_INSTRUCTIONS } from "../secretaryLab/waitingPolicy";
 import { buildSecretaryInstructions } from "../secretary/agent";
 import { DEV_C_MANNERS } from "./manners";
 import { C_NO_LOOP_POLICY_HASH } from "./cNoLoop";
+import { MANNERS_V1_ID, MANNERS_V1_HASH } from "./mannersV1";
 export const rehearsalHash = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 let sourceStamp: string | undefined;
 export function rehearsalCodeHash(): string {
@@ -38,12 +39,15 @@ export const rehearsalVersions = () => [
     productionRules: false, speed: "C" as const, productionVerified: false, manners: true, noLoop: false },
   { id: "saved-A", label: "Прежняя · A", source: "saved-profile", waiting: false,
     productionRules: false, speed: "A" as const, productionVerified: false, manners: false, noLoop: false },
+  { id: MANNERS_V1_ID, label: "Катя · манеры v1 (стенд)", source: "development-streaming-v1", waiting: false,
+    productionRules: true, speed: "C" as const, productionVerified: false, manners: false, noLoop: false },
 ].map(v => ({ ...v, available: true,
   hash: rehearsalHash({ ...v, voice: "retell-Merritt", responsiveness: 1, maxOutput: v.speed === "C" ? 300 : null,
     reasoning: v.speed === "C" ? "low" : "medium", compact: compactSpeedPrompt.toString(),
     full: buildSecretaryInstructions.toString(), renderer: rehearsalInstruction.toString(), source: rehearsalCodeHash(),
     waitingRules: v.waiting ? WAITING_DEV_INSTRUCTIONS : null, manners: v.manners ? DEV_C_MANNERS : null,
-    noLoopPolicyHash: v.noLoop ? C_NO_LOOP_POLICY_HASH : null }) }));
+    noLoopPolicyHash: v.noLoop ? C_NO_LOOP_POLICY_HASH : null,
+    mannersV1Hash: v.id === MANNERS_V1_ID ? MANNERS_V1_HASH : null }) }));
 export type FrozenVersion = ReturnType<typeof rehearsalVersions>[number];
 export function rehearsalInstruction(scene: RehearsalScene): string {
   // The dialer's secretaryInstruction intentionally requires a target phone.

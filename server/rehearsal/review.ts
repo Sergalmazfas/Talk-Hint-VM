@@ -2,6 +2,7 @@ import { AnthropicCrewProvider } from "../aiCrew/anthropic";
 import { SECRETARY_AGENTS, secretaryEvidence, secretaryHash, secretaryInput } from "../aiCrew/secretaryReview";
 import { secretaryOutputSchema, validSecretaryOutput } from "../aiCrew/secretaryOutput";
 import type { SavedRehearsal } from "./store";
+import { MANNERS_V1_ID } from "./mannersV1";
 export function validateRehearsalFindings(stage: string, value: any, evidence: ReturnType<typeof secretaryEvidence>) {
   if (!validSecretaryOutput(stage, value)) return false;
   const rows = stage === "author" ? value.points : value.checks;
@@ -24,7 +25,10 @@ export async function reviewRehearsal(row: SavedRehearsal, save: () => Promise<v
   client = new AnthropicCrewProvider()) {
   const r = row.report, result = r.rehearsal.review;
   const plan = r.rehearsal.scene.plan;
-  const evidence = secretaryEvidence(plan.goal + "\n" + plan.sayAsk.join("\n"), r.turns.map(t => ({
+  const source = r.rehearsal.version.id === MANNERS_V1_ID
+    ? "Owner-approved call plan.\n" + JSON.stringify(plan)
+    : plan.goal + "\n" + plan.sayAsk.join("\n");
+  const evidence = secretaryEvidence(source, r.turns.map(t => ({
     speaker: t.role, text: t.text,
   })), r.rehearsal.codeVersion, [], ["Sergey"]);
   evidence.limitations.push("Dev role-play, NOT a PSTN call. Text models have NOT listened to audio.",

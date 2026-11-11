@@ -13,9 +13,10 @@ import { WAITING_DEV_DURATION_MS, WAITING_DEV_SUFFIX, WAITING_DEV_INSTRUCTIONS }
 import { DEV_C_MANNERS, devMannersStream } from "../rehearsal/manners";
 import { C_NO_LOOP_POLICY, C_NO_LOOP_POLICY_HASH, withCNoLoopRule } from "../rehearsal/cNoLoop";
 import { waitingPlanSelection } from "../../shared/secretaryWaitingPlans";
+import { MANNERS_V1_HASH, MANNERS_V1_POLICY, withMannersV1 } from "../rehearsal/mannersV1";
 
 export function speedEngine(owner: string, instruction: string, variant: SpeedVariant, personality?: PersonalityBinding,
-  rehearsal?: { productionRules: boolean; waiting: boolean; manners?: boolean; noLoop?: boolean; timed?: boolean }) {
+  rehearsal?: { productionRules: boolean; waiting: boolean; manners?: boolean; noLoop?: boolean; timed?: boolean; mannersV1?: boolean }) {
   if (process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1") throw Error("SPEED_DEV_ONLY");
   const profile = speedProfiles[variant];
   const requestBudget = new SpeedRequestBudget(rehearsal?.timed ? null : variant === "C" ? 2_000_000 : 1_000_000);
@@ -79,7 +80,9 @@ export function speedEngine(owner: string, instruction: string, variant: SpeedVa
     throw Error("DEV_REHEARSAL_MANNERS_ONLY");
   if (rehearsal?.noLoop && (variant !== "C" || !rehearsal.productionRules || rehearsal.waiting || rehearsal.manners))
     throw Error("DEV_REHEARSAL_C_NO_LOOP_ONLY");
-  const measured: EngineStream = rehearsal?.noLoop ? withCNoLoopRule(rawStream) :
+  if (rehearsal?.mannersV1 && (variant !== "C" || !rehearsal.productionRules || rehearsal.waiting || rehearsal.manners || rehearsal.noLoop))
+    throw Error("DEV_REHEARSAL_MANNERS_V1_ONLY");
+  const measured: EngineStream = rehearsal?.mannersV1 ? withMannersV1(rawStream) : rehearsal?.noLoop ? withCNoLoopRule(rawStream) :
     rehearsal?.manners ? devMannersStream(rawStream) : request => rawStream(request);
   const compact = variant === "A" || rehearsal?.productionRules ? undefined : compactSpeedPrompt({
     owner: confirmedSecretaryOwnerName(owner), personality,
@@ -93,6 +96,14 @@ export function speedEngine(owner: string, instruction: string, variant: SpeedVa
           (rehearsal?.manners ? DEV_C_MANNERS : ""),
         model: profile.model } : undefined);
   if (rehearsal) {
+    // Copy the promoted C transport/clarification behavior, not the retired waiting experiment.
+    if (rehearsal.mannersV1) {
+      engine.configurePhoneConversation("streaming-v1");
+      (engine.report as any).rehearsalPolicy = {
+        status: "experiment", placement: "developer-input-per-request",
+        hash: MANNERS_V1_HASH, text: MANNERS_V1_POLICY, base: "streaming-v1",
+      };
+    }
     engine.report.testOnly = true;
     engine.report.context = { ...engine.report.context, restrictions: [
       ...(Array.isArray(engine.report.context.restrictions) ? engine.report.context.restrictions : []),

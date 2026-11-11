@@ -52,6 +52,16 @@ describe("owner rehearsal composer", () => {
     for (const text of [presets.Парковка, presets.Мойка]) expect(text).toMatch(/не платить/i);
     expect(presets.Шины).toContain("No payment");
   });
+  it("exposes manners v1 as an explicit third selection without replacing either baseline", () => {
+    const next = { ...versions[1], id: "manners-v1", label: "Катя · манеры v1 (стенд)" };
+    const html = renderToStaticMarkup(createElement(RehearsalComposer, {
+      assignment: "Ask price", onAssignmentChange: () => {}, versionId: next.id, versions: [...versions, next],
+      selectedVersion: next, onVersionChange: () => {}, consentGranted: true, readyToStart: true,
+      pending: false, busy: false, active: null, uncertain: false, onStart: () => {}, onStop: () => {}, onOpenMore: () => {},
+    }));
+    for (const id of ["production-C", "dev-C", "manners-v1"]) expect(html).toContain(`id="${id}"`);
+    expect(html).toContain("Катя · манеры v1 (стенд)");
+  });
   it("the Tires button sends the exact authenticated plan through the real preparation parser, with no stale quote-only text", () => {
     const scenes = defaultRehearsalScenes(), onAssignmentChange = vi.fn();
     const tree = RehearsalComposer({

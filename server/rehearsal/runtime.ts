@@ -10,6 +10,7 @@ import { RehearsalStore, requireRehearsalDev, type SavedRehearsal } from "./stor
 import { RehearsalAudio } from "./audio";
 import { reviewRehearsal } from "./review";
 import { availablePersonalityVersion, listPersonalities } from "../secretary/personalities/store";
+import { MANNERS_V1_ID } from "./mannersV1";
 function failure(message: string, status = 409): never { throw Object.assign(Error(message), { status }); }
 export class RehearsalRuntime {
   private active = new Map<string, { owner: string; row: SavedRehearsal; lab: RetellSecretaryLab; api: RetellEngineApi }>();
@@ -66,11 +67,12 @@ export class RehearsalRuntime {
       waitingPlaybackEnded: id => retellEngineRegistry.waitingPlaybackEnded(id),
       check: async () => ({ mode: "rehearsal" }),
       reserve: (who, instruction, id) => {
+        const mannersV1 = version.id === MANNERS_V1_ID;
         rehearsalBindings.set(id, { waiting: version.waiting, buffered: version.speed === "C", manners: version.manners,
-          advanceCompletedTurn: version.id === "dev-C",
-          retellStreaming: version.id === "dev-C",
+          advanceCompletedTurn: version.id === "dev-C" || mannersV1,
+          retellStreaming: version.id === "dev-C" || mannersV1, mannersV1,
           create: (w, text) => speedEngine(w, text, version.speed, personality, {
-            productionRules: version.productionRules, waiting: version.waiting, manners: version.manners, noLoop: version.noLoop, timed: true,
+            productionRules: version.productionRules, waiting: version.waiting, manners: version.manners, noLoop: version.noLoop, timed: true, mannersV1,
           }) });
         return retellEngineRegistry.reserve(who, instruction, id);
       },

@@ -18,6 +18,7 @@ import { DevWaitingPolicy, WAITING_DEV_DURATION_MS, WAITING_DEV_SUFFIX } from ".
 import { waitingAudit } from "./waitingAudit";
 import { rehearsalBindings } from "./rehearsalBinding";
 import { devColleagueSpeech, devQuestion, devProviderHasText } from "../rehearsal/manners";
+import { RehearsalMannersV1Gate } from "../rehearsal/mannersV1";
 import type { PhoneConversationVersion } from "../secretary/phoneRollout";
 
 export const RETELL_ENGINE_AGENT = "TalkHint Secretary Lab — Retell + Engine Dev";
@@ -263,6 +264,9 @@ export class RetellEngineRegistry {
       entry.epoch++; entry.abort?.abort(); entry.engine.record("response_cancelled");
     };
     let labLimitEnded = false;
+    const mannersV1 = !this.options.phone && process.env.NODE_ENV === "development" &&
+      process.env.REPLIT_DEPLOYMENT !== "1" && rehearsalBindings.get(entry.id)?.mannersV1
+      ? new RehearsalMannersV1Gate() : undefined;
     let buffered = (this.options.phone ? entry.engine.report.phoneRuntime?.variant === "C" :
       process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1" && this.options.bufferResponses?.(entry.id))
       ? new CResponseBuffer({
@@ -339,6 +343,16 @@ export class RetellEngineRegistry {
         return;
       }
       if (entry.noHumanEnded) return;
+      if (mannersV1) {
+        const decision = mannersV1.decide(turns, reminder);
+        if (decision.silence) {
+          buffered?.suspendForWaiting(); abort(); entry.pending = undefined;
+          send({ response_type: "response", response_id: id,
+            content: decision.acknowledgement ?? "", content_complete: true });
+          entry.engine.record(decision.acknowledgement ? "manners_v1_wait_acknowledged" : "manners_v1_listen_first");
+          return;
+        }
+      }
       if (entry.waiting?.waiting) {
         const acknowledgement = !reminder && entry.waiting.takeAcknowledgement();
         if (acknowledgement) {

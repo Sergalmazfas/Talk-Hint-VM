@@ -222,6 +222,7 @@
   min-height:40px; border:1px solid transparent; border-radius:8px; background:transparent;
   color:#718177; font:700 12px "Manrope",sans-serif; cursor:pointer;
 }
+.version-choice #manners-v1 { grid-column:1 / -1; }
 .version-option.selected { background:#fbfcf8; border-color:#cbd9ce; color:#315b44; box-shadow:0 2px 6px rgba(54,86,63,.07); }
 .version-option:disabled { opacity:.44; cursor:not-allowed; }
 .version-inline { min-height:21px; display:flex; align-items:center; gap:7px; margin-top:7px; flex-wrap:wrap; }

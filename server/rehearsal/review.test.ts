@@ -58,4 +58,20 @@ describe("Leva → independent Toma under the production evidence contract", () 
     await expect(reviewRehearsal(row, vi.fn(), fake as any)).rejects.toThrow("unknown");
     expect(fake.message).toHaveBeenCalledOnce();
   });
+  it("manners v1 reviews the exact structured plan boundaries and preserves all known conditions", async () => {
+    const row = fixture(); row.report.rehearsal.version = rehearsalVersions().find(v => v.id === "manners-v1")!;
+    const inputs: any[] = [];
+    const fake = { message: vi.fn(async (model, input) => {
+      const body = JSON.parse(input), stage = inputs.length ? "review" : "author";
+      inputs.push(body);
+      return { model, text: JSON.stringify(findings(stage, body.evidence)), usage: { input_tokens: 10, output_tokens: 20 },
+        http: { httpStatus: 200 }, stopReason: "end_turn" };
+    }) };
+    await reviewRehearsal(row, vi.fn(), fake as any);
+    expect(inputs[0].evidence.preparation.source).toBe("structured");
+    expect(inputs[0].evidence.points.slice(0, row.report.rehearsal.scene.plan.sayAsk.length))
+      .toHaveLength(row.report.rehearsal.scene.plan.sayAsk.length);
+    expect(JSON.stringify(inputs[0].evidence)).toContain("$400");
+    expect(inputs[1].evidence).toEqual(inputs[0].evidence);
+  });
 });
