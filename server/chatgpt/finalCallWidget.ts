@@ -26,6 +26,7 @@ const record = v => v && typeof v === "object" && !Array.isArray(v) ? v : null;
 const text = v => typeof v === "string" || typeof v === "number" ? String(v) : "";
 const locator = v => typeof v === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(v) ? v : null;
 let card = null, taskId = null, requestId = null, locked = false, busy = false, bridge = false, sequence = 0;
+let awaitingStart = false, startReads = 0, startTimer = null, approvedHere = false;
 const pending = new Map();
 function status(s) { $("status").textContent = s; }
 function persist() {
@@ -45,21 +46,38 @@ function rpcError(error) {
 function showResultAction() {
   $("preview").hidden = true; $("getResult").hidden = !taskId && !requestId;
 }
+// Bounded, read-only follow-up of this explicit approval, never a dial/retry.
+function checkCreatedCall() {
+  if (!approvedHere || !awaitingStart || !taskId || startTimer !== null || startReads >= 10) return;
+  startTimer = window.setTimeout(async () => {
+    startTimer = null;
+    if (!awaitingStart) return;
+    startReads++;
+    if (!busy) await getResult();
+    checkCreatedCall();
+  }, 1000);
+}
 function renderReport(result) {
   const id = locator(result.task_id || result.id);
   if (id && taskId && id !== taskId) throw new Error("Получен результат другого поручения");
   if (result.clientRequestId && requestId && result.clientRequestId !== requestId)
     throw new Error("Получен результат другого запроса");
   if (id) taskId = id;
+  awaitingStart = ["queued", "starting"].includes(result.status) && result.call_created !== true;
   persist(); showResultAction();
-  if (!result.ready) { $("report").hidden = true; status(result.note || "Звонок ещё не завершён. Получите итог позже."); return; }
+  if (!result.ready) { $("report").hidden = true;
+    status(result.call_created === true ? "Поручение принято: звонок создан. После завершения получите итог." :
+      result.note || "Создание звонка пока не подтверждено. Проверьте итог позже."); return; }
   $("report").hidden = false;
   $("summary").textContent = result.summary ? (typeof result.summary === "string" ? result.summary : JSON.stringify(result.summary, null, 2))
     : "Сохранённое резюме отсутствует. Данные не придуманы.";
   $("outcome").textContent = (result.phoneNumber ? "Собеседник: " + text(result.phoneNumber) + " · " : "") +
     "Фактический статус: " + text(result.status) + (result.outcome ? " · " + text(result.outcome) : "");
   $("transcript").textContent = text(result.transcript) || "Сохранённая транскрипция отсутствует.";
-  status("Итог уже созданного звонка. Повторный звонок не запускался.");
+  status(result.status === "failed" ? (result.call_created === false
+    ? "Ошибка запуска: телефонный звонок не создан. Подробности — ниже. Повторный звонок не запускался."
+    : "Поручение завершилось ошибкой. Подробности — ниже. Повторный звонок не запускался.")
+    : "Сохранённый итог поручения. Повторный звонок не запускался.");
 }
 function receive(output, meta) {
   const value = record(output); if (!value) return;
@@ -77,7 +95,14 @@ function receive(output, meta) {
     if (requestId && task && task.clientRequestId && requestId !== task.clientRequestId) return;
     taskId = incomingId;
     if (task && locator(task.clientRequestId)) requestId = task.clientRequestId;
-    if (taskId) { locked = true; persist(); showResultAction(); status("Поручение принято. После завершения нажмите «Получить итог звонка»."); }
+    if (taskId) {
+      locked = true; persist(); showResultAction();
+      awaitingStart = !!task && ["queued", "starting"].includes(task.status) && task.callCreated !== true;
+      status(task && task.status === "failed" ? "Ошибка запуска поручения. Нажмите «Получить итог звонка» для подробностей." :
+        task && task.callCreated === true ? "Поручение принято: звонок создан. После завершения получите итог." :
+        "Поручение сохранено. Создание телефонного звонка пока не подтверждено.");
+      checkCreatedCall();
+    }
     return;
   }
   const wrapped = record(meta && (meta.mcp_tool_result || meta.call_tool_result));
@@ -131,6 +156,7 @@ async function decide(decision) {
   if (locked || busy || !card || !hasBridge()) return;
   if (!Number.isFinite(Date.parse(card.expiresAt)) || Date.parse(card.expiresAt) <= Date.now()) {status("Срок подтверждения истёк. Звонок не начат."); return;}
   locked = true; busy = true; $("approve").disabled = $("deny").disabled = true;
+  approvedHere = decision === "approve";
   persist();
   status(decision === "approve" ? "Отправляем одно подтверждение…" : "Отменяем поручение…");
   try {

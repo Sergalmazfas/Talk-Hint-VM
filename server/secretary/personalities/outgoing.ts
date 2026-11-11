@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { intakeOriginSchema } from "../../../shared/taskIntake";
 import { pool } from "../../db";
 import { storage } from "../../storage";
 import { validateSecretaryInstruction } from "../tasks";
@@ -12,6 +13,8 @@ const contextSchema = z.object({
   scope: z.enum(["personal", "work"]), cardIds: ids, cards: z.array(fact).max(8),
   // Only server-created snapshots are persisted. Binding is rechecked against its immutable DB version below.
   personality: z.unknown().nullable(),
+  // Audit provenance only; optional for historical snapshots. All other keys remain strict.
+  intakeOrigin: intakeOriginSchema.optional(),
 }).strict();
 export type OutgoingContext = Omit<z.infer<typeof contextSchema>, "personality"> & { personality: PersonalityBinding | null };
 const ready = () => {

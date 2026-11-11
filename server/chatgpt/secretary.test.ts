@@ -26,7 +26,10 @@ vi.mock("../secretary/tasks", () => ({
   createLiveSecretaryTask: f.create, getLiveSecretaryTaskByClientRequest: f.existing,
   getSecretaryTaskById: f.getTask, listSecretaryTasks: f.listTasks,
   attachSecretaryCall: f.attach, markSecretaryPreDialFailed: f.preDial,
-  toSecretaryTaskReport: (row: any) => row,
+  toSecretaryTaskReport: (row: any) => {
+    const { callSid: _providerIdentifier, ...report } = row;
+    return report;
+  },
 }));
 import { secretaryBackend } from "./secretary";
 import { SecretaryPreDialError } from "../secretary/dialErrors";
@@ -65,6 +68,14 @@ beforeEach(() => {
 import { afterEach } from "vitest";
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 describe("Secretary adapter uses durable native launch helpers", () => {
+  it("preserves actual call creation evidence after the report strips the provider SID", async () => {
+    f.getTask.mockResolvedValue({ ...row, callId: "history", callSid: "CA" + "a".repeat(32) });
+    const result = await secretaryBackend(vi.fn()).task("alice", "task1", true);
+    expect(result.callCreated).toBe(true);
+    expect(result).not.toHaveProperty("callSid");
+    const { finalCallResult } = await import("./finalResult");
+    expect(finalCallResult(result)).toMatchObject({ call_created: true });
+  });
   it.each(["openai", "retell"] as const)("executes OAuth/refresh -> exact owner approval -> one %s mock launch -> task result", async voiceProvider => {
     const selectedInput = { ...input, voiceProvider };
     const outgoingContext = voiceProvider === "retell" ? { version: 1, numberId: "fixture-personal",

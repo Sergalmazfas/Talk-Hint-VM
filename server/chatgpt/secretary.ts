@@ -25,6 +25,7 @@ export function secretaryBackend(dial: SecretaryWorkerDependencies["dial"]) {
   const started = (task: Parameters<typeof toSecretaryTaskReport>[0], reused: boolean) => ({
     // Starting/recovering must not bypass the separate transcript permission.
     task: { id: task.id, status: task.status, clientRequestId: task.clientRequestId,
+      callCreated: Boolean(task.callId && task.callSid),
       phoneNumber: task.phoneNumber, createdAt: task.createdAt, updatedAt: task.updatedAt },
     reused,
   });
@@ -101,7 +102,8 @@ export function secretaryBackend(dial: SecretaryWorkerDependencies["dial"]) {
         const call = await storage.getCall(task.callId);
         if (call?.userId === userId) preparation = preparationAssessment((call.metadata as any)?.callPlan, text);
       }
-      return { ...rest, events: savedTaskEvents(task), eventCoverage: "saved_checkpoints",
+      return { ...rest, callCreated: Boolean(task.callId && task.callSid),
+        events: savedTaskEvents(task), eventCoverage: "saved_checkpoints",
         ...(transcript ? { transcript: text, transcriptTurns, ...(preparation ? { preparation } : {}) } : {}) };
     },
     async incoming(userId: string) {

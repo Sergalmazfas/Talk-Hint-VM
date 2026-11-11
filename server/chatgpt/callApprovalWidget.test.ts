@@ -4,7 +4,7 @@ import { callApprovalWidgetHtml } from "./callApprovalWidget";
 
 function harness(options: { state?: object; host?: boolean; respond?: (name: string, args: any) => any; noApproval?: boolean; persistThrows?: boolean } = {}) {
   const nodes = new Map<string, any>(), listeners = new Map<string, Function>();
-  const calls: any[] = [], states: any[] = [], sent: any[] = [];
+  const calls: any[] = [], states: any[] = [], sent: any[] = [], startTimers: Function[] = [];
   function node(id: string) {
     if (!nodes.has(id)) nodes.set(id, { textContent: "", hidden: ["getResult", "report"].includes(id),
       disabled: ["approve", "deny"].includes(id), addEventListener(_event: string, fn: Function) { this.click = fn; } });
@@ -22,15 +22,54 @@ function harness(options: { state?: object; host?: boolean; respond?: (name: str
       { structuredContent: { task_id: "task-alice", task: { id: "task-alice" } } }; },
   };
   const window = { parent, openai: host, addEventListener(name: string, fn: Function) { listeners.set(name, fn); },
-    setTimeout() { return 1; }, clearTimeout() {} };
+    setTimeout(fn: Function, ms: number) { if (ms === 1000) startTimers.push(fn); return 1; }, clearTimeout() {} };
   const html = callApprovalWidgetHtml();
   runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)![1], {
     window, document: { getElementById: node }, Map, Date, Error, JSON, Object, String, Array, Promise,
   });
-  return { node, calls, states, sent, parent, listeners, output, meta,
+  return { node, calls, states, sent, parent, listeners, output, meta, startTimers,
     async click(id: string) { if (!node(id).disabled) await node(id).click(); } };
 }
 describe("ChatGPT single confirmation and saved final report widget", () => {
+  it("does not claim acceptance from a task ID, then displays the asynchronous pre-dial failure", async () => {
+    const h = harness({ respond(name) {
+      return { structuredContent: name === "confirm_call_from_card"
+        ? { task_id: "task-alice", task: { id: "task-alice", status: "starting", callCreated: false } }
+        : { task_id: "task-alice", status: "failed", ready: true, call_created: false,
+          summary: "The call could not be started. No phone call was placed." } };
+    } });
+    await h.click("approve");
+    expect(h.node("status").textContent).not.toContain("Поручение принято");
+    expect(h.node("status").textContent).toContain("пока не подтверждено");
+    await h.startTimers.shift()!();
+    expect(h.node("status").textContent).toContain("звонок не создан");
+    expect(h.node("summary").textContent).toContain("No phone call was placed");
+    expect(h.calls.map(c => c.name)).toEqual(["confirm_call_from_card", "get_call_result"]);
+    expect(h.startTimers).toHaveLength(0);
+  });
+  it("shows accepted only after an authenticated read confirms call creation", async () => {
+    const h = harness({ respond(name) {
+      return { structuredContent: name === "confirm_call_from_card"
+        ? { task_id: "task-alice", task: { id: "task-alice", status: "starting", callCreated: false } }
+        : { task_id: "task-alice", status: "ringing", ready: false, call_created: true } };
+    } });
+    await h.click("approve"); await h.startTimers.shift()!();
+    expect(h.node("status").textContent).toContain("Поручение принято: звонок создан");
+    expect(h.startTimers).toHaveLength(0);
+    expect(h.calls.filter(c => c.name === "confirm_call_from_card")).toHaveLength(1);
+  });
+  it("bounds start checks and never redials when provider creation is slow", async () => {
+    const h = harness({ respond(name) {
+      return { structuredContent: name === "confirm_call_from_card"
+        ? { task_id: "task-alice", task: { id: "task-alice", status: "starting", callCreated: false } }
+        : { task_id: "task-alice", status: "starting", ready: false, call_created: false } };
+    } });
+    await h.click("approve");
+    for (let i = 0; i < 10; i++) await h.startTimers.shift()!();
+    expect(h.startTimers).toHaveLength(0);
+    expect(h.calls).toHaveLength(11);
+    expect(h.node("status").textContent).not.toContain("Поручение принято");
+  });
   it("contains no player, live stream, external report screen, polling or audio APIs", () => {
     const html = callApprovalWidgetHtml();
     expect(html).toContain("Подтвердить и позвонить");

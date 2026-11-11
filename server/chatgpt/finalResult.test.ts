@@ -30,6 +30,13 @@ async function fixture(scopes: Scope[] = ["calls:read", "calls:transcript", "off
   return { app, rpc, backend, setStatus(value: string) { status = value; } };
 }
 describe("saved final result; no ChatGPT live transport", () => {
+  it("distinguishes a durable starting task from an actual created call", () => {
+    expect(finalCallResult({ id: "t", status: "starting" })).toMatchObject({ call_created: false });
+    expect(finalCallResult({ id: "t", status: "ringing", callId: "history", callSid: "CAfixture" }))
+      .toMatchObject({ call_created: true });
+    expect(finalCallResult({ id: "t", status: "failed" }))
+      .toMatchObject({ call_created: false, ready: true });
+  });
   it.each(["starting", "ringing", "connected", "finalizing"])("never leaks live text for %s", status => {
     const result = finalCallResult({ id: "t", status, summary: "partial", transcriptTurns: turns });
     expect(result.ready).toBe(false);
