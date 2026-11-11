@@ -4611,3 +4611,73 @@ mtime_ms = 1794355158961
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dc307bd7-22ca-4ffb-8d0f-c77ce15b7fe4/2f00cc82-f7ed-4e0b-abae-837c77efa615"
 storage_version_token = "1794355166883123"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "jiOyZJYlDnXp2jqS84tEW"
+uri = "file://generated-artifacts/TalkHint_Teams_JSON_Preflight_NOT_FOR_PUBLISH_2026-11-11.zip"
+type = "unspecified"
+title = "Промежуточный ZIP: структура и сохранённые результаты"
+description = "Не для Publish: три JSON, старые ответы ролей, восстановленные письма, статус незавершённых частей и SHA-256."
+logical_id = "c4411965-8c3f-441c-9bbd-e26d5e0e1e0e"
+content_hash = "sha256:8db2555bc1b821a3580c48d84ffc4fd999ac27e4590da9d5942d0362b2ff470b"
+size = 57619
+mtime_ms = 1794363290156
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c4411965-8c3f-441c-9bbd-e26d5e0e1e0e/13313f0e-1be5-4920-bdd4-748fee5b4330"
+storage_version_token = "1794363310941739"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "LdTBdJiR9r8pr52sBNiTf"
+uri = "file://generated-artifacts/team-standards-preflight-2026-11-11/structure.json"
+type = "unspecified"
+title = "structure.json — структура и ограничения"
+description = "Промежуточный материал. Нет новых AI-прогонов; неизвестные проверки — null с причиной."
+logical_id = "e6a08e54-d301-4415-b6d3-50d432937778"
+content_hash = "sha256:fd5c034b15d5f2378d1640e4b79f3de58e2773346d8987e81a0fc12fd5ec3f4b"
+size = 16766
+mtime_ms = 1794363203356
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e6a08e54-d301-4415-b6d3-50d432937778/4a5eacc7-d0e4-49b6-9e52-287120cc2873"
+storage_version_token = "1794363311633892"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "E-9uyHpcGR1fmKqATGovD"
+uri = "file://generated-artifacts/team-standards-preflight-2026-11-11/run_secretary.json"
+type = "unspecified"
+title = "run_secretary.json — сохранённый Walmart"
+description = "Промежуточный материал. Нет новых AI-прогонов; неизвестные проверки — null с причиной."
+logical_id = "1e4bed05-57cf-47f1-a712-b249b8c5f637"
+content_hash = "sha256:21fe6383f6168669590f58dfbc032f7b04425942cd591abac8116dbfdaeb45cb"
+size = 53174
+mtime_ms = 1794363203700
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1e4bed05-57cf-47f1-a712-b249b8c5f637/465f2329-f657-4b8d-a7b5-b460e00affa3"
+storage_version_token = "1794363312210633"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lN0LyG647tBTM1SPAfQMr"
+uri = "file://generated-artifacts/team-standards-preflight-2026-11-11/run_hint.json"
+type = "unspecified"
+title = "run_hint.json — сохранённый Hint"
+description = "Промежуточный материал. Нет новых AI-прогонов; неизвестные проверки — null с причиной."
+logical_id = "dca35a19-abd2-483e-918e-5ca0a3e1f53b"
+content_hash = "sha256:602cbea3f3d3980b41cd4e1f771b53a8aeb529e3a086af8a8c628c5133a801a5"
+size = 18480
+mtime_ms = 1794363203948
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dca35a19-abd2-483e-918e-5ca0a3e1f53b/14b66033-f270-4fc9-b09f-f711afabe1f3"
+storage_version_token = "1794363312991493"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "juryffMeqdFDuDR8pYqBz"
+uri = "file://generated-artifacts/team-standards-preflight-2026-11-11/team-review-package-status.md"
+type = "text"
+title = "Отчёт: что сделано и что остановлено"
+description = "Промежуточный материал. Нет новых AI-прогонов; неизвестные проверки — null с причиной."
+logical_id = "c968388c-156d-4a89-aadf-e2996a9c7860"
+content_hash = "sha256:2efc46a227cd9a4b1b7e7d391eb63f43320100faef119201d7b983f99fc695f8"
+size = 4865
+mtime_ms = 1794363278704
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c968388c-156d-4a89-aadf-e2996a9c7860/4cc1b8d1-3e4e-463b-8246-84a18e369e5c"
+storage_version_token = "1794363313811691"
+content_type = "text/markdown"
