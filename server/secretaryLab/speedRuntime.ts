@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { RetellSecretaryLab, type RetellLabProfile, type RetellReport } from "./retell";
 import { SecretaryConversationEngine, secretaryTestTools, secretaryPhoneTools, type EngineStream } from "../secretary/conversationEngine";
-import { confirmedSecretaryOwnerName } from "../secretary/ownerIdentity";
+import { confirmedSecretaryOwnerName, secretaryIntroductionPolicy } from "../secretary/ownerIdentity";
 import type { PersonalityBinding } from "../secretary/personalities/types";
 import { SECRETARY_TEST_CONTEXT } from "./testContext";
 import { compactSpeedPrompt, speedProfiles, speedStream, type SpeedVariant } from "./speedExperiment";
@@ -86,7 +86,8 @@ export function speedEngine(owner: string, instruction: string, variant: SpeedVa
   if (rehearsal?.liveV2 && (variant !== "C" || !rehearsal.productionRules || rehearsal.waiting || rehearsal.manners ||
       rehearsal.noLoop || rehearsal.mannersV1 || process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1"))
     throw Error("DEV_REHEARSAL_LIVE_V2_ONLY");
-  const measured: EngineStream = rehearsal?.liveV2 ? withLiveV2Style(rawStream) :
+  const measured: EngineStream = rehearsal?.liveV2 ? withLiveV2Style(rawStream,
+    secretaryIntroductionPolicy(confirmedSecretaryOwnerName(owner), personality?.snapshot.name)) :
     rehearsal?.mannersV1 ? withMannersV1(rawStream) : rehearsal?.noLoop ? withCNoLoopRule(rawStream) :
     rehearsal?.manners ? devMannersStream(rawStream) : request => rawStream(request);
   const compact = variant === "A" || rehearsal?.productionRules ? undefined : compactSpeedPrompt({

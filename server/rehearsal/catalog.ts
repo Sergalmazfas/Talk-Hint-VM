@@ -54,11 +54,15 @@ export const rehearsalVersions = () => [
     mannersV1Hash: v.id === MANNERS_V1_ID ? MANNERS_V1_HASH : null,
     liveV2Hash: v.id === LIVE_V2_ID ? LIVE_V2_HASH : null }) }));
 export type FrozenVersion = ReturnType<typeof rehearsalVersions>[number];
-export function rehearsalInstruction(scene: RehearsalScene, options?: { mannersV1?: boolean }): string {
+export function rehearsalInstruction(scene: RehearsalScene, options?: { mannersV1?: boolean; liveV2?: boolean }): string {
   // The dialer's secretaryInstruction intentionally requires a target phone.
   // A web rehearsal must NEVER invent a phone to satisfy that contract.
   const context = "DEV REHEARSAL OF AN OUTGOING CALL. The microphone belongs to the owner PLAYING THE SELLER. " +
-    (options?.mannersV1
+    (options?.liveV2
+      ? "Wait for the seller's first phrase. Follow the live-v2 style paragraph for the opening and any self-introduction: name or whom you represent only if asked. " +
+        "Use only the recipient's short name (for example, Walmart), never the address or full business title. " +
+        "If directly asked whether you are a robot/AI, answer truthfully and briefly. "
+      : options?.mannersV1
       ? "Wait for the seller's first phrase. Your FIRST reply is ONE short recipient/location check, then stop and wait. No introduction or purpose until they answer or ask. " +
         "Keep the authorized plan's language; mixed words do not switch it. "
       : "Wait for the seller's first phrase, then introduce yourself ONCE as Katya, Sergey's secretary. ") +

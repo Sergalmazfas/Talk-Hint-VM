@@ -111,7 +111,8 @@ export class RehearsalRuntime {
       await this.budget.reserveTimed(input.clientRequestId, version.speed, "voice");
       let admitted = false;
       try {
-        const created = await lab.create(owner, { instruction: rehearsalInstruction(scene, { mannersV1: version.id === MANNERS_V1_ID }), consent: true,
+        const created = await lab.create(owner, { instruction: rehearsalInstruction(scene, { mannersV1: version.id === MANNERS_V1_ID,
+          liveV2: version.id === LIVE_V2_ID }), consent: true,
           clientRequestId: input.clientRequestId, personality: selection });
         admitted = true;
         const report = { ...created.report, rehearsal: { scene: structuredClone(scene), version: structuredClone(version),

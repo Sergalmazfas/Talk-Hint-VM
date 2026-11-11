@@ -5,7 +5,9 @@ import { SecretaryConversationEngine } from "../secretary/conversationEngine";
 import { speedEngine } from "./speedRuntime";
 import { C_NO_LOOP_POLICY } from "../rehearsal/cNoLoop";
 import { MANNERS_V1_POLICY } from "../rehearsal/mannersV1";
-import { LIVE_V2_STYLE } from "../rehearsal/liveV2";
+import { LIVE_V2_STYLE, LIVE_V2_IDENTITY, LIVE_V2_FIRST_REPLY } from "../rehearsal/liveV2";
+import { secretaryIntroductionPolicy } from "../secretary/ownerIdentity";
+import { PHONE_OPENING_POLICY } from "../secretary/opening";
 import { PHONE_C_NO_LOOP_POLICY } from "../secretary/cNoLoop";
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.clearAllMocks(); });
 it("refuses experimental engines outside Dev and in a deployment", () => {
@@ -85,7 +87,7 @@ it("manners v1 retains promoted C model/reasoning/stream/clarification and only 
   expect(b).toMatchObject({ model: "gpt-6-sol", reasoning: { effort: "low" }, max_output_tokens: 300, stream: true });
   expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
 });
-it("live v2 is the promoted C streaming request plus exactly the owner's style paragraph", async () => {
+it("live v2 preserves C transport while replacing only trusted introduction instructions", async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
   setup(); network.create.mockImplementation(() => response());
   const base = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,
@@ -97,7 +99,20 @@ it("live v2 is the promoted C streaming request plus exactly the owner's style p
   for (const e of [base, next])
     await e.respond([{ role: "user", content: "Hello, store electronics." }], new AbortController().signal, () => {});
   const [a, b] = network.create.mock.calls.map(c => c[0]);
-  expect(b).toEqual({ ...a, instructions: a.instructions + "\n\n" + LIVE_V2_STYLE });
+  expect(b).toEqual({ ...a,
+    instructions: a.instructions.replace(secretaryIntroductionPolicy(), LIVE_V2_IDENTITY) + "\n\n" + LIVE_V2_STYLE,
+    input: b.input });
+  expect(b.input).toHaveLength(a.input.length);
+  a.input.forEach((m: any, i: number) => {
+    if (m.role === "developer" && m.content === PHONE_OPENING_POLICY) {
+      expect(b.input[i].content).not.toContain("introduce yourself immediately");
+      expect(b.input[i].content).toContain("recorded announcement or IVR");
+    } else if (m.role === "developer" && m.content.startsWith("The completed first speech")) {
+      expect(b.input[i].content).toBe(LIVE_V2_FIRST_REPLY);
+    } else expect(b.input[i]).toEqual(m);
+  });
+  expect(b.instructions).not.toContain("Start with the recipient's explicitly known name, then the introduction");
+  expect(b.instructions).toContain("answer truthfully and briefly: yes, an AI assistant");
   expect(b.instructions).not.toContain(MANNERS_V1_POLICY);
   expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
   expect(next.report.rehearsalPolicy).toMatchObject({ text: LIVE_V2_STYLE, base: "streaming-v1" });
