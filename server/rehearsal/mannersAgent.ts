@@ -21,7 +21,7 @@ export function mannersAgentConfiguration(callback = engineCallbackBase()) {
     pii_config: { categories: [], mode: "post_call" },
     voice_id: RETELL_LAB_VOICE, fallback_voice_ids: [],
     enable_backchannel: true, backchannel_frequency: 0.5, backchannel_words: ["mhm", "okay"],
-    max_call_duration_ms: 600_000, interruption_sensitivity: 0.6, responsiveness: 1,
+    max_call_duration_ms: 600_000, interruption_sensitivity: 0.65, responsiveness: 1,
     enable_dynamic_responsiveness: true, stt_mode: "fast",
     allow_user_dtmf: true, user_dtmf_options: {}, webhook_events: [],
   };

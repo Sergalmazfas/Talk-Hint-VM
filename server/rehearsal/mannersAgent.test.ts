@@ -26,7 +26,7 @@ describe("pinned manners stand agent — no fallback or provider writes", () => 
     expect(fetch).not.toHaveBeenCalled();
   });
   it.each([
-    { interruption_sensitivity: 0.85 }, { enable_backchannel: false }, { backchannel_frequency: 1 },
+    { interruption_sensitivity: 0.6 }, { enable_backchannel: false }, { backchannel_frequency: 1 }, { responsiveness: 0.5 },
     { backchannel_words: ["yeah"] }, { voice_id: "different-voice" }, { voice_speed: 1.5 },
     { max_call_duration_ms: 180000 }, { data_storage_setting: "everything" },
     { response_engine: { type: "custom-llm", llm_websocket_url: "wss://talkhint.app/retell-phone-engine/x" } },

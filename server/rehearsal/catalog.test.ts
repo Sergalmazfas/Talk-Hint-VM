@@ -93,12 +93,12 @@ describe("rehearsal immutable plans and isolated profiles", () => {
   });
   it("pins profiles without claiming a code snapshot verifies production", () => {
     const versions = rehearsalVersions();
-    expect(versions.map(v => v.id)).toEqual(["production-C", "dev-C", "saved-dev-waiting", "saved-A", "manners-v1"]);
+    expect(versions.map(v => v.id)).toEqual(["production-C", "dev-C", "saved-dev-waiting", "saved-A", "manners-v1", "live-v2"]);
     expect(versions[0].productionVerified).toBe(false);
     expect(versions[0].waiting).toBe(false);
     expect(versions[1]).toMatchObject({ waiting: false, manners: false, noLoop: true, productionRules: true });
     expect(versions[2]).toMatchObject({ waiting: true, manners: true, noLoop: false, productionRules: false });
-    expect(new Set(versions.map(v => v.hash)).size).toBe(5);
+    expect(new Set(versions.map(v => v.hash)).size).toBe(6);
     expect(rehearsalVersions()).toEqual(versions);
   });
   it.each(["production", "test"])("rejects environment %s", mode => {

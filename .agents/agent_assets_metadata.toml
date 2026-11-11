@@ -5059,3 +5059,17 @@ mtime_ms = 1794425151610
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/51a20fa0-d3aa-49f9-b905-b51a474bc916/8ee63c85-4eb7-4659-836c-7a00a05701d5"
 storage_version_token = "1794425190323582"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "SXosDWD87m6kZ8EzRd-nL"
+uri = "file://generated-artifacts/katya-live-v2/settings-final.json"
+type = "unspecified"
+title = "Живая v2 — итоговые настройки стенда"
+description = "Чтение Retell после правки: 0.65, backchannel ON/0.5, responsiveness 1. Хэши рабочего агента до/после совпали."
+logical_id = "1584f830-4455-443b-8f87-28e12d59043b"
+content_hash = "sha256:92bea4f8d76c12e45b7fac80c66803dd1a506e2cab357b256a7b42d2005ca777"
+size = 872
+mtime_ms = 1794429840527
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1584f830-4455-443b-8f87-28e12d59043b/cfcfee41-048f-41dd-9dca-dd24a31f23c6"
+storage_version_token = "1794429952326915"
+content_type = "application/octet-stream"

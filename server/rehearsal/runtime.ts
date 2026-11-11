@@ -12,6 +12,7 @@ import { reviewRehearsal } from "./review";
 import { availablePersonalityVersion, listPersonalities } from "../secretary/personalities/store";
 import { MANNERS_V1_ID, MANNERS_V1_DURATION_MS } from "./mannersV1";
 import { MannersRehearsalApi, MANNERS_AGENT_NAME } from "./mannersAgent";
+import { LIVE_V2_ID, LIVE_V2_DURATION_MS } from "./liveV2";
 function failure(message: string, status = 409): never { throw Object.assign(Error(message), { status }); }
 export class RehearsalRuntime {
   private active = new Map<string, { owner: string; row: SavedRehearsal; lab: RetellSecretaryLab; api: RetellEngineApi }>();
@@ -60,22 +61,25 @@ export class RehearsalRuntime {
     if (candidates.length !== 1) failure("REHEARSAL_KATYA_V2_NOT_UNIQUE");
     const selection = { id: candidates[0].id, version: 2, mode: "work" as const };
     const personality = await availablePersonalityVersion(selection.id, 2, "work");
-    const api = version.id === MANNERS_V1_ID ? new MannersRehearsalApi() :
+    const pinnedStand = version.id === MANNERS_V1_ID || version.id === LIVE_V2_ID;
+    const api = pinnedStand ? new MannersRehearsalApi() :
       new RetellEngineApi(engineCallbackBase, undefined, version.speed, version.hash.slice(0, 20));
     const profile: RetellLabProfile = {
-      agentName: version.id === MANNERS_V1_ID ? MANNERS_AGENT_NAME :
+      agentName: pinnedStand ? MANNERS_AGENT_NAME :
         `TalkHint Rehearsal DEV · ${version.hash.slice(0, 20)}`, mode: "rehearsal",
-      durationMs: version.id === MANNERS_V1_ID ? MANNERS_V1_DURATION_MS : 180_000,
+      durationMs: version.id === LIVE_V2_ID ? LIVE_V2_DURATION_MS :
+        version.id === MANNERS_V1_ID ? MANNERS_V1_DURATION_MS : 180_000,
       waitingAudio: (id, active, speaking) => retellEngineRegistry.waitingAudio(id, active, speaking),
       waitingPlaybackEnded: id => retellEngineRegistry.waitingPlaybackEnded(id),
       check: async () => ({ mode: "rehearsal" }),
       reserve: (who, instruction, id) => {
         const mannersV1 = version.id === MANNERS_V1_ID;
+        const liveV2 = version.id === LIVE_V2_ID;
         rehearsalBindings.set(id, { waiting: version.waiting, buffered: version.speed === "C", manners: version.manners,
-          callLanguage: scene.plan.language, advanceCompletedTurn: version.id === "dev-C" || mannersV1,
-          retellStreaming: version.id === "dev-C" || mannersV1, mannersV1,
+          callLanguage: scene.plan.language, advanceCompletedTurn: version.id === "dev-C" || mannersV1 || liveV2,
+          retellStreaming: version.id === "dev-C" || mannersV1 || liveV2, mannersV1,
           create: (w, text) => speedEngine(w, text, version.speed, personality, {
-            productionRules: version.productionRules, waiting: version.waiting, manners: version.manners, noLoop: version.noLoop, timed: true, mannersV1,
+            productionRules: version.productionRules, waiting: version.waiting, manners: version.manners, noLoop: version.noLoop, timed: true, mannersV1, liveV2,
           }) });
         return retellEngineRegistry.reserve(who, instruction, id);
       },

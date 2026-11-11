@@ -5,6 +5,7 @@ import { SecretaryConversationEngine } from "../secretary/conversationEngine";
 import { speedEngine } from "./speedRuntime";
 import { C_NO_LOOP_POLICY } from "../rehearsal/cNoLoop";
 import { MANNERS_V1_POLICY } from "../rehearsal/mannersV1";
+import { LIVE_V2_STYLE } from "../rehearsal/liveV2";
 import { PHONE_C_NO_LOOP_POLICY } from "../secretary/cNoLoop";
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.clearAllMocks(); });
 it("refuses experimental engines outside Dev and in a deployment", () => {
@@ -83,6 +84,29 @@ it("manners v1 retains promoted C model/reasoning/stream/clarification and only 
   expect(b.input.some((m: any) => m.content === PHONE_C_NO_LOOP_POLICY)).toBe(true);
   expect(b).toMatchObject({ model: "gpt-6-sol", reasoning: { effort: "low" }, max_output_tokens: 300, stream: true });
   expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
+});
+it("live v2 is the promoted C streaming request plus exactly the owner's style paragraph", async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
+  setup(); network.create.mockImplementation(() => response());
+  const base = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,
+    { productionRules: true, waiting: false, timed: true });
+  base.configurePhoneConversation("streaming-v1");
+  const next = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,
+    { productionRules: true, waiting: false, timed: true, liveV2: true });
+  expect(next.instructions).toBe(base.instructions);
+  for (const e of [base, next])
+    await e.respond([{ role: "user", content: "Hello, store electronics." }], new AbortController().signal, () => {});
+  const [a, b] = network.create.mock.calls.map(c => c[0]);
+  expect(b).toEqual({ ...a, instructions: a.instructions + "\n\n" + LIVE_V2_STYLE });
+  expect(b.instructions).not.toContain(MANNERS_V1_POLICY);
+  expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
+  expect(next.report.rehearsalPolicy).toMatchObject({ text: LIVE_V2_STYLE, base: "streaming-v1" });
+});
+it("never permits live v2 together with manners/hold/no-loop experiments", () => {
+  setup();
+  for (const conflict of [{ mannersV1: true }, { manners: true }, { noLoop: true }, { waiting: true }])
+    expect(() => speedEngine("fixture", "Ask price", "C", undefined,
+      { productionRules: true, waiting: false, timed: true, liveV2: true, ...conflict })).toThrow();
 });
 it("reproduces the silent rehearsal full-prompt fallback and now streams without a money envelope", async () => {
   setup(); network.create.mockImplementation(() => response());
