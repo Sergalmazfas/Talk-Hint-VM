@@ -3,6 +3,15 @@ import { LIVE_V2_ID, LIVE_V2_STYLE, withLiveV2Style } from "./liveV2";
 import { rehearsalVersions } from "./catalog";
 import { phoneRolloutInput } from "../secretary/phoneRollout";
 afterEach(() => vi.unstubAllEnvs());
+it("keeps the owner's concise opening, no-recap, identity and transfer rules in the style paragraph", () => {
+  expect(LIVE_V2_STYLE).toContain("12 слов");
+  expect(LIVE_V2_STYLE).toContain("Hi, is this Walmart?");
+  expect(LIVE_V2_STYLE).toContain("и жди ответа");
+  expect(LIVE_V2_STYLE).toContain("только после «да» или когда спросят");
+  expect(LIVE_V2_STYLE).toContain("Не пересказывай услышанные факты");
+  expect(LIVE_V2_STYLE).toContain("I'm Sergey's assistant");
+  expect(LIVE_V2_STYLE).toContain("После перевода к другому человеку не представляйся заново");
+});
 it("retains v1 and adds isolated v2 with no v1 behavior flags", () => {
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "");
   const versions = rehearsalVersions();
