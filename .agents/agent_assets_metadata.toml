@@ -5073,3 +5073,17 @@ mtime_ms = 1794429840527
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1584f830-4455-443b-8f87-28e12d59043b/cfcfee41-048f-41dd-9dca-dd24a31f23c6"
 storage_version_token = "1794429952326915"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "nY5Ep3FV8psYSPW2yM3Tx"
+uri = "file://replit.md"
+type = "text"
+title = "Журнал версий Кати — replit.md"
+description = "В начале существующего документа проекта: три версии Кати, параметры, проверки, откат и правило HEAD.07 перед Publish."
+logical_id = "e31e840f-1bb0-4710-8af9-17c53ecb3ee1"
+content_hash = "sha256:c6887d30d0cbc49c62ac381574e78bc401a244cd99490685612d28e67902152f"
+size = 58284
+mtime_ms = 1794439101570
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e31e840f-1bb0-4710-8af9-17c53ecb3ee1/c94ea52f-5a9c-4891-9943-49cae607ea10"
+storage_version_token = "1794439122772702"
+content_type = "text/markdown"
