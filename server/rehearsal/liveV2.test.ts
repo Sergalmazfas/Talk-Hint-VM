@@ -3,14 +3,14 @@ import { LIVE_V2_ID, LIVE_V2_STYLE, withLiveV2Style } from "./liveV2";
 import { rehearsalVersions } from "./catalog";
 import { phoneRolloutInput } from "../secretary/phoneRollout";
 afterEach(() => vi.unstubAllEnvs());
-it("keeps the owner's concise opening, no-recap, identity and transfer rules in the style paragraph", () => {
-  expect(LIVE_V2_STYLE).toContain("12 слов");
-  expect(LIVE_V2_STYLE).toContain("Hi, is this Walmart?");
-  expect(LIVE_V2_STYLE).toContain("и жди ответа");
-  expect(LIVE_V2_STYLE).toContain("только после «да» или когда спросят");
-  expect(LIVE_V2_STYLE).toContain("Не пересказывай услышанные факты");
-  expect(LIVE_V2_STYLE).toContain("I'm Sergey's assistant");
-  expect(LIVE_V2_STYLE).toContain("После перевода к другому человеку не представляйся заново");
+it("uses the owner's complete replacement verbatim, without earlier style additions", () => {
+  expect(LIVE_V2_STYLE).toBe(`Ты звонишь по делу. Говори как чёткая деловая женщина: коротко, по сути, без лишних слов — каждое лишнее слово выдаёт AI.
+Начало: «Здравствуйте, это <адресат из поручения>?» — и жди ответа.
+После «да» — сразу дело одной фразой с главным контекстом: что нужно и зачем (пример: «Подскажите, есть небольшой холодильник? Нужен в трак, до $250.»).
+Не называй себя и не объясняй, от кого звонишь, пока не спросят. Спросят — «Я ассистент, он сам подъедет купить.»
+Одна реплика — до ~12 слов. Не пересказывай услышанное: «Ок» — и следующий вопрос.
+Не спрашивай то, на что уже ответили.
+Цель достигнута (товар есть и подходит) — скажи итог из поручения («Отлично, он подъедет минут через 20») и попрощайся один раз.`);
 });
 it("retains v1 and adds isolated v2 with no v1 behavior flags", () => {
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "");
