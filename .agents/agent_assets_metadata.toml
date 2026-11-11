@@ -4751,3 +4751,59 @@ mtime_ms = 1794365464685
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/7a9a150f-6395-440b-a586-fce7fada68d5/296e3a50-c328-4229-a2cf-f4e167bbc8aa"
 storage_version_token = "1794365505468311"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "X37oUCOtk0jmZIACPcEmV"
+uri = "file://generated-artifacts/TalkHint_Two_Replays_After_Schema_2026-11-11.zip"
+type = "unspecified"
+title = "Два повторных разбора — ZIP Клавдию"
+description = "Оба JSON, письма целиком, фактический usage и полные ошибки API. Проверка не пройдена; Publish не выполнялся."
+logical_id = "6900ab01-7d73-4b6d-a7d0-765512cb2337"
+content_hash = "sha256:2381fe898b3215dfe89ba473a79a2d5a3e11d00f179e1dbd510b119303234e8f"
+size = 117871
+mtime_ms = 1794368964386
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6900ab01-7d73-4b6d-a7d0-765512cb2337/ad777aaa-a197-4187-ab3a-0c542d79ea1c"
+storage_version_token = "1794369008381137"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Y-H6Buniuvir4VeSRuN_a"
+uri = "file://generated-artifacts/team-replays-after-schema-2026-11-11/run_secretary.json"
+type = "unspecified"
+title = "run_secretary.json — Walmart"
+description = "Глеб выполнен; HTTP 400 у Лёвы с полным ответом API; последующие роли явно отмечены как не запущенные."
+logical_id = "f29deb25-da41-455e-ac2f-f501955d04a3"
+content_hash = "sha256:c7e77aa53a6f441e11bd3d9fe698c612622471981762d998313c3dade0d3b188"
+size = 33471
+mtime_ms = 1794368964058
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f29deb25-da41-455e-ac2f-f501955d04a3/1a350da9-3a69-4607-b0ed-18c1c84ac60b"
+storage_version_token = "1794369009067388"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "TuKKvl6ySVo9EU8CqrVhY"
+uri = "file://generated-artifacts/team-replays-after-schema-2026-11-11/run_hint.json"
+type = "unspecified"
+title = "run_hint.json — разговор 3:42, 14 подсказок"
+description = "Все четыре этапа выполнились; исходные ответы, отметки обязанностей и замечания Фомы сохранены."
+logical_id = "b80dde99-89a4-4b25-a35f-70e1c63efca4"
+content_hash = "sha256:c466f28241a64b5aae38ec1eed1df1bd234e4ad988ad7a28f38b036e0cdd7558"
+size = 297919
+mtime_ms = 1794368964066
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b80dde99-89a4-4b25-a35f-70e1c63efca4/772ca089-f4c4-4995-97ae-18fbc7104276"
+storage_version_token = "1794369009722454"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "iMs1AO5aqSVQB5dr8UPtc"
+uri = "file://generated-artifacts/team-replays-after-schema-2026-11-11/usage.json"
+type = "unspecified"
+title = "usage.json — стоимость и предел $2"
+description = "10 запросов; подтверждено $0.34160705, резерв $0.186336, общая верхняя граница $0.52794305."
+logical_id = "b88c60d6-b2ba-4073-a3a5-1f0f59542a5e"
+content_hash = "sha256:c4f210db93094657e3cceb262221e414e0f543c66b20fd4400d1452d121198a0"
+size = 11557
+mtime_ms = 1794368770634
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b88c60d6-b2ba-4073-a3a5-1f0f59542a5e/8a8dec69-abf2-4b2b-a564-649472081ff5"
+storage_version_token = "1794369010279792"
+content_type = "application/octet-stream"
