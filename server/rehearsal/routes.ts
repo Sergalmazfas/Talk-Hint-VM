@@ -1,5 +1,6 @@
 import express, { type Express, type Request, type Response } from "express";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { ZodError } from "zod";
 import { requireBenchmarkAdmin } from "../benchmark/adminGate";
 import { RehearsalRuntime } from "./runtime";
 import { requireRehearsalDev } from "./store";
@@ -20,6 +21,24 @@ export function registerRehearsalRoutes(app: Express, runtime = new RehearsalRun
       }
       await fn(req, res);
     } catch (e: any) {
+      if (req.path === `${base}/scenes` && e instanceof ZodError) {
+        // Describe validation without logging the task, personal data or raw
+        // provider messages. A failed scene never reaches paid admission.
+        const fields = new Set(["goal", "ownerFacts", "sayAsk", "expectedQuestions", "q", "answer",
+          "unknowns", "disclosurePolicy", "allowed", "forbidden", "language", "executor", "voicemail", "targetPhone", "intakeOrigin"]);
+        const issues = e.issues.slice(0, 10).map(issue => ({
+          field: issue.path.map(p => typeof p === "number" ? p : fields.has(p) ? p : "field").join(".") || "plan",
+          code: issue.code,
+          ...(issue.code === "too_big" ? { maximum: issue.maximum, type: issue.type } : {}),
+        }));
+        console.warn("[Rehearsal] scene_validation_failed", { issues });
+        const details = issues.map(issue => issue.code === "too_big" && issue.type === "array"
+          ? `${issue.field}: не более ${issue.maximum} пунктов`
+          : issue.code === "too_big" && issue.type === "string"
+            ? `${issue.field}: не более ${issue.maximum} символов` : `${issue.field}: неверный формат`);
+        return res.status(400).json({ code: "REHEARSAL_PLAN_VALIDATION_FAILED",
+          error: `Проверьте поручение: ${details.join("; ")}. Репетиция не запущена.`, issues });
+      }
       const status = [400, 401, 403, 404, 409, 422, 429].includes(e?.status) ? e.status : e?.name === "ZodError" ? 400 : 503;
       const code = /^[A-Z][A-Z0-9_]{2,100}$/.test(e?.message ?? "") ? e.message : "REHEARSAL_OPERATION_FAILED_NO_BLIND_RETRY";
       res.status(status).json({ error: code });

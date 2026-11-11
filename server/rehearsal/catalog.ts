@@ -98,7 +98,7 @@ export function sceneFromText(id: string, input: unknown): RehearsalScene {
     const { targetPhone: _phone, ...webPlan } = parsed;
     plan = checklistCallPlan(webPlan);
   } else {
-    plan = legacySecretaryTextPlan(text);
+    plan = legacySecretaryTextPlan(text, { preserveNumberedItems: true });
   }
   const title = plan.goal.length > 85 ? plan.goal.slice(0, 82) + "…" : plan.goal;
   return sceneFromInput(id, { title, plan });

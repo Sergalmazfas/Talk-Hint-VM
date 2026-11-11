@@ -1,5 +1,13 @@
 /** Deterministic preparation only: preserve facts, never invent an answer. */
-export function splitCallChecklist(items: readonly string[]): string[] {
+export function splitCallChecklist(items: readonly string[], options?: { preserveNumberedItems?: boolean }): string[] {
+  // Opt-in for Dev rehearsal text only. Keep "1. Question?" together instead
+  // of interpreting the list marker's period as the end of a separate thought.
+  if (options?.preserveNumberedItems) return items.flatMap(item => item.split(/\r?\n+/).flatMap(line => {
+    const numbered = /^(\s*\d+[.)]\s+)(.+)$/.exec(line);
+    if (!numbered) return splitCallChecklist([line]);
+    const parts = splitCallChecklist([numbered[2]]);
+    return parts.map((part, index) => index === 0 ? numbered[1].trimStart() + part : part);
+  }));
   return items.flatMap(item => item.split(new RegExp(String.raw`(?:\r?\n)+|(?<=[!?])\s+|(?<=\.)\s+(?=\p{Lu})`, "gu")))
     // Keep the literal prefix too: "- 150" can be a negative amount, not a bullet.
     .map(item => item.trim()).filter(Boolean);

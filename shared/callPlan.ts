@@ -86,8 +86,8 @@ export function legacySecretaryPlan(instruction: string, targetPhone: string): C
 }
 
 /** Shared lossless preparation for text; web rehearsals have no telephone target. */
-export function legacySecretaryTextPlan(instruction: string): CallPlan {
-  const pieces = splitCallChecklist([instruction]);
+export function legacySecretaryTextPlan(instruction: string, options?: { preserveNumberedItems?: boolean }): CallPlan {
+  const pieces = splitCallChecklist([instruction], options);
   // Do not turn a complete thought into arbitrary fragments to fit the schema.
   if (pieces.some(piece => piece.length > 500))
     throw Object.assign(new Error("Complete plan item too long; shorten it explicitly using prepare_secretary_plan"), { status: 400 });
