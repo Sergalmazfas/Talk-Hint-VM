@@ -5031,3 +5031,17 @@ mtime_ms = 1794380652310
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4ce2d370-3da8-4f1f-b603-0c88b209ab8b/851edd4b-7c6f-4a68-8e6e-0aeba8a5499d"
 storage_version_token = "1794380833123875"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "zR1bsADtvAitAH9RzSQ9M"
+uri = "file://generated-artifacts/walmart-sullivan-2026-11-11/transcript.txt"
+type = "text"
+title = "Полная расшифровка — Walmart Sullivan, 11 ноября"
+description = "Весь сохранённый текст последнего постдеплойного звонка Кати, включая последние реплики. Без пересказа и исправлений."
+logical_id = "9fdbaacb-ed74-4e5a-8618-056164e611c8"
+content_hash = "sha256:24b24cca82655dc48313888e7b53959eb7995ca1428528fe540dc5ef9457cf1e"
+size = 2898
+mtime_ms = 1794422720794
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/9fdbaacb-ed74-4e5a-8618-056164e611c8/5307ccc8-2629-4860-90da-04f343108517"
+storage_version_token = "1794422721367031"
+content_type = "text/plain"
