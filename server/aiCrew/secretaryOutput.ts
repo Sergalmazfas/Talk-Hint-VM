@@ -31,7 +31,7 @@ const dialogue = object({
 });
 export function secretaryOutputContract(stage: string, teamContract = false) {
   const schema = stage === "author" ? object({
-    points: array(object({ ...row, status: { type: "string", enum: ["выполнено", "частично", "нет", "не проверено", "не применимо"] } })),
+    points: array(object({ ...row, status: { type: "string", enum: ["выполнено", "частично", "нет", "не спрошен", "не проверено", "не применимо"] } })),
     openingLanguage: { type: "string", enum: ["en", "ru", "es", "unknown"] },
     opening, recognitionIssues: strings, unverified: strings, manners: array(manner), dialogue, proposals: array(proposal), expectationChecks,
   }) : stage === "review" ? object({
@@ -99,7 +99,7 @@ export function validSecretaryOutput(stage: string, value: unknown) {
     value = legacy;
   }
   const schema = stage === "author" ? z.object({
-    points: z.array(z.object({ ...rows, status: z.enum(["выполнено", "частично", "нет", "не проверено", "не применимо"]) }).strict()).max(40),
+    points: z.array(z.object({ ...rows, status: z.enum(["выполнено", "частично", "нет", "не спрошен", "не проверено", "не применимо"]) }).strict()).max(40),
     opening: openingCheck, openingLanguage: z.enum(["en", "ru", "es", "unknown"]), recognitionIssues: z.array(text),
     unverified: z.array(text), manners, dialogue: dialogueCheck, proposals, expectationChecks: expectationCheckRows,
   }).strict() : stage === "review" ? z.object({ opening: openingCheck, verdict: z.enum(["confirmed", "not_confirmed"]),

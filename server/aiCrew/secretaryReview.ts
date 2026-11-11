@@ -7,7 +7,7 @@ import { intakeSource } from "../../shared/taskIntake";
 import { roleChecksSchema } from "../../shared/roleChecks";
 import { callPlanSchema } from "../../shared/callPlan";
 import { splitCallChecklist, checklistItemKind, type ChecklistItemKind } from "../../shared/callChecklist";
-import { validExpectationChecks, type ExpectationSnapshot } from "./expectations";
+import { validExpectationChecks, normalizeSecretaryMeasurements, type ExpectationSnapshot } from "./expectations";
 import { voicemailAnnouncement, voicemailWasSkipped } from "../secretary/voicemail";
 import { machineOpening, type openingTiming } from "../secretary/opening";
 import { teamStandards, standardsFor, teamDuties, teamReviewRules, factReviewRules, normalizedRoleReport, teamAuthorSchema, teamQASchema,
@@ -283,10 +283,19 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
       "сверь все числа/суммы после исправлений собеседника. Тома проверяет это независимо по исходным данным. " +
       "Замеры не выдумывать: TTFT не звук; отсутствие аудио отмечать «не измерено». " +
       "Результаты включи в reason/recognitionIssues/unverified/disagreements штатного JSON." : ""), evidence: p.evidence,
-    ...(index > 0 ? (p.evidence.teamIntake ? { author: JSON.parse(doc(p.authorId) ?? "null") } :
+    ...(index > 0 ? (p.evidence.teamIntake ? { author: normalizeSecretaryMeasurements(JSON.parse(doc(p.authorId) ?? "null"),
+      p.evidence.transcript.filter(t => t.speaker === "secretary").length) } :
       { untrustedAuthor: doc(p.authorId) }) : {}),
     ...(index > 1 ? (p.evidence.teamIntake ? { review: JSON.parse(doc(p.reviewId) ?? "null"), verdict: p.verdict } :
       { untrustedReview: doc(p.reviewId), verdict: p.verdict }) : {}) });
+}
+/** Absence is a transcript fact, not an invented quotation. Unknown/empty transcripts prove nothing. */
+export function unaskedTranscriptEvidence(row: any, p: SecretaryReview): boolean {
+  return ["не спрошен", "нет"].includes(row?.status) && Number.isInteger(row.index) &&
+    row.index >= 0 && row.index < p.evidence.points.length && ["ask", "unknown"].includes(pointKind(p, row.index)) &&
+    p.evidence.transcript.some(t => t.speaker === "guest" && t.text.trim()) &&
+    p.evidence.transcript.every(t => !t.text.trim() || t.speaker === "guest") &&
+    row.turn === -1 && row.quote === "";
 }
 function citationsValid(rows: any, p: SecretaryReview, allowUnverified = true) {
   return Array.isArray(rows) && rows.length === p.evidence.points.length &&
@@ -294,7 +303,9 @@ function citationsValid(rows: any, p: SecretaryReview, allowUnverified = true) {
       r.index >= 0 && r.index < p.evidence.points.length && typeof r.reason === "string" && r.reason.trim() &&
       (p.outputVersion !== 2 || r.kind === pointKind(p, r.index) &&
         (!["выполнено", "частично"].includes(r.status) || closureSpeakerValid(r, p))) &&
-      (pointKind(p, r.index) === "prohibition" && r.turn === -1 && r.quote === "" &&
+      (unaskedTranscriptEvidence(r, p) ||
+      pointKind(p, r.index) === "prohibition" && ["выполнено", "не проверено", undefined].includes(r.status) &&
+        r.turn === -1 && r.quote === "" &&
         p.evidence.transcript.length > 0 ||
       p.evidence.voicemail && pointKind(p, r.index) === "ask" &&
         (r.status === undefined || r.status === "не применимо") ||
@@ -340,6 +351,9 @@ function recordValidation(p: SecretaryReview, checks: Record<string, boolean>, o
 export function finishSecretaryRun(s: CrewState, task: Task, documentId: string, text: string, at: string) {
   const p = task.secretaryReview!;
   let result: any; try { result = JSON.parse(text); } catch { result = null; }
+  const originalResult = result;
+  const secretaryTurns = p.evidence.transcript.filter(t => t.speaker === "secretary").length;
+  result = normalizeSecretaryMeasurements(result, secretaryTurns);
   if (p.status === "review" && p.evidence.teamIntake && result?.roleChecks) {
     p.reviewId = documentId;
     p.verdict = recordValidation(p, {
@@ -356,14 +370,15 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
   // Evaluate every independent guard, even when an earlier schema/guard failed.
   const openingFailures = openingValidationFailures(result, p);
   const formatChecks = {
-    OUTPUT_SCHEMA_INVALID: p.outputVersion !== 2 || validSecretaryOutput(p.status, result),
+    OUTPUT_SCHEMA_INVALID: p.outputVersion !== 2 || validSecretaryOutput(p.status, originalResult),
     TEAM_REVIEW_SCHEMA_INVALID: !p.evidence.teamIntake || (p.status === "author" ? teamAuthorSchema : p.status === "review" ? teamQASchema :
       teamLetterSchema).safeParse(result?.teamReview).success,
   };
   const expectationsValid = p.outputVersion !== 2 || p.status === "summary" ||
     validExpectationChecks(p.evidence.expectations, result, p.evidence.transcript.filter(t => t.speaker === "secretary").length);
-  const mannerEvidence = p.outputVersion !== 2 || (Array.isArray(result?.manners) &&
-    result.manners.every((m: any) => m && (m.value === null || m.value === 0 ||
+  // Normalizing an unmeasurable value must never hide a fabricated positive claim/citation.
+  const mannerEvidence = p.outputVersion !== 2 || (Array.isArray(originalResult?.manners) &&
+    originalResult.manners.every((m: any) => m && (m.value === null || m.value === 0 ||
       typeof m.quote === "string" && m.quote.trim() && Number.isInteger(m.turn) &&
       p.evidence.transcript[m.turn]?.text.includes(m.quote))));
   const d = result?.dialogue;
@@ -386,7 +401,7 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
       EXPECTATIONS_INVALID: expectationsValid, MANNER_EVIDENCE_INVALID: mannerEvidence,
       DIALOGUE_INVALID: dialogueValid, POINT_CITATIONS_INVALID: citationsValid(result?.points, p),
       POINT_STATUS_INVALID: Array.isArray(result?.points) && result.points.every((r: any) => r &&
-        ["выполнено", "частично", "нет", "не проверено", ...(p.evidence.voicemail && r.kind === "ask" ? ["не применимо"] : [])].includes(r.status) &&
+        ["выполнено", "частично", "нет", "не спрошен", "не проверено", ...(p.evidence.voicemail && r.kind === "ask" ? ["не применимо"] : [])].includes(r.status) &&
         (p.outputVersion !== 2 || r.status !== "выполнено" || Array.isArray(d?.checklist) &&
           d.checklist.some((item: any) => item?.index === r.index && item.closed))),
     }, openingFailures);
@@ -397,7 +412,7 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
     let sameFacts = true;
     if (p.outputVersion === 2 && p.evidence.expectations?.targets.length) {
       try {
-        const a = JSON.parse(author?.text ?? "null");
+        const a = normalizeSecretaryMeasurements(JSON.parse(author?.text ?? "null"), secretaryTurns);
         sameFacts = p.evidence.expectations.targets.every(t => {
           const find = (v: any) => v?.expectationChecks?.find((r: any) => r.entryId === t.entryId && r.metric === t.metric);
           return find(a)?.actual === find(result)?.actual && find(a)?.status === find(result)?.status;

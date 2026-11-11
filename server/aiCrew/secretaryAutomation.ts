@@ -8,7 +8,7 @@ import { phoneMetrics, phoneSpeechTiming } from "../secretary/phoneMetrics";
 import { openingTiming } from "../secretary/opening";
 import { RetellApi } from "../secretaryLab/retellApi";
 import { confirmedSecretaryOwnerName } from "../secretary/ownerIdentity";
-import { selectCallExpectations, callExpectation } from "./expectations";
+import { selectCallExpectations, callExpectation, normalizeSecretaryMeasurements } from "./expectations";
 import type { CrewState } from "./domain";
 import { runTeamStage, type StageResult } from "./teamStage";
 import { intakeJsonSchema, intakeForSource, teamIntakeInput, teamReviewConfirmed } from "../../shared/teamReview";
@@ -190,6 +190,9 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   try { summary = JSON.parse(doc(p.summaryId) ?? "null"); } catch {}
   try { author = JSON.parse(doc(p.authorId) ?? "null"); } catch {}
   try { review = JSON.parse(doc(p.reviewId) ?? "null"); } catch {}
+  const secretaryTurns = p.evidence.transcript.filter(t => t.speaker === "secretary").length;
+  author = normalizeSecretaryMeasurements(author, secretaryTurns);
+  review = normalizeSecretaryMeasurements(review, secretaryTurns);
   if (cCall && !p.factRecordedAt) await store.change(s => recordSecretaryCallFact(s, existing!.id, now.toISOString(), {
       callRef: ref, taskId: existing!.id, expected: p.evidence.expectations,
       author: author?.expectationChecks ?? [], independentReview: review?.expectationChecks ?? [],

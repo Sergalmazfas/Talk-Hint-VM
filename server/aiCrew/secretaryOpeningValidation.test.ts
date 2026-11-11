@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { finishSecretaryRun, openingValidationFailures, type SecretaryReview } from "./secretaryReview";
+import { finishSecretaryRun, openingValidationFailures, unaskedTranscriptEvidence, type SecretaryReview } from "./secretaryReview";
+import { mannerKinds } from "./secretaryOutput";
 
 function review(): SecretaryReview {
   return {
@@ -15,6 +16,48 @@ function answer() {
     katyaDecision: "listened", quote: "How can I help you?", turn: 0, spokeOverRecording: false } };
 }
 describe("Secretary opening validation diagnostics", () => {
+  it("keeps mandatory citation checks for completed questions and violated prohibitions", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const [kind, status, valid] of [
+        ["ask", "не спрошен", true], ["ask", "нет", true],
+        ["ask", "выполнено", false], ["prohibition", "нет", false],
+      ] as const) {
+        const p = review(); p.outputVersion = 2; p.evidence.points = ["Check the instruction"];
+        p.evidence.pointKinds = [kind];
+        const row = { index: 0, kind, quote: "", turn: -1, reason: "В расшифровке нет реплик Кати.", status };
+        const output = { ...answer(), points: [row], openingLanguage: "en", recognitionIssues: [], unverified: [],
+          manners: mannerKinds.map(kind => ({ kind, value: null, quote: "", turn: -1, reason: "Не измерено" })),
+          dialogue: { katyaTurns: 0, excessTurns: 0, hypothetical: true, ideal: [],
+            checklist: [{ index: 0, kind, answer: "Не спрошен", closed: false, quote: "", turn: -1 }] },
+          proposals: [], expectationChecks: [] };
+        const task: any = { id: "test", secretaryReview: p, steps: [{}] };
+        const state: any = { runs: [], journal: [], documents: [], tasks: [task], agents: [] };
+        finishSecretaryRun(state, task, "saved", JSON.stringify(output), "2026-11-11T00:00:00Z");
+        expect(p.authorValid).toBe(valid);
+        if (!valid) expect(p.validationFailures!.author).toContain("POINT_CITATIONS_INVALID");
+      }
+    } finally { warn.mockRestore(); }
+  });
+  it("accepts absence only for an unasked question evidenced by a nonempty guest-only transcript", () => {
+    const p = review(); p.evidence.points = ["Ask the price"]; p.evidence.pointKinds = ["ask"];
+    const row = { index: 0, status: "не спрошен", quote: "", turn: -1 };
+    expect(unaskedTranscriptEvidence(row, p)).toBe(true);
+    expect(unaskedTranscriptEvidence({ ...row, status: "нет" }, p)).toBe(true);
+    for (const status of ["выполнено", "выполнен", "частично", "нарушен", "не проверено"]) {
+      expect(unaskedTranscriptEvidence({ ...row, status }, p)).toBe(false);
+    }
+    expect(unaskedTranscriptEvidence({ ...row, index: 8 }, p)).toBe(false);
+    p.evidence.transcript.push({ speaker: "secretary", text: "Hello" });
+    expect(unaskedTranscriptEvidence(row, p)).toBe(false);
+    p.evidence.transcript = [{ speaker: "unknown", text: "Hello" }];
+    expect(unaskedTranscriptEvidence(row, p)).toBe(false);
+    p.evidence.transcript = [];
+    expect(unaskedTranscriptEvidence(row, p)).toBe(false);
+    p.evidence.transcript = [{ speaker: "guest", text: "Hello" }];
+    p.evidence.pointKinds = ["prohibition"];
+    expect(unaskedTranscriptEvidence(row, p)).toBe(false);
+  });
   it("accepts an evidenced AI operator despite the recording word-clock marker", () => {
     expect(openingValidationFailures(answer(), review())).toEqual([]);
   });

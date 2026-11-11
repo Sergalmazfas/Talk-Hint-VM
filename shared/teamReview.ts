@@ -193,22 +193,32 @@ export function teamMailHeader(report: any): string[] {
   if (!t) return [];
   const parsed = teamIntakeSchema.safeParse(t.intake);
   const p = parsed.success ? parsed.data : intakeForDisplay(t);
-  const verified = t.confirmed === true && teamReviewConfirmed(t.qa);
   const checked = teamQASchema.safeParse(t.qa);
+  // The overall verdict stays in the report. Each mail line depends only on its own checked actions.
+  const authorVerified = (duties: number[]) => checked.success &&
+    duties.every(duty => checked.data.author_checks.find(c => c.duty === duty)?.confirmed === true);
   const intakeVerified = parsed.success && checked.success &&
     checked.data.intake_checks.every(d => d.confirmed === true);
   const line = (s: unknown) => typeof s === "string" ? s.replace(/[\r\n]+/g, " ").trim() : "";
   const author = t.author ?? t.raw?.author?.teamReview;
   const qa = t.qa;
+  const qaFindings = [...(qa?.issues ?? []), ...(qa?.missed ?? [])].map(line).filter(Boolean);
+  const authorFindings = (author?.issues ?? []).map(line).filter(Boolean);
+  // A checker's finding "this action is unprovable" is itself a recorded QA result,
+  // not confirmation of the disputed author's claim. Do not mix that claim back into this line.
+  const findings = qaFindings.length ? qaFindings : authorFindings;
+  const findingsVerified = findings.length
+    ? (qaFindings.length ? checked.success : authorVerified([1, 2, 3, 4]))
+    : intakeVerified && authorVerified([1, 2, 3, 4]);
   const mark = (value: unknown, confirmed: boolean, fallback: string) =>
     `${line(value) || fallback}${confirmed ? "" : " (не подтверждено проверкой)"}`;
   const rows = [
     `Постановка: ${mark(p ? `${p.status} — ${p.missing.slice(0, 3).join("; ") || p.note || "пропусков не указано"}` : t.note,
       intakeVerified, "нет вывода приёмщика")} (вход: ${line(p?.entry) || "не установлен"})`,
-    `Выполнение: ${mark(qa?.execution || author?.execution || t.letter?.execution, verified, "нет оценки выполнения")}`,
-    `Где сломалось: ${mark(qa?.broken_at || author?.broken_at || t.letter?.broken_at || t.note, verified, "не установлено")}`,
-    `Нашла команда: ${mark([...(qa?.issues ?? []), ...(qa?.missed ?? []), ...(author?.issues ?? [])].map(line).filter(Boolean).slice(0, 3).join("; ") ||
-      t.letter?.found, verified, verified ? "проблем не найдено" : "нет содержательного вывода")}`,
+    `Выполнение: ${mark(qa?.execution || author?.execution || t.letter?.execution, authorVerified([1, 2, 3]), "нет оценки выполнения")}`,
+    `Где сломалось: ${mark(qa?.broken_at || author?.broken_at || t.letter?.broken_at || t.note, authorVerified([4]), "не установлено")}`,
+    `Нашла команда: ${mark(findings.slice(0, 3).join("; ") ||
+      t.letter?.found, findingsVerified, findingsVerified ? "проблем не найдено" : "нет содержательного вывода")}`,
   ];
   // Word-safe shortening. Full findings remain below the header, never discarded.
   return rows.map(row => {

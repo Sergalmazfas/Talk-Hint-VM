@@ -42,7 +42,7 @@ describe("Native short separate role checks", () => {
     expect(teamMailDetails(report)).toContain(missing[4]);
     expect(normalizedRoleReport("Паша",["1","2","3","4"],p).actions[3].performed).toBe(true);
   });
-  it("removes unconfirmed markers only after the code verdict and both role checks confirm", () => {
+  it("marks each line by its own checked actions, not by the global verdict", () => {
     const intake = { entry: null, plan_found: true, status: "по стандарту", missing: [], unanswered: [],
       opening_ready: null, duties_done: [1,2,3,4].map(duty => ({ duty, done: true, evidence: "Hello", note: null })),
       note: "Данные проверены." };
@@ -53,6 +53,19 @@ describe("Native short separate role checks", () => {
     report.team_review.confirmed = false;
     const lines = teamMailHeader(report);
     expect(lines[0]).not.toContain("не подтверждено проверкой");
-    expect(lines.slice(1).every(line => line.includes("не подтверждено проверкой"))).toBe(true);
+    expect(lines.every(line => !line.includes("не подтверждено проверкой"))).toBe(true);
+    qa.intake_checks[2].confirmed = null as any;
+    qa.intake_checks[2].evidence = null as any;
+    qa.intake_checks[2].note = "Пропуски недоказуемы.";
+    qa.missed = ["Перечень пропусков приёмщика недоказуем."];
+    const partial = teamMailHeader(report);
+    expect(partial[0]).toContain("не подтверждено проверкой");
+    expect(partial.slice(1).every(line => !line.includes("не подтверждено проверкой"))).toBe(true);
+    qa.author_checks[3].confirmed = false;
+    qa.author_checks[3].note = "Неверно определена стадия.";
+    const controller = teamMailHeader(report);
+    expect(controller[1]).not.toContain("не подтверждено проверкой");
+    expect(controller[2]).toContain("не подтверждено проверкой");
+    expect(controller[3]).not.toContain("не подтверждено проверкой");
   });
 });
