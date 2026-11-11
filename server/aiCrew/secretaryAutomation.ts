@@ -12,6 +12,7 @@ import { selectCallExpectations, callExpectation } from "./expectations";
 import type { CrewState } from "./domain";
 import { runTeamStage, type StageResult } from "./teamStage";
 import { intakeJsonSchema, intakeForSource, teamIntakeInput, teamReviewConfirmed } from "../../shared/teamReview";
+import { knownIntakeOrigin, professionCardFromProfile } from "../../shared/taskIntake";
 
 /** Per-call, not first-five-only; receipt lives with the task, not a prunable journal row. */
 export function recordSecretaryCallFact(s: CrewState, taskId: string, at: string, details: Record<string, unknown>) {
@@ -78,6 +79,11 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
         .flatMap(s => [s, ...s.split(/\s+/)]);
       evidence = secretaryEvidence(task.instruction, task.transcript_turns,
         recordedCallVersion(call)?.commit ?? "unknown", [], ownerNames, call.metadata?.secretaryIvr?.events ?? []);
+      if (evidence.intakeSource) {
+        evidence.intakeSource.entry = evidence.intakeSource.entry ??
+          knownIntakeOrigin(task.outgoing_context?.intakeOrigin ?? task.outgoingContext?.intakeOrigin ?? call.metadata?.goalIntakeOrigin);
+        evidence.intakeSource.profession_card = professionCardFromProfile(call.intake_profile);
+      }
       evidence.openingReviewRequired = true;
       evidence.openingTiming = openingTiming(evidence.transcript,
         (call.metadata?.secretaryEngine ?? call.metadata?.retellPhone?.engine)?.playback);

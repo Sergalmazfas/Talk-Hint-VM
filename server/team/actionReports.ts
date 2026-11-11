@@ -80,7 +80,7 @@ export function reportDelivery(reports: TeamActionReport[], urgent = false) {
 export function actionReportText(r: TeamActionReport) {
   const outcomes = { completed: "выполнено", partial: "частично", not_completed: "не выполнено", message_left: "оставлено сообщение", not_reached: "не дозвонились" };
   return [
-    `${r.role} · ${outcomes[r.outcome]}`, `Поручено: ${r.assigned}`,
+    `${r.role} · ${outcomes[r.outcome] ?? "не проверено"}`, `Поручено: ${r.assigned}`,
     `Получилось: ${r.succeeded.join(" ") || "не подтверждено"}`,
     `Не получилось и почему: ${r.failed.join(" ") || "не зафиксировано"}`,
     `От владельца: ${r.needsOwner.join(" ") || "решение сейчас не запрошено"}`,

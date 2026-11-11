@@ -4,8 +4,9 @@ import { runTeamStage } from "../aiCrew/teamStage";
 import { runHintLab } from "./process";
 import type { StateStore } from "../aiCrew/store";
 import type { CrewProvider } from "../aiCrew/anthropic";
+import { intakeSource as resolveIntake } from "../../shared/taskIntake";
 import { teamIntakeInput, teamIntakeSchema, intakeJsonSchema, teamReviewRules, teamDuties,
-  teamStandards, teamLetterSchema, letterJsonSchema, teamReviewConfirmed, intakeForSource } from "../../shared/teamReview";
+  standardsFor, teamLetterSchema, letterJsonSchema, teamReviewConfirmed, intakeForSource } from "../../shared/teamReview";
 
 /** Invoked ONLY after the owner-bound source has passed authorizedHintSource. */
 export async function runHintTeamReview(pool: Pool, source: any, owner: string,
@@ -16,13 +17,13 @@ export async function runHintTeamReview(pool: Pool, source: any, owner: string,
   const store = dependencies.store ?? new CrewStore(pool, "production");
   const base = { store, environment, owner, sourceOwner: owner, callId: source.call_id,
     mode: "hint" as const, signal: options.signal, provider: dependencies.provider };
-  const intakeSource = { plan: source.call_plan, plan_found: !!source.call_plan,
-    entry: source.call_plan?.source ?? null, opening_ready: null };
+  const intakeSource = resolveIntake({ plan: source.call_plan?.plan ?? source.call_plan, goal: source.goal,
+    origin: source.intake_origin ?? source.call_plan?.plan?.intakeOrigin ?? source.call_plan?.intakeOrigin, profile: source.intake_profile });
   const intake = await runTeamStage({ ...base, stage: "intake",
     input: teamIntakeInput("hint", intakeSource),
     schema: intakeJsonSchema, validator: intakeForSource(intakeSource) });
   const report = await (dependencies.run ?? runHintLab)({ ...source, team_intake: intake.output,
-    team_contract: { rules: teamReviewRules, standards: teamStandards.hint,
+    team_contract: { rules: teamReviewRules, standards: standardsFor("hint", intakeSource),
       intakeDuties: teamDuties.pashaIntake, authorDuties: teamDuties.zamir, qaDuties: teamDuties.foma,
       intakeNote: intake.note } }, options);
   const qa = report.team_review?.qa ?? null;
@@ -30,7 +31,7 @@ export async function runHintTeamReview(pool: Pool, source: any, owner: string,
   const letter = await runTeamStage({ ...base, stage: "letter",
     input: JSON.stringify({ instruction: teamReviewRules,
       role: "Паша — письмо", duties: teamDuties.pashaEmail,
-      instructionForLetter: "Письмо только по подтверждённым выводам Фомы. При confirmed=false прямо напиши расхождения. Не объявляй отсутствие проблем или успех. Без новых предложений продукта.",
+      instructionForLetter: "Изложи СУТЬ выводов ролей. При confirmed=false оставь содержание и пометь «не подтверждено проверкой». Не заменяй всё на «не проверено», не объявляй успех. Без новых предложений продукта.",
       confirmed, intake: intake.output, analysis: report.analysis, qa, qa_status: report.qa_status,
       qa_issues: report.qa_issues }), schema: letterJsonSchema, validator: teamLetterSchema });
   return { ...report, ...(letter.output ? { letter: letter.output } : {}),

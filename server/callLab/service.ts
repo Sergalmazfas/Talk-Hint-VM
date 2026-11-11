@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { professionCardFromProfile } from "../../shared/taskIntake";
 import { recordedCallVersion } from "../codeVersion";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { GmailLabMail } from "./mail";
@@ -198,6 +199,12 @@ export async function hintLabTick(pool: Pool, dependencies: {
       await store.note(job.key, "analysis:claimed");
       const call = (await client.query(`SELECT * FROM (${ownerCallsSql}) c
         WHERE call_sid=$1 AND user_id=$2`, [job.call_sid, config.owner])).rows[0];
+      if (call) {
+        try {
+          const profile = (await client.query("SELECT user_context FROM users WHERE id=$1", [config.owner])).rows[0];
+          call.intake_profile = { professionCard: professionCardFromProfile(profile?.user_context) };
+        } catch { call.intake_profile = null; /* General layer remains available; never infer a profession. */ }
+      }
       // Deleted or re-owned calls never leave an informational email with private content.
       if (!call) {
         await store.fail(job.key, "source:scope_rejected");

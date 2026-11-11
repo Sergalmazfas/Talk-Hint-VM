@@ -1,4 +1,5 @@
 import { recordedCallVersion } from "../codeVersion";
+import { knownIntakeOrigin } from "../../shared/taskIntake";
 let registeredOwner: string | undefined;
 export function registerLabSourceOwner(id: string) { registeredOwner = id; }
 export function hintSourceMarker(userId: string | undefined, phase: "open" | "closed" = "open") {
@@ -32,6 +33,8 @@ export function authorizedHintSource(call: any, control: any, environment: strin
     duration_ms: Date.parse(call.ended_at) - Date.parse(call.started_at),
     languages: [], goal: call.metadata?.goalText ?? null, transcript,
     call_plan: call.metadata?.callPlan ?? null,
+    intake_origin: knownIntakeOrigin(call.metadata?.callPlan?.plan?.intakeOrigin ?? call.metadata?.goalIntakeOrigin),
+    intake_profile: call.intake_profile ?? null,
     hints: entries.map((e: any, i: number) => ({
       id: String(e.utteranceId ?? `recorded-hint-${i}`), text: e.text,
       outcome: e.outcome, delivered_at: e.deliveredAt ?? null, sent_at: e.sentAt ?? null,

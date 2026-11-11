@@ -65,7 +65,10 @@ export async function outgoingDefault(owner: string) {
 export function contextHash(value: unknown): string {
   const canonical = (v: any): any => Array.isArray(v) ? v.map(canonical) :
     v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])])) : v;
-  return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+  // Audit label is not part of the signed outgoing identity/personality setup.
+  const identity = value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).filter(([k]) => k !== "intakeOrigin")) : value;
+  return createHash("sha256").update(JSON.stringify(canonical(identity))).digest("hex");
 }
 export function outgoingSummary(context: OutgoingContext) {
   return { fromNumber: context.fromNumber, scope: context.scope,

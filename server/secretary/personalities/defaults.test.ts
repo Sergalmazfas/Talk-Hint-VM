@@ -65,6 +65,7 @@ describe("shared owner outgoing defaults", () => {
   it("canonical hash ignores object key order but not conversational content", () => {
     expect(contextHash({ a: 1, b: { c: 2 } })).toBe(contextHash({ b: { c: 2 }, a: 1 }));
     expect(contextHash(context)).not.toBe(contextHash({ ...context, personality: null }));
+    expect(contextHash(context)).toBe(contextHash({ ...context, intakeOrigin: "app_chat" }));
   });
   it("refuses to seed when the approved owner no longer owns the personal line", async () => {
     await expect(initializeOwnerSecretaryDefaults()).rejects.toMatchObject({ status: 503 });

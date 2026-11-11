@@ -34,7 +34,7 @@ export interface ChatPlanBackend {
 export const nativePlanBackend: ChatPlanBackend = {
   async saveHint(owner, requestId, plan) {
     const { callPlans } = await import("../callPlans/runtime");
-    const result = await (await callPlans()).save(owner, requestId, plan);
+    const result = await (await callPlans()).save(owner, requestId, { ...plan, intakeOrigin: "app_chat" });
     return { id: result.id, status: result.status, expiresAt: new Date(result.expiresAt).toISOString() };
   },
   async reviewSecretary(owner, plan, source) {

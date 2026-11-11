@@ -2,13 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import type { CrewState, Task } from "./domain";
 import type { ProjectModelState } from "../../shared/projectModel";
 import { HINT_AGENTS } from "./hintPilot";
-import { validSecretaryOutput } from "./secretaryOutput";
+import { validSecretaryOutput, secretaryOutputContract } from "./secretaryOutput";
+import { intakeSource } from "../../shared/taskIntake";
 import { callPlanSchema } from "../../shared/callPlan";
 import { splitCallChecklist, checklistItemKind, type ChecklistItemKind } from "../../shared/callChecklist";
 import { validExpectationChecks, type ExpectationSnapshot } from "./expectations";
 import { voicemailAnnouncement, voicemailWasSkipped } from "../secretary/voicemail";
 import { machineOpening, type openingTiming } from "../secretary/opening";
-import { teamStandards, teamDuties, teamReviewRules, teamAuthorSchema, teamQASchema,
+import { teamStandards, standardsFor, teamDuties, teamReviewRules, teamAuthorSchema, teamQASchema,
   teamLetterSchema, teamReviewConfirmed, type TeamIntake } from "../../shared/teamReview";
 
 export const SECRETARY_AGENTS = [
@@ -17,7 +18,8 @@ export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-project-head" },
 ] as const;
 export type SecretaryEvidence = {
-  intakeSource?: { entry: string | null; plan: unknown; plan_found: boolean; opening_ready: null };
+  intakeSource?: { entry: string | null; plan: unknown; plan_found: boolean; opening_ready: boolean | null;
+    profession_card?: unknown; basis?: string };
   teamIntake?: { output: TeamIntake | null; note: string | null };
   version: 1; points: string[]; transcript: { speaker: string; text: string }[];
   pointKinds?: ChecklistItemKind[];
@@ -99,7 +101,7 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
     return { speaker, text: redact(t.text) };
   });
   let items = [goal], source: "structured" | "free-text" = "free-text";
-  let savedPlan: unknown = { instruction: redact(goal) };
+  let savedPlan: unknown = null;
   let prohibitions: string[] = [];
   if (goal.startsWith("Owner-approved call plan.")) {
     try {
@@ -129,7 +131,8 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
     })),
   };
   return { version: 1, ...(ivrEvents !== undefined ? { ivrNavigation } : {}),
-    intakeSource: { entry: null, plan: savedPlan, plan_found: true, opening_ready: null },
+    intakeSource: intakeSource({ plan: savedPlan, goal: redact(goal),
+      origin: (savedPlan as any)?.intakeOrigin }),
     points, pointKinds: rawPoints.map(p => prohibitions.includes(p) ? "prohibition" : checklistItemKind(p)), transcript: turns,
     voicemail: voicemailAnnouncement([...turns].reverse().find(t => t.speaker === "guest")?.text ?? ""),
     voicemailSkipped: voicemailWasSkipped(goal, turns),
@@ -213,13 +216,15 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
       ? 'Тома: независимо проверь ВСЕ пункты и типы по исходной расшифровке, а не доверию Лёве. Ответ JSON: {"verdict":"confirmed|not_confirmed","checks":[{"index":0,"kind":"say|ask|unknown","quote":"","turn":0,"reason":""}],"disagreements":[],"unverified":[]}. Неверный/неполный разбор не подтверждать.'
       : 'Сева: сведи разбор и независимую проверку. Ответ JSON: {"outcome":"","agreed":[],"remaining":[],"unverified":[]}. Неподтверждённые выводы не объявляй договорённостью. Получатель Мария и письмо владельцу; это не приёмка продукта.';
   return JSON.stringify({ ownerCharacter: p.characters[agentId],
+    ...(p.evidence.teamIntake ? { outputContract: secretaryOutputContract(p.status, true),
+      wireInstruction: "Ответ только {payload_json: string}. В payload_json закодируй ПОЛНЫЙ JSON-объект по outputContract, без Markdown. Локальная проверка всех полей остаётся строгой." } : {}),
     ...(p.evidence.teamIntake ? { teamContract: {
-      rules: teamReviewRules, standards: teamStandards.secretary,
+      rules: teamReviewRules, standards: standardsFor("secretary", p.evidence.intakeSource),
       duties: index === 0 ? teamDuties.leva : index === 1 ? teamDuties.toma : teamDuties.seva,
-      intakeDuties: teamDuties.gleb, authorDuties: teamDuties.leva,
+      ...(index === 1 ? { intakeDuties: teamDuties.gleb, authorDuties: teamDuties.leva } : {}),
       instruction: index === 0 ? "Добавь teamReview по схеме: ВСЕ 4 действия Лёвы, итог против ожидания, стадия и проблемы." :
         index === 1 ? "Добавь teamReview: отдельно проверь ВСЕ 4 действия Глеба и ВСЕ 4 действия Лёвы; укажи missed, execution, broken_at, issues. Неподтверждённое — null и note, а не true." :
-        "Добавь teamReview письма. Только подтверждённое Томой. При возврате QA не объявляй успех, честно сообщи расхождение.",
+        "Добавь teamReview письма. Изложи суть выводов. При возврате QA пометь «не подтверждено проверкой», не объявляй успех и не заменяй всё на «не проверено».",
     } } : {}),
     instruction: instruction +
     (index < 2 ? " expectationChecks: для КАЖДОЙ цели из evidence.expectations.targets вернуть {entryId,metric,actual:number|null," +

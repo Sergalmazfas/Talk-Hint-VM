@@ -29,7 +29,7 @@ const dialogue = object({
   hypothetical: { type: "boolean", const: true },
   ideal: array(object({ speaker: { type: "string", enum: ["secretary", "guest"] }, text: str, sourceTurns: array(integer) })),
 });
-export function secretaryOutputSchema(stage: string, teamContract = false) {
+export function secretaryOutputContract(stage: string, teamContract = false) {
   const schema = stage === "author" ? object({
     points: array(object({ ...row, status: { type: "string", enum: ["выполнено", "частично", "нет", "не проверено", "не применимо"] } })),
     openingLanguage: { type: "string", enum: ["en", "ru", "es", "unknown"] },
@@ -44,6 +44,20 @@ export function secretaryOutputSchema(stage: string, teamContract = false) {
     schema.required.push("teamReview");
   }
   return schema;
+}
+/** A tiny compiled grammar; the complete object is still checked locally. */
+export function secretaryOutputSchema(stage: string, teamContract = false) {
+  return teamContract ? object({ payload_json: { type: "string",
+    description: "JSON-encoded complete role result matching outputContract in the input. No Markdown." } }) :
+    secretaryOutputContract(stage);
+}
+export function decodeSecretaryOutput(text: string): string {
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.payload_json === "string" && Object.keys(parsed).length === 1)
+      return JSON.stringify(JSON.parse(parsed.payload_json));
+  } catch { /* Preserve invalid raw response; normal validation rejects it after cost settlement. */ }
+  return text; // Historical output; existing validators still apply.
 }
 const text = z.string().max(6000);
 const itemKind = z.enum(["say", "ask", "prohibition", "unknown"]);

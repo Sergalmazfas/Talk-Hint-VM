@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { authMiddleware } from "../auth";
-import { verifySecretaryConfirmation, confirmedChatSource } from "./confirmation";
+import { verifySecretaryConfirmation, confirmedChatSource, confirmedIntakeOrigin } from "./confirmation";
 import { bindChatSecretaryTask } from "../chat/results";
 import { db } from "../db";
 import { phoneNumbers } from "@shared/schema";
@@ -128,7 +128,8 @@ export function registerSecretaryRoutes(app: Express, deps: SecretaryWorkerDepen
           voiceProvider: provider,
           clientRequestId: req.body?.clientRequestId,
           translationLanguage,
-          outgoingContext,
+          outgoingContext: { ...outgoingContext, intakeOrigin:
+            req.body?.confirmationToken ? confirmedIntakeOrigin(req.body.confirmationToken, userId, req.body.instruction) : "direct_call" },
         });
         let task = result.task;
         try {

@@ -7,7 +7,7 @@ import { crewDiagnostic } from "./dispatcher";
 import { enforceTestSafety, validGrant, unknownTestRun, stopTest, TEST_ACTOR } from "./testGrant";
 import { isSupersededChargedUnknown } from "./failedPilot";
 import { finishSecretaryRun, secretaryInput, secretaryReserve, secretarySettle } from "./secretaryReview";
-import { secretaryOutputSchema } from "./secretaryOutput";
+import { secretaryOutputSchema, decodeSecretaryOutput } from "./secretaryOutput";
 
 export class CrewRuntime {
   private active = new Map<string, AbortController>();
@@ -197,7 +197,9 @@ export class CrewRuntime {
           if (cost > run.reserved!) { s.control.enabled = false; s.control.epoch++; run.status = "discarded"; }
           if (run.status === "done") {
             const doc = { id: randomUUID(), taskId: run.taskId, runId: run.id, agentId: run.agentId,
-              at: run.completedAt, text: run.secretaryMonth ? result.text : result.text.slice(0, 16000), status: "proposed" as const };
+              at: run.completedAt, text: run.secretaryMonth ?
+                (currentTask?.secretaryReview?.evidence.teamIntake ? decodeSecretaryOutput(result.text) : result.text) :
+                result.text.slice(0, 16000), status: "proposed" as const };
             s.documents.push(doc);
             const task = s.tasks.find(t => t.id === run.taskId);
             if (task && !task.closed && task.phase === "analysis") {

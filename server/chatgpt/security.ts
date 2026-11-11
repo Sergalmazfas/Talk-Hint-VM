@@ -25,6 +25,7 @@ export interface Claims {
   /** UI-only capability is bound to one exact signed draft, never a chat boolean. */
   approvalFor?: string;
   call?: { phoneNumber: string; instruction: string; clientRequestId: string; voiceProvider: "openai" | "retell" | "elevenlabs" | "cartesia"; translationLanguage: "ru" | "es";
+    intakeOrigin?: "gpt_prompt" | "gpt_plain";
     secretaryNumberId?: string; outgoingContextHash?: string; outgoingSummary?: {
       fromNumber: string; scope: "personal" | "work";
       personality: { id: string; name: string; version: number } | null;

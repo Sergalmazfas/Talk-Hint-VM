@@ -351,9 +351,20 @@ def run(source, llm=None, *, qa_llm=None):
     author_brief = diagnostic_brief + ("\nОтветь в summary_ru отдельно на все D1–D5." if diagnostic_brief else "")
     qa_brief = diagnostic_brief + ("\nНезависимо проверь ответы D1–D5 и основания; ошибки перечисли в issues." if diagnostic_brief else "")
     if source.get("team_contract"):
-        contract = json.dumps(source["team_contract"], ensure_ascii=False)
-        author_brief += "\nКонтракт команды: " + contract + "\nВерни teamReview: все 4 authorDuties по порядку. Цитата/факт или null с note, каких данных нет и где взять."
-        qa_brief += "\nКонтракт команды: " + contract + "\nВерни teamReview: проверь ВСЕ 4 intakeDuties Паши и ВСЕ 4 authorDuties Замира, пропуски обоих и итог. Нет данных — confirmed=null и note, не true."
+        contract = source["team_contract"]
+        author_brief += "\nТВОЯ роль: Замир. Только authorDuties: " + json.dumps(contract["authorDuties"], ensure_ascii=False) + \
+            "\nВерни teamReview с duties_done для СВОИХ 4 действий. НЕ проверяй Пашу; intake_checks/author_checks тебе не принадлежат."
+        qa_brief += "\nТВОЯ роль: Фома. Контракт проверяющего: " + json.dumps(contract, ensure_ascii=False) + \
+            "\nТЫ, Фома, заполняешь intake_checks для ВСЕХ 4 действий Паши и author_checks для ВСЕХ 4 действий Замира. " + \
+            "У Замира должен быть ТОЛЬКО teamReview.duties_done о СВОИХ действиях. НЕ требуй от него проверки Паши или полей intake_checks/author_checks. " + \
+            "Для КАЖДОГО действия confirmed=true (подтверждено), false (снято) либо null (пропущено/нет доказательств) с evidence/note. " + \
+            "Вердикт оценивает достоверность разбора, не успешность звонка: честное unknown, отсутствие данных или статуса плана не являются ошибкой роли."
+        # Give the author evidence, not the reviewer's assignment as a competing instruction.
+        author_source = {**source, "team_contract": {"rules": contract["rules"], "standards": contract["standards"],
+                                                    "authorDuties": contract["authorDuties"]}}
+        raw_author = json.dumps(author_source, ensure_ascii=False)
+    else:
+        raw_author = raw
     if source.get("call_plan"):
         author_brief += PREPARATION_BRIEF
         qa_brief += PREPARATION_BRIEF + "\nНезависимо проверь раздел P.PREP: цитаты есть в исходнике, unknown не назван готовым ответом."
@@ -361,7 +372,7 @@ def run(source, llm=None, *, qa_llm=None):
     qa = None
     qa_status, qa_issues, feedback = "НЕ ПРОВЕРЕНО QA", [], ""
     while True:
-        analysis, tokens = stage_pass("analysis", author, BASE + author_brief + "\nВходные данные:\n" + raw +
+        analysis, tokens = stage_pass("analysis", author, BASE + author_brief + "\nВходные данные:\n" + raw_author +
                                       "\nВ findings разрешены только эти event_id: " +
                                       json.dumps([e["id"] for e in source.get("hints", [])]) +
                                       ". Ограничения полноты/reference/latency писать только в limitations." +

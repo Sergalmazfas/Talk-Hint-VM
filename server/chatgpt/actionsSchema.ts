@@ -23,6 +23,8 @@ export const CALL_PLAN_OPENAPI = {
     executor: { type: "string", enum: ["hint", "secretary"] },
     voicemail: { type: "string", enum: ["leave", "skip"], description: "Optional owner decision: leave a message or skip voicemail. Omitted means callback request only, without task details." },
     targetPhone: { type: "string", pattern: "^\\+[1-9]\\d{6,14}$" },
+    intakeOrigin: { type: "string", enum: ["app_chat", "preparation", "gpt_prompt", "gpt_plain", "direct_call", "gpt_unknown"],
+      description: "Audit label only. ChatGPT should declare gpt_prompt only with the Secretary setup prompt, gpt_plain otherwise. If unknown omit; server records gpt_unknown. No permissions." },
   },
 };
 

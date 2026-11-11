@@ -1114,13 +1114,24 @@ export function setupWebSocket(server: Server) {
   // closure-scoped variable leaked goals across users/calls). Cleared when the
   // user's Twilio stream ends — a new call always starts without the old goal.
   const goalsByUser = new Map<string, string>();
+  // Audit-only companions. Never enter Brain prompts or affect goal/call decisions.
+  const goalOriginsByUser = new Map<string, string>();
+  const closedGoalOrigins = new Map<string, string>();
   function getUserGoal(userId?: string): string {
     return (userId && goalsByUser.get(userId)) || "";
   }
-  function setUserGoal(userId: string | undefined, goal: string) {
+  function setUserGoal(userId: string | undefined, goal: string, origin?: string) {
     if (!userId) return;
-    if (goal) goalsByUser.set(userId, goal);
-    else goalsByUser.delete(userId);
+    if (goal) {
+      goalsByUser.set(userId, goal);
+      goalOriginsByUser.set(userId, origin ?? goalOriginsByUser.get(userId) ?? "direct_call");
+      closedGoalOrigins.delete(userId);
+    } else {
+      goalsByUser.delete(userId);
+      const saved = goalOriginsByUser.get(userId);
+      if (saved) closedGoalOrigins.set(userId, saved);
+      goalOriginsByUser.delete(userId);
+    }
   }
 
   // Bridge from the /ui ask_ai handler into a user's ACTIVE Twilio call
@@ -1357,7 +1368,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
               }
               // Confirmation activates the goal via the EXISTING goal mechanism —
               // same compact feed event, same Brain visibility during the call.
-              setUserGoal(userId, goal);
+              setUserGoal(userId, goal, "preparation");
               log(`Goal confirmed via PREPARE (user ${userId}): ${goal.substring(0, 50)}...`, "server");
               sendToUser(userId, { type: "goal_set", goal });
             },
@@ -3272,6 +3283,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           swapDelayMs: sttSwapDelayMs,
         };
         const flushOwnerTurns = ownerTurnsTimed.slice();
+        const flushGoalOrigin = streamUserId ? goalOriginsByUser.get(streamUserId) ?? closedGoalOrigins.get(streamUserId) ?? null : null;
+        if (streamUserId) closedGoalOrigins.delete(streamUserId);
         // Snapshot goal state (already cleared from goalsByUser above).
         const flushGoalText = callGoalText;
         const flushGoalType = callGoalType;
@@ -3291,6 +3304,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
             // from the call record rather than relying on a frozen fixture.
             if (flushGoalText) {
               meta.goalText = flushGoalText;
+              meta.goalIntakeOrigin = flushGoalOrigin;
               meta.goalType = flushGoalType;
             }
             if (flushLabSource) {

@@ -2,7 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { callPlanSchema, checklistCallPlan, type CallPlan } from "../../shared/callPlan";
 
-export const planHash = (plan: CallPlan) => createHash("sha256").update(JSON.stringify(callPlanSchema.parse(plan))).digest("hex");
+/** Source is audit metadata, excluded from the executable plan's established hash. */
+export const planHash = (plan: CallPlan) => {
+  const { intakeOrigin: _audit, ...task } = callPlanSchema.parse(plan);
+  return createHash("sha256").update(JSON.stringify(task)).digest("hex");
+};
 export const PLAN_TTL_MS = 24 * 60 * 60_000;
 type Query = Pick<PoolClient, "query">;
 
@@ -74,7 +78,8 @@ export class CallPlanStore {
       if (snapshot.hash !== row.plan_hash) throw new Error("CALL_PLAN_HASH_MISMATCH");
       await c.query("UPDATE hint_call_plans SET status='consumed',call_sid=$2 WHERE id=$1", [row.id, sid]);
       await c.query(`UPDATE calls SET metadata=coalesce(metadata,'{}'::jsonb)||$3::jsonb
-        WHERE user_id=$1 AND call_sid=$2`, [owner, sid, JSON.stringify({ callPlan: snapshot, goalText: plan.goal, mode: "hint" })]);
+        WHERE user_id=$1 AND call_sid=$2`, [owner, sid, JSON.stringify({ callPlan: snapshot, goalText: plan.goal,
+          ...(plan.intakeOrigin ? { goalIntakeOrigin: plan.intakeOrigin } : {}), mode: "hint" })]);
       return snapshot;
     });
   }

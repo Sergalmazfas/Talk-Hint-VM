@@ -181,7 +181,7 @@ describe("Secretary adapter uses durable native launch helpers", () => {
     }
     await vi.waitFor(() => expect(f.attach).toHaveBeenCalledTimes(1));
     expect(dial).toHaveBeenCalledTimes(1);
-    expect(f.create).toHaveBeenCalledWith("alice", { ...resolvedInput, outgoingContext });
+    expect(f.create).toHaveBeenCalledWith("alice", { ...resolvedInput, outgoingContext: { ...outgoingContext, intakeOrigin: "gpt_unknown" } });
     expect(f.modelAvailable).toHaveBeenCalledTimes(voiceProvider === "openai" ? 1 + repeatedClicks.length + starts.length : 0);
     task.status = "finalizing";
     expect((await rpc("get_task", { id: task.id })).body.result.structuredContent.status).toBe("finalizing");

@@ -34,6 +34,7 @@ const CALL = z.object({
   clientRequestId: z.string().uuid(),
   voiceProvider: z.enum(["openai", "retell", "elevenlabs", "cartesia"]).default("openai"),
   translationLanguage: z.enum(["ru", "es"]).default("ru"),
+  intakeOrigin: z.enum(["gpt_prompt", "gpt_plain"]).optional(),
   secretaryNumberId: z.string().min(1).max(100).optional(),
   outgoingContextHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   outgoingSummary: z.object({
@@ -473,6 +474,7 @@ export function registerChatGPTIntegration(
         const instruction = secretaryInstruction(args.plan);
         return execute(req, "prepare_call", {
           phoneNumber: args.plan.targetPhone, instruction, clientRequestId: args.clientRequestId,
+          ...(["gpt_prompt", "gpt_plain"].includes(args.plan.intakeOrigin) ? { intakeOrigin: args.plan.intakeOrigin } : {}),
         });
       }
       case "get_profile": return { id: claims.sub };
@@ -509,7 +511,8 @@ export function registerChatGPTIntegration(
       case "prepare_call": {
         // Preserve valid JSON as a whole. Splitting its quoted strings corrupts
         // plans. Legacy text gains the same stored plan, never guessed answers.
-        args.instruction = secretaryInstruction(legacySecretaryPlan(args.instruction, args.phoneNumber));
+        const legacyPlan = legacySecretaryPlan(args.instruction, args.phoneNumber);
+        args.instruction = secretaryInstruction(legacyPlan);
         const { recipient, ...nativeArgs } = args;
         const requested = CALL_INPUT.parse(nativeArgs);
         const call = CALL.parse(backend.prepare ? await backend.prepare(claims.sub, requested) : requested);

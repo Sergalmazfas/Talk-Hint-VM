@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { knownIntakeOrigin } from "../../shared/taskIntake";
 
 const TTL_MS = 15 * 60_000;
 
@@ -14,7 +15,8 @@ function signature(payload: string): Buffer {
 export function signSecretaryConfirmation(userId: string, instruction: string,
   chatSource?: { conversationId: string; messageId: string }): string {
   const payload = Buffer.from(JSON.stringify({
-    userId, instruction: instruction.trim(), issuedAt: Date.now(), ...(chatSource ? { chatSource } : {}),
+    userId, instruction: instruction.trim(), issuedAt: Date.now(),
+    intakeOrigin: chatSource ? "app_chat" : "preparation", ...(chatSource ? { chatSource } : {}),
   })).toString("base64url");
   return `${payload}.${signature(payload).toString("base64url")}`;
 }
@@ -42,4 +44,9 @@ export function confirmedChatSource(token: unknown, userId: string, instruction:
   const uuid = /^[a-f0-9-]{36}$/i;
   return source && uuid.test(source.conversationId) && uuid.test(source.messageId)
     ? { conversationId: source.conversationId as string, messageId: source.messageId as string } : undefined;
+}
+
+export function confirmedIntakeOrigin(token: unknown, userId: string, instruction: string) {
+  if (!verifySecretaryConfirmation(token, userId, instruction)) return null;
+  return knownIntakeOrigin(JSON.parse(Buffer.from((token as string).split(".")[0], "base64url").toString()).intakeOrigin);
 }

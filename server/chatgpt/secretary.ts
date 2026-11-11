@@ -37,7 +37,9 @@ export function secretaryBackend(dial: SecretaryWorkerDependencies["dial"]) {
     },
     async saveHintPlan(userId: string, requestId: string, plan: unknown) {
       const { callPlans } = await import("../callPlans/runtime");
-      return (await callPlans()).save(userId, requestId, plan);
+      const origin = (plan as any)?.intakeOrigin;
+      return (await callPlans()).save(userId, requestId, { ...(plan as object),
+        intakeOrigin: ["gpt_prompt", "gpt_plain"].includes(origin) ? origin : "gpt_unknown" });
     },
     async prepare(userId: string, input: NonNullable<Claims["call"]>) {
       return prepareDefaultCall(userId, input);
@@ -132,7 +134,8 @@ export function secretaryBackend(dial: SecretaryWorkerDependencies["dial"]) {
           input.voiceProvider === "cartesia" ? process.env.CARTESIA_API_KEY : process.env.ELEVENLABS_API_KEY);
       }
       if (!process.env.OPENAI_API_KEY) return fail(503, "Secretary is not configured");
-      const result = await createLiveSecretaryTask(userId, { ...input, outgoingContext });
+      const result = await createLiveSecretaryTask(userId, { ...input,
+        outgoingContext: { ...outgoingContext, intakeOrigin: (input as any).intakeOrigin ?? "gpt_unknown" } });
       if (result.created) {
         // Return the durable task immediately. Exactly one winning lease may
         // dial. A restart/ambiguous provider response never schedules a retry.

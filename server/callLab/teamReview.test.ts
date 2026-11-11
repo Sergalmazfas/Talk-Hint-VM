@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { teamIntakeSchema, teamQASchema, teamMailHeader, teamReviewConfirmed, teamStandards,
-  intakeJsonSchema, authorJsonSchema, qaJsonSchema, intakeForSource } from "../../shared/teamReview";
+  intakeJsonSchema, authorJsonSchema, qaJsonSchema, intakeForSource, professionStandards } from "../../shared/teamReview";
 import { renderProcessLetter } from "./processReport";
 import { detectHintIncident } from "./watchdog";
 import { renderHintDaily, dueHintDay } from "./dailyReport";
@@ -15,7 +15,7 @@ const qa = { intake_checks: checks(), author_checks: checks(), missed: [],
   execution: "Ось не была известна", broken_at: "постановка — нет оси", issues: ["В плане не указана ось"], note: "" };
 describe("two team contracts and mail", () => {
   it("keeps all owner-approved standards, without blocking a phone call", () => {
-    expect(teamStandards.secretary.by_type.tires).toEqual(["ось","позиция","размер","новые/б/у","бюджет","тягач/трейлер"]);
+    expect(professionStandards.driver.tires).toEqual(["ось","позиция","размер","новые/б/у","бюджет","тягач/трейлер"]);
     expect(teamStandards.hint.required).toHaveLength(5);
     expect(teamIntakeSchema.parse(intake).status).toBe("не по стандарту");
   });
@@ -39,7 +39,7 @@ describe("two team contracts and mail", () => {
     const s = initialState(); s.control.enabled = true; s.control.dailyLimitMicroUsd = 1e6;
     const order: string[] = [];
     const store: any = { read: async () => structuredClone(s), change: async (fn: any) => fn(s) };
-    const pashaIntake = { ...intake, entry: null, plan_found: false, status: "плана не было", missing: ["план"] };
+    const pashaIntake = { ...intake, entry: null, plan_found: true, status: "не по стандарту", missing: ["ожидаемый результат"] };
     let requests = 0;
     const provider: any = { message: async () => {
       const first = requests++ === 0;
