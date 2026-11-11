@@ -6,4 +6,5 @@ export const rehearsalBindings = new Map<string, {
   advanceCompletedTurn?: boolean;
   retellStreaming?: boolean;
   mannersV1?: boolean;
+  callLanguage?: string;
 }>();

@@ -266,7 +266,7 @@ export class RetellEngineRegistry {
     let labLimitEnded = false;
     const mannersV1 = !this.options.phone && process.env.NODE_ENV === "development" &&
       process.env.REPLIT_DEPLOYMENT !== "1" && rehearsalBindings.get(entry.id)?.mannersV1
-      ? new RehearsalMannersV1Gate() : undefined;
+      ? new RehearsalMannersV1Gate(rehearsalBindings.get(entry.id)?.callLanguage) : undefined;
     let buffered = (this.options.phone ? entry.engine.report.phoneRuntime?.variant === "C" :
       process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1" && this.options.bufferResponses?.(entry.id))
       ? new CResponseBuffer({

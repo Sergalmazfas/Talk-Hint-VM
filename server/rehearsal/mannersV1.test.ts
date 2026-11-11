@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MANNERS_V1_ID, MANNERS_V1_POLICY, RehearsalMannersV1Gate, withMannersV1 } from "./mannersV1";
-import { rehearsalVersions } from "./catalog";
+import { rehearsalVersions, rehearsalInstruction, defaultRehearsalScenes } from "./catalog";
 import { phoneRolloutInput } from "../secretary/phoneRollout";
 import type { SpokenTurn } from "../secretary/conversationEngine";
 const user = (content: string): SpokenTurn => ({ role: "user", content });
@@ -18,7 +18,8 @@ describe("manners v1 — isolated prompt and listen-first replay, no providers",
     let release!: () => void;
     const completed = new Promise<void>(resolve => { release = resolve; });
     const stream = withMannersV1(async function* (req) {
-      expect(req.input.at(-1).content).toBe(MANNERS_V1_POLICY);
+      expect(req.instructions).toBe("unchanged\n\n" + MANNERS_V1_POLICY);
+      expect(req.input).toEqual([]);
       yield { type: "text", text: "The price" };
       await completed;
       yield { type: "complete", output: [], tools: [] };
@@ -42,7 +43,7 @@ describe("manners v1 — isolated prompt and listen-first replay, no providers",
   });
   it.each(["One moment", "Hold on", "Секунду, посмотрю на складе"])("acknowledges %s once, no repeated probe, resumes on actual return", phrase => {
     const gate = new RehearsalMannersV1Gate(), turns: SpokenTurn[] = [user("Hello"), { role: "agent", content: "Is the item in stock?" }, user(phrase)];
-    expect(gate.decide(turns, false)).toEqual({ silence: true, acknowledgement: /[а-я]/i.test(phrase) ? "Конечно." : "Sure." });
+    expect(gate.decide(turns, false)).toEqual({ silence: true, acknowledgement: "Sure." });
     expect(gate.decide(turns, false)).toEqual({ silence: true });
     expect(gate.decide(turns, true)).toEqual({ silence: true });
     expect(gate.decide([...turns, user("The corrected total is $220, not $250.")], false)).toEqual({ silence: false });
@@ -56,5 +57,39 @@ describe("manners v1 — isolated prompt and listen-first replay, no providers",
     const gate = new RehearsalMannersV1Gate();
     expect(gate.decide([user("Thank you for calling. Please hold.")], false)).toEqual({ silence: true });
     expect(gate.decide([user("One moment.")], false)).toEqual({ silence: true });
+  });
+  it("uses the authorized English language for the real mixed-language hold, not an isolated Russian word", () => {
+    const turns: SpokenTurn[] = [user("Hello"), { role: "agent", content: "What's the model?" },
+      user("Окей, hold on, заотмечает.")];
+    expect(new RehearsalMannersV1Gate("en").decide(turns, false)).toEqual({ silence: true, acknowledgement: "Sure." });
+    expect(new RehearsalMannersV1Gate("ru").decide(turns, false)).toEqual({ silence: true, acknowledgement: "Конечно." });
+    expect(new RehearsalMannersV1Gate("es").decide(turns, false)).toEqual({ silence: true, acknowledgement: "Claro." });
+    expect(MANNERS_V1_POLICY).toContain("coherent full phrases");
+  });
+  it("removes the conflicting immediate introduction only for this stand", () => {
+    const scene = defaultRehearsalScenes()[0];
+    expect(rehearsalInstruction(scene)).toContain("introduce yourself ONCE");
+    expect(rehearsalInstruction(scene, { mannersV1: true })).not.toContain("introduce yourself ONCE");
+    expect(rehearsalInstruction(scene, { mannersV1: true })).toContain("FIRST reply is ONE short recipient/location check");
+    expect(MANNERS_V1_POLICY).toContain('Hi, is this Walmart in Sullivan?');
+  });
+  it.each([
+    ["Got it. Is Galanz the brand?", "Is Galanz the brand?"],
+    ["Got it, what's the model number?", "what's the model number?"],
+    ["Got it — is that in stock?", "is that in stock?"],
+    ["Got itself a price", "Got itself a price"],
+    ["What’s the model?", "What’s the model?"],
+  ])("streams %s without the unwanted first acknowledgement", async (text, expected) => {
+    const stream = withMannersV1(async function* () {
+      for (const char of text) yield { type: "text" as const, text: char };
+      yield { type: "complete", output: [], tools: [] };
+    });
+    let result = "", completed = 0;
+    for await (const event of stream({ instructions: "unchanged", input: [], signal: new AbortController().signal })) {
+      if (event.type === "text") result += event.text;
+      if (event.type === "complete") completed++;
+    }
+    expect(result.trimStart()).toBe(expected);
+    expect(completed).toBe(1);
   });
 });

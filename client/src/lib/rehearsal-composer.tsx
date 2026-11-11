@@ -49,6 +49,7 @@ export function RehearsalComposer(props: RehearsalComposerProps) {
       {props.versions.some(version => version.id === "manners-v1") &&
         <button type="button" id="manners-v1" className={props.versionId === "manners-v1" ? "version-option selected" : "version-option"} onClick={() => props.onVersionChange("manners-v1")}>Катя · манеры v1 (стенд)</button>}
     </div>
+    {props.selectedVersion && <p className="muted-copy">Лимит репетиции: {(props.selectedVersion.durationSeconds ?? 180) / 60} мин.</p>}
     {props.selectedVersion && <div className="version-inline">
       <span className={canStartRehearsalVersion(props.selectedVersion) ? "availability available" : "availability unavailable"}>{canStartRehearsalVersion(props.selectedVersion) ? "Готова к репетиции" : "Версия недоступна"}</span>
       {props.selectedVersion.id === "production-C" && <span className="honesty-note">Изолированный снимок кода; публикация этой версии не подтверждена.</span>}

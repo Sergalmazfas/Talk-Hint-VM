@@ -62,11 +62,11 @@ export class SpeedRequestBudget {
   }
 }
 /** Conservative estimate only; unknown/cancelled usage stays explicitly unpriced, not a fictitious $3 charge. */
-export function timedRehearsalSettlement(m: any, seconds: number): number | null {
+export function timedRehearsalSettlement(m: any, seconds: number, limitSeconds = 180): number | null {
   const b = m?.requestBudget;
   if (b?.policy !== "time-only" || !b.verifiable || b.unknown || b.pending ||
       b.admitted !== m.requests || !Number.isSafeInteger(b.totalHeldMicroUsd) || b.totalHeldMicroUsd < 0 ||
-      !Number.isFinite(seconds) || seconds < 0 || seconds > 180) return null;
+      ![180, 300].includes(limitSeconds) || !Number.isFinite(seconds) || seconds < 0 || seconds > limitSeconds) return null;
   return Math.ceil(b.totalHeldMicroUsd + seconds / 300 * SPEED_VOICE_ENVELOPE);
 }
 export function speedSettlement(m: any, seconds: number): number | null {

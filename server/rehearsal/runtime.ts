@@ -10,7 +10,7 @@ import { RehearsalStore, requireRehearsalDev, type SavedRehearsal } from "./stor
 import { RehearsalAudio } from "./audio";
 import { reviewRehearsal } from "./review";
 import { availablePersonalityVersion, listPersonalities } from "../secretary/personalities/store";
-import { MANNERS_V1_ID } from "./mannersV1";
+import { MANNERS_V1_ID, MANNERS_V1_DURATION_MS } from "./mannersV1";
 import { MannersRehearsalApi, MANNERS_AGENT_NAME } from "./mannersAgent";
 function failure(message: string, status = 409): never { throw Object.assign(Error(message), { status }); }
 export class RehearsalRuntime {
@@ -65,14 +65,14 @@ export class RehearsalRuntime {
     const profile: RetellLabProfile = {
       agentName: version.id === MANNERS_V1_ID ? MANNERS_AGENT_NAME :
         `TalkHint Rehearsal DEV · ${version.hash.slice(0, 20)}`, mode: "rehearsal",
-      durationMs: 180_000,
+      durationMs: version.id === MANNERS_V1_ID ? MANNERS_V1_DURATION_MS : 180_000,
       waitingAudio: (id, active, speaking) => retellEngineRegistry.waitingAudio(id, active, speaking),
       waitingPlaybackEnded: id => retellEngineRegistry.waitingPlaybackEnded(id),
       check: async () => ({ mode: "rehearsal" }),
       reserve: (who, instruction, id) => {
         const mannersV1 = version.id === MANNERS_V1_ID;
         rehearsalBindings.set(id, { waiting: version.waiting, buffered: version.speed === "C", manners: version.manners,
-          advanceCompletedTurn: version.id === "dev-C" || mannersV1,
+          callLanguage: scene.plan.language, advanceCompletedTurn: version.id === "dev-C" || mannersV1,
           retellStreaming: version.id === "dev-C" || mannersV1, mannersV1,
           create: (w, text) => speedEngine(w, text, version.speed, personality, {
             productionRules: version.productionRules, waiting: version.waiting, manners: version.manners, noLoop: version.noLoop, timed: true, mannersV1,
@@ -107,7 +107,7 @@ export class RehearsalRuntime {
       await this.budget.reserveTimed(input.clientRequestId, version.speed, "voice");
       let admitted = false;
       try {
-        const created = await lab.create(owner, { instruction: rehearsalInstruction(scene), consent: true,
+        const created = await lab.create(owner, { instruction: rehearsalInstruction(scene, { mannersV1: version.id === MANNERS_V1_ID }), consent: true,
           clientRequestId: input.clientRequestId, personality: selection });
         admitted = true;
         const report = { ...created.report, rehearsal: { scene: structuredClone(scene), version: structuredClone(version),
@@ -149,7 +149,8 @@ export class RehearsalRuntime {
         const metrics = (fresh.engine as any)?.speed;
         const seconds = fresh.providerDurationSeconds ?? Math.max(0, (Date.parse(fresh.endedAt!) - Date.parse(fresh.createdAt)) / 1000 + 5);
         await this.settle(live.row.requestId, metrics?.requestBudget?.policy === "time-only"
-          ? timedRehearsalSettlement(metrics, seconds) : metrics?.requestBudget ? speedSettlement(metrics, seconds) : null);
+          ? timedRehearsalSettlement(metrics, seconds, live.row.report.rehearsal.version.durationSeconds ?? 180)
+          : metrics?.requestBudget ? speedSettlement(metrics, seconds) : null);
       }
       await this.store.save(owner, live.row);
       return { report: live.row.report };

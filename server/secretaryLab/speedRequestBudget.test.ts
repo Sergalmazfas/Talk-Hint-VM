@@ -1,4 +1,14 @@
 import { timedRehearsalSettlement } from "./speedRequestBudget";
+it("prices five-minute manners rehearsals only when their frozen limit permits it", () => {
+  const metrics = { requests: 1, requestBudget: {
+    policy: "time-only", verifiable: true, unknown: 0, pending: 0, admitted: 1, totalHeldMicroUsd: 1000,
+  } };
+  expect(timedRehearsalSettlement(metrics, 240)).toBeNull();
+  expect(timedRehearsalSettlement(metrics, 240, 300)).toBeGreaterThan(1000);
+  expect(timedRehearsalSettlement(metrics, 300, 300)).not.toBeNull();
+  expect(timedRehearsalSettlement(metrics, 301, 300)).toBeNull();
+  expect(timedRehearsalSettlement(metrics, 600, 600)).toBeNull();
+});
 
 it("time-only requests keep usage accounting but do not stop after a dollar envelope", () => {
   const ledger = new SpeedRequestBudget(null);

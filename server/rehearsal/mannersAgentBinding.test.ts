@@ -15,7 +15,11 @@ it("routes ONLY manners-v1 to the dedicated API, leaving all existing versions u
     expect(bound.api instanceof MannersRehearsalApi).toBe(version.id === "manners-v1");
     if (version.id === "manners-v1") {
       expect(bound.lab.profile.agentName).toBe(MANNERS_AGENT_NAME);
+      expect(bound.lab.profile.durationMs).toBe(300000);
+      expect(version.durationSeconds).toBe(300);
+    } else {
       expect(bound.lab.profile.durationMs).toBe(180000);
+      expect(version.durationSeconds).toBe(180);
     }
   }
 });

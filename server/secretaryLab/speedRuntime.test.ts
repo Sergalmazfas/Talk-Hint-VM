@@ -79,7 +79,7 @@ it("manners v1 retains promoted C model/reasoning/stream/clarification and only 
   for (const e of [base, next])
     await e.respond([{ role: "user", content: "Hello, store electronics." }], new AbortController().signal, () => {});
   const [a, b] = network.create.mock.calls.map(c => c[0]);
-  expect(b).toEqual({ ...a, input: [...a.input, { role: "developer", content: MANNERS_V1_POLICY }] });
+  expect(b).toEqual({ ...a, instructions: a.instructions + "\n\n" + MANNERS_V1_POLICY });
   expect(b.input.some((m: any) => m.content === PHONE_C_NO_LOOP_POLICY)).toBe(true);
   expect(b).toMatchObject({ model: "gpt-6-sol", reasoning: { effort: "low" }, max_output_tokens: 300, stream: true });
   expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
