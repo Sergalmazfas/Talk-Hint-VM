@@ -24,7 +24,8 @@ describe("Owner's second replay correction", () => {
   });
   it("has a tiny API grammar but retains the full output contract and rejects malformed payloads", () => {
     for (const role of ["author", "review", "summary"]) {
-      expect(Object.keys(secretaryOutputSchema(role, true).properties)).toEqual(["payload_json"]);
+      expect(secretaryOutputSchema(role, true).properties).not.toHaveProperty("payload_json");
+      expect(secretaryOutputSchema(role, true).properties).not.toHaveProperty("teamReview");
       expect(secretaryOutputContract(role, true).properties).toHaveProperty("teamReview");
     }
     const inner = { points: [], teamReview: {} };

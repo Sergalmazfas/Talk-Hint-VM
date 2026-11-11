@@ -8,6 +8,7 @@ import { enforceTestSafety, validGrant, unknownTestRun, stopTest, TEST_ACTOR } f
 import { isSupersededChargedUnknown } from "./failedPilot";
 import { finishSecretaryRun, secretaryInput, secretaryReserve, secretarySettle } from "./secretaryReview";
 import { secretaryOutputSchema, decodeSecretaryOutput } from "./secretaryOutput";
+import { nativeSecretaryResponse } from "./secretaryNative";
 
 export class CrewRuntime {
   private active = new Map<string, AbortController>();
@@ -66,8 +67,11 @@ export class CrewRuntime {
           log(s, agent.agentId, "secretary_input_too_large", { taskId: task.id, runId: run.id }, at);
           return null;
         }
-        const canComplete = !!task.secretaryReview && agent.agentId === "secretary-lab-engineer";
-        const maxTokens = canComplete ? 6000 : agent.agentId === "secretary-qa" ? 4000 : hintMaxOutput(agent.agentId);
+        const nativeTeam = !!task.secretaryReview?.evidence.teamIntake;
+        const canComplete = !!task.secretaryReview && !nativeTeam && agent.agentId === "secretary-lab-engineer";
+        const maxTokens = agent.agentId === "secretary-lab-engineer" ? 6000 :
+          agent.agentId === "secretary-qa" ? (nativeTeam ? 6000 : 4000) :
+          nativeTeam && task.secretaryReview?.status === "summary" ? 4000 : hintMaxOutput(agent.agentId);
         const schema = task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status,
           !!task.secretaryReview.evidence.teamIntake) : undefined;
         // No tools, images or caching. Thinking (required by Opus 5.5) and
@@ -77,8 +81,10 @@ export class CrewRuntime {
           (schema ? Buffer.byteLength(JSON.stringify(schema), "utf8") : 0) + 4096;
         // Reserve BOTH known requests before the first: completion adds at most
         // 64k bytes of serialized partial + 4096 framing, never an unbounded retry.
-        const reserve = (requestBound * (canComplete ? 2 : 1) + (canComplete ? 64000 + 4096 : 0)) *
-          agent.inputMicroUsdPerToken + maxTokens * (canComplete ? 3 : 1) * agent.outputMicroUsdPerToken;
+        const reserve = (requestBound * (nativeTeam || canComplete ? 2 : 1) +
+          (nativeTeam || canComplete ? 64000 + 4096 : 0)) *
+          agent.inputMicroUsdPerToken + (nativeTeam ? maxTokens + 2400 : maxTokens * (canComplete ? 3 : 1)) *
+          agent.outputMicroUsdPerToken;
         if (!Number.isSafeInteger(reserve) || reserve <= 0) throw Error("UNPRICED_AGENT");
         const day = at.slice(0, 10), b = s.budget[day] ??= { spent: 0, reserved: 0 };
         if (series && s.testGrant!.spent + s.testGrant!.reserved + reserve > s.testGrant!.limit) {
@@ -108,13 +114,15 @@ export class CrewRuntime {
         log(s, series ? TEST_ACTOR : agent.agentId, "run_reserved", { runId: run.id, taskId: run.taskId,
           agentId: agent.agentId, day, reserve, modelId: agent.modelId, maxOutputTokens: maxTokens }, at);
         if (task.secretaryReview) task.secretaryReview.outputVersion = 2;
-        return { run: structuredClone(run), agent: { ...agent }, input, maxTokens, schema, canComplete };
+        return { run: structuredClone(run), agent: { ...agent }, input, maxTokens, schema, canComplete,
+          nativeTeam, secretaryStage: task.secretaryReview?.status };
       });
       if (!claimed) return;
       const controller = new AbortController();
       this.active.set(claimed.run.id, controller);
       let monitorBusy = false;
-      const timer = setTimeout(() => controller.abort(), 120000);
+      // Post-call analysis only: two bounded native responses, never a phone-call duration.
+      const timer = setTimeout(() => controller.abort(), claimed.nativeTeam ? 240000 : 120000);
       const monitor = setInterval(async () => {
         if (monitorBusy) return;
         monitorBusy = true;
@@ -141,8 +149,23 @@ export class CrewRuntime {
             (claimed.run.secretaryMonth && !gate.secretarySettings?.enabled) ||
             (claimed.run.testSeriesId && !validGrant(gate, +this.now()))) throw Error("STOPPED");
         stage = "provider";
-        let result = await this.provider.message(claimed.agent.modelId, claimed.input, claimed.maxTokens, controller.signal,
-          claimed.schema ? { schema: claimed.schema } : undefined);
+        let nativeUsage = { input_tokens: 0, output_tokens: 0 };
+        let lastNative: any;
+        const resultNative = claimed.nativeTeam ? await nativeSecretaryResponse(claimed.input, claimed.secretaryStage!,
+          async (input, schema, maxTokens) => {
+            if (controller.signal.aborted) throw Error("STOPPED");
+            const current = await this.store.read();
+            if (!current.control.enabled || current.control.epoch !== claimed.run.epoch ||
+              (claimed.run.secretaryMonth && !current.secretarySettings?.enabled)) throw Error("STOPPED");
+            lastNative = await this.provider.message(claimed.agent.modelId, input, maxTokens, controller.signal, { schema });
+            if (lastNative.http) await recordResponse(lastNative.http, "native_part_received");
+            nativeUsage.input_tokens += lastNative.usage.input_tokens;
+            nativeUsage.output_tokens += lastNative.usage.output_tokens;
+            return lastNative;
+          }, claimed.schema, claimed.maxTokens) : null;
+        let result = claimed.nativeTeam ? { ...lastNative, text: JSON.stringify(resultNative), usage: nativeUsage } :
+          await this.provider.message(claimed.agent.modelId, claimed.input, claimed.maxTokens, controller.signal,
+            claimed.schema ? { schema: claimed.schema } : undefined);
         observedHttp = result.http;
         if (observedHttp) await recordResponse(observedHttp, "response_received");
         if (claimed.canComplete && result.stopReason === "max_tokens" && result.model === claimed.agent.modelId &&

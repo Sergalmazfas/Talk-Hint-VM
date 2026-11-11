@@ -18,3 +18,16 @@ every role locally; never repair malformed role JSON or mark an executed request
 as completed. Prefer smaller native structures over opaque JSON strings.
 Any additional paid validation needs its own remaining authorization; do not
 silently restart an exhausted or ambiguous attempt.
+
+Native JSON alone also does not enforce brevity limits that are absent from the
+provider's actual schema. A prompt requesting short lists can still produce
+arrays rejected by a tighter local validator.
+
+**Why:** Real native receiver responses were syntactically valid but exceeded
+local list bounds. The checker then received no validated intake, not an intake
+that had genuinely found nothing.
+
+**How to apply:** Keep raw role claims distinct from validation status. Do not
+weaken validators, silently truncate findings, or describe rejected formatting
+as absent factual work. Hard output bounds need a provider-supported native
+representation; verify it before claiming the entire chain is ready.

@@ -45,12 +45,23 @@ export function secretaryOutputContract(stage: string, teamContract = false) {
   }
   return schema;
 }
-/** A tiny compiled grammar; the complete object is still checked locally. */
+/** Two small native responses: legacy facts first, team duties separately. */
 export function secretaryOutputSchema(stage: string, teamContract = false) {
-  return teamContract ? object({ payload_json: { type: "string",
-    description: "JSON-encoded complete role result matching outputContract in the input. No Markdown." } }) :
-    secretaryOutputContract(stage);
+  const schema = secretaryOutputContract(stage);
+  if (!teamContract) return schema;
+  // Enum cross-products made the combined grammar explode. Preserve exact local
+  // validators; use descriptive allowed values in the smaller native wire schema.
+  const simplify = (v: any): any => {
+    if (Array.isArray(v)) return v.map(simplify);
+    if (!v || typeof v !== "object") return v;
+    const { enum: values, const: constant, ...rest } = v;
+    return { ...Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, simplify(x)])),
+      ...(values || constant !== undefined ? { description: `Allowed values: ${JSON.stringify(values ?? [constant])}` } : {}) };
+  };
+  return simplify(schema);
 }
+export const secretaryTeamSchema = (stage: string) =>
+  stage === "author" ? authorJsonSchema : stage === "review" ? qaJsonSchema : letterJsonSchema;
 export function decodeSecretaryOutput(text: string): string {
   try {
     const parsed = JSON.parse(text);

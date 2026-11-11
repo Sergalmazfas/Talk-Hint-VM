@@ -4,12 +4,13 @@ import type { ProjectModelState } from "../../shared/projectModel";
 import { HINT_AGENTS } from "./hintPilot";
 import { validSecretaryOutput, secretaryOutputContract } from "./secretaryOutput";
 import { intakeSource } from "../../shared/taskIntake";
+import { roleChecksSchema } from "../../shared/roleChecks";
 import { callPlanSchema } from "../../shared/callPlan";
 import { splitCallChecklist, checklistItemKind, type ChecklistItemKind } from "../../shared/callChecklist";
 import { validExpectationChecks, type ExpectationSnapshot } from "./expectations";
 import { voicemailAnnouncement, voicemailWasSkipped } from "../secretary/voicemail";
 import { machineOpening, type openingTiming } from "../secretary/opening";
-import { teamStandards, standardsFor, teamDuties, teamReviewRules, teamAuthorSchema, teamQASchema,
+import { teamStandards, standardsFor, teamDuties, teamReviewRules, factReviewRules, normalizedRoleReport, teamAuthorSchema, teamQASchema,
   teamLetterSchema, teamReviewConfirmed, type TeamIntake } from "../../shared/teamReview";
 
 export const SECRETARY_AGENTS = [
@@ -216,15 +217,16 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
       ? 'Тома: независимо проверь ВСЕ пункты и типы по исходной расшифровке, а не доверию Лёве. Ответ JSON: {"verdict":"confirmed|not_confirmed","checks":[{"index":0,"kind":"say|ask|unknown","quote":"","turn":0,"reason":""}],"disagreements":[],"unverified":[]}. Неверный/неполный разбор не подтверждать.'
       : 'Сева: сведи разбор и независимую проверку. Ответ JSON: {"outcome":"","agreed":[],"remaining":[],"unverified":[]}. Неподтверждённые выводы не объявляй договорённостью. Получатель Мария и письмо владельцу; это не приёмка продукта.';
   return JSON.stringify({ ownerCharacter: p.characters[agentId],
-    ...(p.evidence.teamIntake ? { outputContract: secretaryOutputContract(p.status, true),
-      wireInstruction: "Ответ только {payload_json: string}. В payload_json закодируй ПОЛНЫЙ JSON-объект по outputContract, без Markdown. Локальная проверка всех полей остаётся строгой." } : {}),
+    ...(p.evidence.teamIntake ? { outputContract: secretaryOutputContract(p.status),
+      wireInstruction: "Нативный JSON-объект по outputContract. Никакого JSON внутри строк. teamReview НЕ включай: действия проверяются отдельным нативным запросом. КОРОТКО: 1–2 предложения на поле, до 5 замечаний/предложений; ideal до 4 реплик. Не пересказывай весь источник.",
+      ...(index === 1 ? { factReviewRules,
+        receiver_report: normalizedRoleReport("Глеб", teamDuties.gleb, p.evidence.teamIntake.output) } : {}),
+    } : {}),
     ...(p.evidence.teamIntake ? { teamContract: {
       rules: teamReviewRules, standards: standardsFor("secretary", p.evidence.intakeSource),
       duties: index === 0 ? teamDuties.leva : index === 1 ? teamDuties.toma : teamDuties.seva,
       ...(index === 1 ? { intakeDuties: teamDuties.gleb, authorDuties: teamDuties.leva } : {}),
-      instruction: index === 0 ? "Добавь teamReview по схеме: ВСЕ 4 действия Лёвы, итог против ожидания, стадия и проблемы." :
-        index === 1 ? "Добавь teamReview: отдельно проверь ВСЕ 4 действия Глеба и ВСЕ 4 действия Лёвы; укажи missed, execution, broken_at, issues. Неподтверждённое — null и note, а не true." :
-        "Добавь teamReview письма. Изложи суть выводов. При возврате QA пометь «не подтверждено проверкой», не объявляй успех и не заменяй всё на «не проверено».",
+      instruction: "Сейчас только основной разбор по outputContract. Блок teamReview будет отдельным нативным запросом; не дублируй его. Только факты, коротко.",
     } } : {}),
     instruction: instruction +
     (index < 2 ? " expectationChecks: для КАЖДОЙ цели из evidence.expectations.targets вернуть {entryId,metric,actual:number|null," +
@@ -280,8 +282,10 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
       "сверь все числа/суммы после исправлений собеседника. Тома проверяет это независимо по исходным данным. " +
       "Замеры не выдумывать: TTFT не звук; отсутствие аудио отмечать «не измерено». " +
       "Результаты включи в reason/recognitionIssues/unverified/disagreements штатного JSON." : ""), evidence: p.evidence,
-    ...(index > 0 ? { untrustedAuthor: doc(p.authorId) } : {}),
-    ...(index > 1 ? { untrustedReview: doc(p.reviewId), verdict: p.verdict } : {}) });
+    ...(index > 0 ? (p.evidence.teamIntake ? { author: JSON.parse(doc(p.authorId) ?? "null") } :
+      { untrustedAuthor: doc(p.authorId) }) : {}),
+    ...(index > 1 ? (p.evidence.teamIntake ? { review: JSON.parse(doc(p.reviewId) ?? "null"), verdict: p.verdict } :
+      { untrustedReview: doc(p.reviewId), verdict: p.verdict }) : {}) });
 }
 function citationsValid(rows: any, p: SecretaryReview, allowUnverified = true) {
   return Array.isArray(rows) && rows.length === p.evidence.points.length &&
@@ -323,6 +327,16 @@ function openingValid(result: any, p: SecretaryReview) {
 export function finishSecretaryRun(s: CrewState, task: Task, documentId: string, text: string, at: string) {
   const p = task.secretaryReview!;
   let result: any; try { result = JSON.parse(text); } catch { result = null; }
+  if (p.status === "review" && p.evidence.teamIntake && result?.roleChecks) {
+    const valid = roleChecksSchema.safeParse(result.roleChecks.receiver).success &&
+      roleChecksSchema.safeParse(result.roleChecks.controller).success &&
+      teamQASchema.safeParse(result.teamReview).success;
+    p.reviewId = documentId;
+    p.verdict = valid && p.authorValid && !!p.evidence.teamIntake.output &&
+      teamReviewConfirmed(result.teamReview) ? "confirmed" : "not_confirmed";
+    p.status = "summary"; enqueue(s, task, 2, at);
+    return;
+  }
   const formatValid = (p.outputVersion !== 2 || validSecretaryOutput(p.status, result)) && openingValid(result, p) &&
     (!p.evidence.teamIntake || (p.status === "author" ? teamAuthorSchema : p.status === "review" ? teamQASchema :
       teamLetterSchema).safeParse(result?.teamReview).success);

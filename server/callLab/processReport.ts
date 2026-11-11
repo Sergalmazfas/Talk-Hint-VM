@@ -3,7 +3,7 @@ import { hintMeasurements } from "./measurements";
 import { labRelease } from "./policy";
 import { productLetterSection } from "./productFollowup";
 import { actionReportText } from "../team/actionReports";
-import { teamMailHeader } from "../../shared/teamReview";
+import { teamMailHeader, teamMailDetails } from "../../shared/teamReview";
 
 export function preparationLetterSection(report: any): string {
   const p = report?.preparation;
@@ -103,7 +103,8 @@ export function renderProcessLetter(report: any): { subject: string; body: strin
       ? "разбор не завершён; независимая проверка не выполнена."
       : issues.join("; ") || "причина расхождения не сохранена; независимая проверка не выполнена или её результат не сохранён."}\n\n` : "";
   const header = teamMailHeader(report);
-  return { ...rendered, body: `${qaLine}${header.length ? header.join("\n") + "\n\n" : ""}${rendered.body}\n\n${versionLine}${report.mode === "secretary" ? "" : preparationLetterSection(report)}` };
+  const details = teamMailDetails(report);
+  return { ...rendered, body: `${qaLine}${header.length ? header.join("\n") + "\n\n" : ""}${details ? details + "\n\n" : ""}${rendered.body}\n\n${versionLine}${report.mode === "secretary" ? "" : preparationLetterSection(report)}` };
 }
 function renderProcessLetterContent(report: any): { subject: string; body: string } {
   const reports = Array.isArray(report.action_reports) ? report.action_reports : [];
