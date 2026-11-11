@@ -76,7 +76,7 @@ export function checkHintLabRuntime(): Promise<{ framework: string; version: str
   });
 }
 export function runHintLab(source: unknown, options: {
-  signal?: AbortSignal; timeoutMs?: number; qaModel?: "gpt-5.4-2026-03-05";
+  signal?: AbortSignal; timeoutMs?: number; qaModel?: "gpt-5.4-2026-03-05" | "claude-opus-5-5";
 } = {}): Promise<any> {
   const snapshot = source as any;
   if (!snapshot || snapshot.mode !== "hint" || snapshot.owner_verified !== true || snapshot.processing_authorized !== true) {
@@ -89,9 +89,13 @@ export function runHintLab(source: unknown, options: {
   const env = workerEnv();
   // Not read from project settings; ONLY an explicit prepared-run option can supply it.
   if (options.qaModel) {
-    if (options.qaModel !== "gpt-5.4-2026-03-05" || options.qaModel === env.LAB_MODEL)
+    if (!["gpt-5.4-2026-03-05", "claude-opus-5-5"].includes(options.qaModel) || options.qaModel === env.LAB_MODEL)
       return Promise.reject(new Error("LAB_QA_MODEL_INVALID"));
     env.PLAB_QA_MODEL_OVERRIDE = options.qaModel;
+    if (options.qaModel === "claude-opus-5-5") {
+      if (!process.env.ANTHROPIC_API_KEY) return Promise.reject(new Error("LAB_QA_MODEL_KEY_MISSING"));
+      env.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
+    }
   }
   const scratch = mkdtempSync(path.join(os.tmpdir(), "talkhint-plab-run-"));
   env.XDG_DATA_HOME = scratch;

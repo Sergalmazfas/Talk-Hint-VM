@@ -5017,3 +5017,17 @@ mtime_ms = 1794375135016
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d6a19edf-63c5-41f7-86a3-0dab40ff39f3/a4516724-6b20-4cb5-8279-e6ee6441865a"
 storage_version_token = "1794375596313851"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "RVNxWtYH-Iz0Gs-nktS67"
+uri = "file://generated-artifacts/hint-opus-once-2026-11-11/Hint_Opus_QA_Result.json"
+type = "unspecified"
+title = "Hint: 8 оценок Opus QA и стоимость"
+description = "Ответы с цитатами, четыре строки письма, подтверждённые модели и стоимость до/после. Полный повтор $0.2385733 из $1; Publish не выполнялся."
+logical_id = "4ce2d370-3da8-4f1f-b603-0c88b209ab8b"
+content_hash = "sha256:dacd401df76458687186f9364a90d26fcf7e0c86fa0833a3219a6be7f99c5744"
+size = 6835
+mtime_ms = 1794380652310
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4ce2d370-3da8-4f1f-b603-0c88b209ab8b/851edd4b-7c6f-4a68-8e6e-0aeba8a5499d"
+storage_version_token = "1794380833123875"
+content_type = "application/octet-stream"

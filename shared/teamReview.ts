@@ -43,7 +43,7 @@ export const teamDuties = {
   pashaIntake: ["Определить вход", "Сверить план или цель с общим стандартом Hint и карточкой профессии",
     "Перечислить пропущенное", "Была ли готова первая фраза"],
   zamir: ["Какие вопросы собеседника получили подсказку, какие нет", "Вовремя ли: задержка",
-    "Совпала ли с планом", "Стадия, где сломалось"],
+    "Совпали ли подсказки с планом; итог звонка против ожидаемого результата — что узнали и чего не достигли", "Стадия, где сломалось"],
   foma: ["Подтвердить/снять каждый вывод Паши и Замира", "Что пропустили оба",
     "По каждой роли: выполнил действия / не выполнил действие N, потому что"],
   pashaEmail: ["Суть выводов, неподтверждённое явно пометить", "Первые строки письма по контракту", "Строка «Нашла команда»"],
@@ -188,6 +188,18 @@ function intakeForDisplay(team: any) {
     .safeParse(normalizeIntakeWire(team.intake ?? team.intake_primary));
   return partial.success ? partial.data : null;
 }
+/** Keep both the obtained result and the unmet goal in a short Hint header.
+ * Exact quotes stay untouched in the full report; this is deterministic display formatting only. */
+function hintExecutionLine(value: string): string {
+  if (value.length <= 180) return value;
+  const compact = value.replace(/\(\s*«[^»]*»\s*\)/g, "").replace(/«[^»]*»/g, "")
+    .replace(/\s+([.,;])/g, "$1").replace(/\s+/g, " ").trim();
+  const sentences = compact.split(/(?<=[.!?])\s+/);
+  if (sentences.length < 2) return compact;
+  // A trailing explanation/quote after ':' must not displace the explicit unmet outcome.
+  const unmet = sentences.slice(1).find(s => /не дошли|не достиг|не договор|не выполн|не получил|не удалось/i.test(s));
+  return unmet ? `${sentences[0]} ${unmet.split(/:\s/)[0]}` : compact;
+}
 export function teamMailHeader(report: any): string[] {
   const t = report?.team_review;
   if (!t) return [];
@@ -202,6 +214,8 @@ export function teamMailHeader(report: any): string[] {
   const line = (s: unknown) => typeof s === "string" ? s.replace(/[\r\n]+/g, " ").trim() : "";
   const author = t.author ?? t.raw?.author?.teamReview;
   const qa = t.qa;
+  const execution = line(qa?.execution || author?.execution || t.letter?.execution);
+  const executionDuties = report.mode === "hint" ? [3] : [1, 2, 3];
   const qaFindings = [...(qa?.issues ?? []), ...(qa?.missed ?? [])].map(line).filter(Boolean);
   const authorFindings = (author?.issues ?? []).map(line).filter(Boolean);
   // A checker's finding "this action is unprovable" is itself a recorded QA result,
@@ -215,7 +229,7 @@ export function teamMailHeader(report: any): string[] {
   const rows = [
     `Постановка: ${mark(p ? `${p.status} — ${p.missing.slice(0, 3).join("; ") || p.note || "пропусков не указано"}` : t.note,
       intakeVerified, "нет вывода приёмщика")} (вход: ${line(p?.entry) || "не установлен"})`,
-    `Выполнение: ${mark(qa?.execution || author?.execution || t.letter?.execution, authorVerified([1, 2, 3]), "нет оценки выполнения")}`,
+    `Выполнение: ${mark(report.mode === "hint" ? hintExecutionLine(execution) : execution, authorVerified(executionDuties), "нет оценки выполнения")}`,
     `Где сломалось: ${mark(qa?.broken_at || author?.broken_at || t.letter?.broken_at || t.note, authorVerified([4]), "не установлено")}`,
     `Нашла команда: ${mark(findings.slice(0, 3).join("; ") ||
       t.letter?.found, findingsVerified, findingsVerified ? "проблем не найдено" : "нет содержательного вывода")}`,

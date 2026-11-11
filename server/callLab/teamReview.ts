@@ -26,13 +26,13 @@ export async function runHintTeamReview(pool: Pool, source: any, owner: string,
   const report = await (dependencies.run ?? runHintLab)({ ...source, team_intake: primaryIntake,
     team_contract: { rules: teamReviewRules, standards: standardsFor("hint", intakeSource),
       intakeDuties: teamDuties.pashaIntake, authorDuties: teamDuties.zamir, qaDuties: teamDuties.foma,
-      intakeNote: intake.note } }, options);
+      intakeNote: intake.note } }, { ...options, qaModel: options.qaModel ?? "claude-opus-5-5" });
   const qa = report.team_review?.qa ?? null;
   const confirmed = !!intake.output && report.qa_status === "QA: принято" && teamReviewConfirmed(qa);
   const letter = await runTeamStage({ ...base, stage: "letter",
     input: JSON.stringify({ instruction: teamReviewRules,
       role: "Паша — письмо", duties: teamDuties.pashaEmail,
-      instructionForLetter: "Изложи СУТЬ выводов ролей. При confirmed=false оставь содержание и пометь «не подтверждено проверкой». Не заменяй всё на «не проверено», не объявляй успех. Без новых предложений продукта.",
+      instructionForLetter: "Изложи СУТЬ выводов ролей. execution — итог ЗВОНКА против сохранённого ожидаемого результата: что узнали и чего не достигли, а не описание работы Замира. При confirmed=false не объявляй успех; пометки в четырёх строках код ставит отдельно по проверенным действиям. Не заменяй содержание на «не проверено». Без новых предложений продукта.",
       confirmed, intake: primaryIntake, analysis: report.analysis, qa, qa_status: report.qa_status,
       qa_issues: report.qa_issues }), schema: letterJsonSchema, validator: teamLetterSchema });
   return { ...report, ...(letter.output ? { letter: letter.output } : {}),

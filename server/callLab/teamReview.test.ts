@@ -52,7 +52,7 @@ describe("two team contracts and mail", () => {
     const run: any = async (source: any, options: any) => {
       order.push("worker");
       expect(source.team_intake).toEqual(pashaIntake);
-      expect(options.qaModel).toBeUndefined();
+      expect(options.qaModel).toBe("claude-opus-5-5");
       expect(source.goal).toBe("unchanged goal");
       return { qa_status: "QA: принято", analysis: { summary_ru: "Факт" }, team_review: { qa, raw: { qa } } };
     };

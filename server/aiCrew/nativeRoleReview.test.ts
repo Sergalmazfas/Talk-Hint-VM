@@ -68,4 +68,22 @@ describe("Native short separate role checks", () => {
     expect(controller[2]).toContain("не подтверждено проверкой");
     expect(controller[3]).not.toContain("не подтверждено проверкой");
   });
+  it("keeps Hint's confirmed call outcome separate from uncertain hint coverage and preserves the unmet goal", () => {
+    const qa = aggregateRoleChecks(roleChecksSchema.parse(checks()), roleChecksSchema.parse(checks()), {
+      execution: "Узнали, что шины 295/75 R22.5 в наличии («We have plenty of those in stock») и цену за новую прицепную Firestone «six hundred and twelve dollars out the door». До договорённости о резерве/покупке не дошли: завершили разговор на «I got it. Thanks so much.» без фиксации резерва.",
+      broken_at: "После цены",
+    });
+    qa.author_checks[0].confirmed = null as any;
+    qa.author_checks[0].evidence = null as any;
+    qa.author_checks[0].note = "Нет явной связи вопроса и подсказки.";
+    qa.missed = ["Нет явной связи вопроса и подсказки."];
+    const before = JSON.stringify(qa);
+    const lines = teamMailHeader({ mode: "hint", team_review: { qa, confirmed: false } });
+    expect(lines[1]).toContain("в наличии");
+    expect(lines[1]).toContain("цену");
+    expect(lines[1]).toContain("До договорённости о резерве/покупке не дошли");
+    expect(lines[1]).not.toContain("не подтверждено проверкой");
+    expect(lines[1].length).toBeLessThanOrEqual(200);
+    expect(JSON.stringify(qa)).toBe(before);
+  });
 });

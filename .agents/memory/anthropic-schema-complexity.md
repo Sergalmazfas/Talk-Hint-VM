@@ -45,3 +45,15 @@ quote or guessing where a task came from.
 response, and never replace source facts with inferred labels to satisfy a
 validator. Authorized raw claims may reach the factual checker even when local
 form validation failed; they must still remain unconfirmed in acceptance.
+
+A provider implementation file in an installed framework does not prove the
+provider's optional SDK dependencies are installed. Mocked model routing tests
+also do not exercise that import path.
+
+**Why:** a paid intake completed before an absent native-provider dependency
+prevented the downstream worker from starting; no downstream model had run.
+
+**How to apply:** before an authorized paid chain, construct the actual native
+provider offline with a dummy key and network disabled. If an already-paid stage
+is retained for continuation, reuse its authorized receipt and original usage
+ledger; do not erase the spend or silently pay for the same stage again.

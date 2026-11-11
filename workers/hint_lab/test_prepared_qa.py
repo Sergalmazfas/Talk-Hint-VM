@@ -10,6 +10,36 @@ from workers.hint_lab.test_pipeline import SOURCE, ANALYSIS, LETTER
 
 
 class PreparedQATests(unittest.TestCase):
+    def test_opus_native_dependency_and_constructor_work_without_network(self):
+        with patch("socket.socket.connect", side_effect=AssertionError("NETWORK_FORBIDDEN")):
+            from anthropic import transform_schema
+            self.assertTrue(callable(transform_schema))
+            qa = p.LLM(model="anthropic/claude-opus-5-5", api_key="offline-fake",
+                       timeout=180, max_retries=0, max_tokens=6000)
+        self.assertEqual(qa.model, "claude-opus-5-5")
+
+    def test_configured_opus_changes_only_the_qa_provider(self):
+        author, qa = SimpleNamespace(model="openai/gpt-5.2"), SimpleNamespace(model="anthropic/claude-opus-5-5")
+        with patch("socket.socket.connect", side_effect=AssertionError("NETWORK_FORBIDDEN")), \
+             patch.dict("os.environ", {"PLAB_QA_MODEL_OVERRIDE": "claude-opus-5-5",
+                                      "LAB_MODEL": "gpt-5.2", "ANTHROPIC_API_KEY": "offline-fake"}), \
+             patch.object(p, "LLM", return_value=qa) as factory, \
+             patch.object(p, "make_agent", side_effect=lambda role, goal, llm: SimpleNamespace(llm=llm)), \
+             patch.object(p, "single_pass", side_effect=[(ANALYSIS, {}), (p.QA(verdict="accepted", issues=[]), {}), (LETTER, {})]) as stages:
+            result = p.run(copy.deepcopy(SOURCE), llm=author)
+        factory.assert_called_once_with(model="anthropic/claude-opus-5-5", api_key="offline-fake",
+                                        timeout=180, max_retries=0, max_tokens=6000)
+        self.assertIs(stages.call_args_list[0].args[0].llm, author)
+        self.assertIs(stages.call_args_list[1].args[0].llm, qa)
+        self.assertIs(stages.call_args_list[2].args[0].llm, author)
+        self.assertEqual(result["qa_model"], "claude-opus-5-5")
+
+    def test_missing_opus_key_never_falls_back(self):
+        with patch.dict("os.environ", {"PLAB_QA_MODEL_OVERRIDE": "claude-opus-5-5", "ANTHROPIC_API_KEY": ""}), \
+             patch.object(p, "LLM") as factory:
+            with self.assertRaisesRegex(ValueError, "QA_MODEL_KEY_MISSING"):
+                p.run(copy.deepcopy(SOURCE), llm=SimpleNamespace(model="openai/gpt-5.2"))
+            factory.assert_not_called()
     def call(self, values, qa=None, source=None):
         author = SimpleNamespace(model="offline-author")
         with patch("socket.socket.connect", side_effect=AssertionError("NETWORK_FORBIDDEN")), \

@@ -369,16 +369,22 @@ def run(source, llm=None, *, qa_llm=None):
                   api_key=os.environ["OPENAI_API_KEY"], timeout=180, max_retries=0)
     qa_model = os.environ.get("PLAB_QA_MODEL_OVERRIDE")
     if qa_model:
-        if qa_model != "gpt-5.4-2026-03-05" or qa_model == os.environ.get("LAB_MODEL", "gpt-5.2"):
+        if qa_model not in ("gpt-5.4-2026-03-05", "claude-opus-5-5") or qa_model == os.environ.get("LAB_MODEL", "gpt-5.2"):
             raise ValueError("QA_MODEL_INVALID")
         if qa_llm is None:
-            qa_llm = LLM(model="openai/" + qa_model, api_key=os.environ["OPENAI_API_KEY"],
-                         timeout=180, max_retries=0)
+            if qa_model == "claude-opus-5-5":
+                if not os.environ.get("ANTHROPIC_API_KEY"):
+                    raise ValueError("QA_MODEL_KEY_MISSING")
+                qa_llm = LLM(model="anthropic/" + qa_model, api_key=os.environ["ANTHROPIC_API_KEY"],
+                             timeout=180, max_retries=0, max_tokens=6000)
+            else:
+                qa_llm = LLM(model="openai/" + qa_model, api_key=os.environ["OPENAI_API_KEY"],
+                             timeout=180, max_retries=0)
     if qa_llm is llm:
         raise ValueError("QA_LLM_MUST_DIFFER")
     if qa_llm is not None:
-        author_id = str(getattr(llm, "model", "") or "").removeprefix("openai/")
-        reviewer_id = str(getattr(qa_llm, "model", "") or "").removeprefix("openai/")
+        author_id = str(getattr(llm, "model", "") or "").removeprefix("openai/").removeprefix("anthropic/")
+        reviewer_id = str(getattr(qa_llm, "model", "") or "").removeprefix("openai/").removeprefix("anthropic/")
         if not author_id or not reviewer_id:
             raise ValueError("QA_MODEL_IDENTITY_REQUIRED")
         if author_id == reviewer_id:
@@ -401,7 +407,10 @@ def run(source, llm=None, *, qa_llm=None):
     if source.get("team_contract"):
         contract = source["team_contract"]
         author_brief += "\nТВОЯ роль: Замир. Только authorDuties: " + json.dumps(contract["authorDuties"], ensure_ascii=False) + \
-            "\nВерни teamReview с duties_done для СВОИХ 4 действий. НЕ проверяй Пашу; intake_checks/author_checks тебе не принадлежат."
+            "\nВерни teamReview с duties_done для СВОИХ 4 действий. НЕ проверяй Пашу; intake_checks/author_checks тебе не принадлежат." + \
+            "\nteamReview.execution — ИТОГ ЗВОНКА против goal/ожидаемого результата: что узнали, чего не достигли. До 150 символов, без длинных цитат (доказательства — в действии 3). " + \
+            "НЕ описание своей работы («разобрал», «проверил», «сопоставил»). Подкрепи итог в действии 3 цитатами из разговора; " + \
+            "не утверждай покупку/резерв без доказательства. Неизвестный итог так и обозначь."
         qa_brief += "\nТВОЯ роль: Фома. Контракт проверяющего: " + json.dumps(contract, ensure_ascii=False) + \
             "\nТЫ, Фома, заполняешь intake_checks для ВСЕХ 4 действий Паши и author_checks для ВСЕХ 4 действий Замира. " + \
             "У Замира должен быть ТОЛЬКО teamReview.duties_done о СВОИХ действиях. НЕ требуй от него проверки Паши или полей intake_checks/author_checks. " + \

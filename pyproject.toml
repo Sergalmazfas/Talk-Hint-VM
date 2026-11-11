@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "TalkHint self-hosted post-call laboratory worker; no CrewAI cloud"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-    "crewai==1.15.30",
+    "crewai[anthropic]==1.15.30",
 ]
 
 [tool.uv]
