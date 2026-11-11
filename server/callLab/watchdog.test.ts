@@ -54,14 +54,14 @@ describe("Hint on-call checks (no AI, no external mail)", () => {
     const text = renderWatchdogNotice(detectHintIncident(row, now)!, "opaque", ago(0), "development");
     expect(text.body).not.toContain("QA: принято");
   });
-  it("does not introduce the Hint deadline for Secretary, future/invalid end time or confirmed mail", () => {
+  it("keeps invalid/future end times safe and applies the approved Secretary mail deadline", () => {
     expect(detectHintIncident({ ...healthy, lab_mode: "hint", ended_at: ago(599999),
       mail_status: null, action_delivery: "daily" }, now)).toBeNull();
     expect(detectHintIncident({ ...healthy, lab_mode: "hint", ended_at: ago(600000) }, now)).toBeNull();
     expect(detectHintIncident({ ...healthy, lab_mode: "hint", ended_at: "invalid",
       mail_status: null, action_delivery: "daily" }, now)).toBeNull();
     expect(detectHintIncident({ ...healthy, lab_mode: "secretary", ended_at: ago(600000),
-      mail_status: null, action_delivery: "daily" }, now)).toBeNull();
+      mail_status: null, action_delivery: "daily" }, now)?.code).toBe("SECRETARY_MAIL_10_MIN");
   });
   it("does not invent a missing event before its technical grace period", () => {
     expect(detectHintIncident({ ...healthy, ended_at: null, closed_at: ago(500) }, now)).toBeNull();

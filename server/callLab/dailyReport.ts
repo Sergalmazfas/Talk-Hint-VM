@@ -65,6 +65,10 @@ function renderLegacyHintDaily(day: NonNullable<ReturnType<typeof dueHintDay>>, 
       `Лаборатория: ${labRelease.version} (${labRelease.framework}).`,
       `Hint: ${status}.`,
       `Завершённых звонков: ${rows.length}; разборов, принятых проверкой: ${accepted}; писем SENT: ${sent}.`,
+      ...["secretary", "hint"].map(mode => {
+        const group = rows.filter(r => (r.lab_mode ?? r.report?.mode) === mode);
+        return `${mode === "secretary" ? "Секретарь" : "Hint"}: звонков ${group.length} / писем ${group.filter(r => r.mail_status === "sent_confirmed").length}.`;
+      }),
       `Разбор не завершён: ${failed}; нет готового разбора: ${rows.length - reports.length}.`,
       `Режим без подключённого разбора: ${notices} (уведомление, не успешная QA).`,
       `Измерения сохранены для ${measured.length} из ${rows.length} звонков.`,
@@ -124,7 +128,7 @@ export async function hintDailyTick(pool: Pool, config: Config, now = new Date()
       if (found) entry.gmailId = found;
       await save(); return;
     }
-    const rows = (await client.query(`SELECT c.call_sid,j.report,o.status AS mail_status
+    const rows = (await client.query(`SELECT c.call_sid,c.lab_mode,j.report,o.status AS mail_status
       FROM (${ownerCallsSql}) c LEFT JOIN call_lab_jobs j ON j.call_sid=c.call_sid AND j.owner_id=$1 AND j.environment=$2
       LEFT JOIN call_lab_outbox o ON o.key=j.key
       WHERE c.user_id=$1 AND c.ended_at >= $3 AND c.ended_at < $4

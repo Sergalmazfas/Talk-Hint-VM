@@ -8,6 +8,8 @@ import { splitCallChecklist, checklistItemKind, type ChecklistItemKind } from ".
 import { validExpectationChecks, type ExpectationSnapshot } from "./expectations";
 import { voicemailAnnouncement, voicemailWasSkipped } from "../secretary/voicemail";
 import { machineOpening, type openingTiming } from "../secretary/opening";
+import { teamStandards, teamDuties, teamReviewRules, teamAuthorSchema, teamQASchema,
+  teamLetterSchema, teamReviewConfirmed, type TeamIntake } from "../../shared/teamReview";
 
 export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-lab-engineer" },
@@ -15,6 +17,8 @@ export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-project-head" },
 ] as const;
 export type SecretaryEvidence = {
+  intakeSource?: { entry: string | null; plan: unknown; plan_found: boolean; opening_ready: null };
+  teamIntake?: { output: TeamIntake | null; note: string | null };
   version: 1; points: string[]; transcript: { speaker: string; text: string }[];
   pointKinds?: ChecklistItemKind[];
   voicemail?: boolean;
@@ -83,7 +87,7 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
         (whole, prefix, person) => businessWords.has(person.toLowerCase()) ? whole : prefix + alias(person) + ":")
       .replace(new RegExp("(?:my home address is|my personal address is|i live at|мой домашний адрес|я живу)\\s*[:—-]?\\s*[^\\n.!?]+", "giu"), alias);
   };
-  if (!goal.trim() || goal.length > 4000 || !Array.isArray(transcript) ||
+  if (!goal.trim() || goal.length > (goal.startsWith("Owner-approved call plan.") ? 12000 : 4000) || !Array.isArray(transcript) ||
       transcript.length === 0 || transcript.length > 150) throw Error("SECRETARY_SOURCE_UNAVAILABLE");
   if (/\b(?:password|social security|credit card|diagnosis|medical record|my wife|my husband|my mother|my father)\b|парол|диагноз|медицинск/i.test(
     goal + JSON.stringify(transcript))) throw Error("SECRETARY_PRIVATE_SOURCE_REJECTED");
@@ -95,10 +99,12 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
     return { speaker, text: redact(t.text) };
   });
   let items = [goal], source: "structured" | "free-text" = "free-text";
+  let savedPlan: unknown = { instruction: redact(goal) };
   let prohibitions: string[] = [];
   if (goal.startsWith("Owner-approved call plan.")) {
     try {
       const plan = callPlanSchema.parse(JSON.parse(goal.slice(goal.indexOf("\n") + 1)));
+      savedPlan = JSON.parse(JSON.stringify(plan, (_key, value) => typeof value === "string" ? redact(value) : value));
       items = plan.sayAsk.length ? plan.sayAsk : [plan.goal]; source = "structured";
       prohibitions = [...plan.disclosurePolicy.forbidden, ...(plan.voicemail === "skip" ? ["Skip voicemail"] : [])];
     } catch { throw Error("SECRETARY_SOURCE_UNAVAILABLE"); }
@@ -123,6 +129,7 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
     })),
   };
   return { version: 1, ...(ivrEvents !== undefined ? { ivrNavigation } : {}),
+    intakeSource: { entry: null, plan: savedPlan, plan_found: true, opening_ready: null },
     points, pointKinds: rawPoints.map(p => prohibitions.includes(p) ? "prohibition" : checklistItemKind(p)), transcript: turns,
     voicemail: voicemailAnnouncement([...turns].reverse().find(t => t.speaker === "guest")?.text ?? ""),
     voicemailSkipped: voicemailWasSkipped(goal, turns),
@@ -205,7 +212,16 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
     : index === 1
       ? 'Тома: независимо проверь ВСЕ пункты и типы по исходной расшифровке, а не доверию Лёве. Ответ JSON: {"verdict":"confirmed|not_confirmed","checks":[{"index":0,"kind":"say|ask|unknown","quote":"","turn":0,"reason":""}],"disagreements":[],"unverified":[]}. Неверный/неполный разбор не подтверждать.'
       : 'Сева: сведи разбор и независимую проверку. Ответ JSON: {"outcome":"","agreed":[],"remaining":[],"unverified":[]}. Неподтверждённые выводы не объявляй договорённостью. Получатель Мария и письмо владельцу; это не приёмка продукта.';
-  return JSON.stringify({ ownerCharacter: p.characters[agentId], instruction: instruction +
+  return JSON.stringify({ ownerCharacter: p.characters[agentId],
+    ...(p.evidence.teamIntake ? { teamContract: {
+      rules: teamReviewRules, standards: teamStandards.secretary,
+      duties: index === 0 ? teamDuties.leva : index === 1 ? teamDuties.toma : teamDuties.seva,
+      intakeDuties: teamDuties.gleb, authorDuties: teamDuties.leva,
+      instruction: index === 0 ? "Добавь teamReview по схеме: ВСЕ 4 действия Лёвы, итог против ожидания, стадия и проблемы." :
+        index === 1 ? "Добавь teamReview: отдельно проверь ВСЕ 4 действия Глеба и ВСЕ 4 действия Лёвы; укажи missed, execution, broken_at, issues. Неподтверждённое — null и note, а не true." :
+        "Добавь teamReview письма. Только подтверждённое Томой. При возврате QA не объявляй успех, честно сообщи расхождение.",
+    } } : {}),
+    instruction: instruction +
     (index < 2 ? " expectationChecks: для КАЖДОЙ цели из evidence.expectations.targets вернуть {entryId,metric,actual:number|null," +
     "status:сошлось|не сошлось|не проверено,reason}. Точный факт сравнить с operator/value/unit из журнала. " +
     "Тома независимо пересчитывает показатели, а не копирует Лёву. Неизвестный показатель — null/не проверено с причиной. " +
@@ -302,7 +318,9 @@ function openingValid(result: any, p: SecretaryReview) {
 export function finishSecretaryRun(s: CrewState, task: Task, documentId: string, text: string, at: string) {
   const p = task.secretaryReview!;
   let result: any; try { result = JSON.parse(text); } catch { result = null; }
-  const formatValid = (p.outputVersion !== 2 || validSecretaryOutput(p.status, result)) && openingValid(result, p);
+  const formatValid = (p.outputVersion !== 2 || validSecretaryOutput(p.status, result)) && openingValid(result, p) &&
+    (!p.evidence.teamIntake || (p.status === "author" ? teamAuthorSchema : p.status === "review" ? teamQASchema :
+      teamLetterSchema).safeParse(result?.teamReview).success);
   const expectationsValid = p.outputVersion !== 2 || p.status === "summary" ||
     validExpectationChecks(p.evidence.expectations, result, p.evidence.transcript.filter(t => t.speaker === "secretary").length);
   const mannerEvidence = p.outputVersion !== 2 || (Array.isArray(result?.manners) &&
@@ -342,7 +360,9 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
         });
       } catch { sameFacts = false; }
     }
-    p.verdict = formatValid && expectationsValid && sameFacts && mannerEvidence && dialogueValid && p.authorValid && result?.verdict === "confirmed" && citationsValid(result?.checks, p, false) &&
+    p.verdict = formatValid && expectationsValid && sameFacts && mannerEvidence && dialogueValid && p.authorValid &&
+      (!p.evidence.teamIntake || !!p.evidence.teamIntake.output && teamReviewConfirmed(result?.teamReview)) &&
+      result?.verdict === "confirmed" && citationsValid(result?.checks, p, false) &&
       Array.isArray(result.disagreements) && result.disagreements.length === 0
       ? "confirmed" : "not_confirmed";
     p.status = "summary"; enqueue(s, task, 2, at);

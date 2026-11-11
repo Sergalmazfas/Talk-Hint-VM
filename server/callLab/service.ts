@@ -14,6 +14,8 @@ import { ownerCallsSql, modeNotice } from "./policy";
 import { attachProductFollowup } from "./productContext";
 import { labActionReports, secretaryActionReport, reportDelivery } from "../team/actionReports";
 import { reviewSecretaryCall } from "../aiCrew/secretaryAutomation";
+import { runHintTeamReview } from "./teamReview";
+import { teamMailHeader } from "../../shared/teamReview";
 
 const environment = () => process.env.NODE_ENV === "production" ? "production" : "development";
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -138,8 +140,9 @@ export async function hintLabTick(pool: Pool, dependencies: {
   run: typeof runHintLab; mail: Pick<GmailLabMail, "verify" | "sent" | "send">;
   product?: typeof attachProductFollowup;
   secretary?: typeof reviewSecretaryCall;
+  teamReview?: boolean;
 } = {
-  run: runHintLab, mail: new GmailLabMail(),
+  run: runHintLab, mail: new GmailLabMail(), teamReview: true,
 }) {
   const config = labConfiguration();
   if (!config.owner) return;
@@ -155,6 +158,7 @@ export async function hintLabTick(pool: Pool, dependencies: {
         { owner: config.owner!, environment: config.environment });
       result.code_version = source?.code_version ?? report?.code_version ?? null;
       result.preparation = reviewedPreparationAssessment(source?.call_plan, source?.transcript, result);
+      if (result.team_review) result.email_header = teamMailHeader(result);
       result.code_version_basis = result.code_version ? "recorded_at_call_start" : "historical_unknown";
       result.action_reports ??= labActionReports(result, new Date().toISOString());
       const needsDecision = result.product_followup.issues.some((i: any) => i.decision === "awaiting_owner");
@@ -218,6 +222,8 @@ export async function hintLabTick(pool: Pool, dependencies: {
             action.needsOwner.push(...review.needsOwner);
             notice.action_reports = [action];
             notice.secretaryReview = review;
+            if (review.teamReview) notice.team_review = review.teamReview;
+            if (notice.team_review) notice.email_header = teamMailHeader(notice);
             notice.codeVersion = recordedCallVersion(call);
             // Maria is the descriptive recipient; do not silently run an extra product-model request.
             await store.finish(job.key, null, notice);
@@ -252,7 +258,9 @@ export async function hintLabTick(pool: Pool, dependencies: {
               .catch(() => aborter.abort()).finally(() => { watcherBusy = false; });
           }, 3_000);
           try {
-            const report = await dependencies.run(source, { signal: aborter.signal });
+            const report = dependencies.teamReview && config.environment === "production"
+              ? await runHintTeamReview(pool, source, config.owner, config.environment, { signal: aborter.signal })
+              : await dependencies.run(source, { signal: aborter.signal });
             if (aborter.signal.aborted) {
               await store.fail(job.key, "analysis:canceled");
             } else {

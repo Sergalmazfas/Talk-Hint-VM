@@ -3,6 +3,7 @@ import { hintMeasurements } from "./measurements";
 import { labRelease } from "./policy";
 import { productLetterSection } from "./productFollowup";
 import { actionReportText } from "../team/actionReports";
+import { teamMailHeader } from "../../shared/teamReview";
 
 export function preparationLetterSection(report: any): string {
   const p = report?.preparation;
@@ -93,11 +94,16 @@ export function renderProcessLetter(report: any): { subject: string; body: strin
   const issues = Array.isArray(report.qa_issues) ? report.qa_issues
     .filter((issue: unknown): issue is string => typeof issue === "string" && !!issue.trim())
     .map((issue: string) => issue.replace(/[\r\n]+/g, " ").trim()) : [];
-  const qaLine = hintReview
+  const secretaryReturn = report.mode === "secretary" && report.team_review && !report.team_review.confirmed;
+  const qaLine = secretaryReturn
+    ? `QA не подтвердила: ${String(report.secretary_summary?.wentWrong ?? report.team_review.note ??
+      "не подтверждена проверка действий приёмщика и контролёра").replace(/[\r\n]+/g, " ")}\n\n`
+    : hintReview
     ? `QA не подтвердила: ${report.execution === "analysis_not_completed"
       ? "разбор не завершён; независимая проверка не выполнена."
       : issues.join("; ") || "причина расхождения не сохранена; независимая проверка не выполнена или её результат не сохранён."}\n\n` : "";
-  return { ...rendered, body: `${qaLine}${rendered.body}\n\n${versionLine}${report.mode === "secretary" ? "" : preparationLetterSection(report)}` };
+  const header = teamMailHeader(report);
+  return { ...rendered, body: `${qaLine}${header.length ? header.join("\n") + "\n\n" : ""}${rendered.body}\n\n${versionLine}${report.mode === "secretary" ? "" : preparationLetterSection(report)}` };
 }
 function renderProcessLetterContent(report: any): { subject: string; body: string } {
   const reports = Array.isArray(report.action_reports) ? report.action_reports : [];

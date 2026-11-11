@@ -68,7 +68,8 @@ export class CrewRuntime {
         }
         const canComplete = !!task.secretaryReview && agent.agentId === "secretary-lab-engineer";
         const maxTokens = canComplete ? 6000 : agent.agentId === "secretary-qa" ? 4000 : hintMaxOutput(agent.agentId);
-        const schema = task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status) : undefined;
+        const schema = task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status,
+          !!task.secretaryReview.evidence.teamIntake) : undefined;
         // No tools, images or caching. Thinking (required by Opus 5.5) and
         // visible text share maxTokens and the same billed output rate.
         // Conservative UTF-8 byte bound + framing; owner-frozen rates.

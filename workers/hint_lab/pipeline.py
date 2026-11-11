@@ -97,6 +97,37 @@ class PreparationReview(LabOutput):
     rows: list[PreparationRow]
     limitations: list[str]
 
+class Duty(LabOutput):
+    duty: int
+    done: bool | None
+    evidence: str | None
+    note: str | None
+
+
+class CheckedDuty(LabOutput):
+    duty: int
+    confirmed: bool | None
+    evidence: str | None
+    note: str | None
+
+
+class TeamAuthor(LabOutput):
+    duties_done: list[Duty]
+    execution: str | None
+    broken_at: str | None
+    issues: list[str]
+    note: str
+
+
+class TeamQA(LabOutput):
+    intake_checks: list[CheckedDuty]
+    author_checks: list[CheckedDuty]
+    missed: list[str]
+    execution: str | None
+    broken_at: str | None
+    issues: list[str]
+    note: str
+
 
 class Analysis(LabOutput):
     summary_ru: str
@@ -104,11 +135,13 @@ class Analysis(LabOutput):
     limitations: list[str]
     proposals: list[str]
     preparation: PreparationReview | None = None
+    teamReview: TeamAuthor | None = None
 
 
 class QA(LabOutput):
     verdict: Literal["accepted", "returned"]
     issues: list[str]
+    teamReview: TeamQA | None = None
 
 
 class Letter(LabOutput):
@@ -317,10 +350,15 @@ def run(source, llm=None, *, qa_llm=None):
     )
     author_brief = diagnostic_brief + ("\nОтветь в summary_ru отдельно на все D1–D5." if diagnostic_brief else "")
     qa_brief = diagnostic_brief + ("\nНезависимо проверь ответы D1–D5 и основания; ошибки перечисли в issues." if diagnostic_brief else "")
+    if source.get("team_contract"):
+        contract = json.dumps(source["team_contract"], ensure_ascii=False)
+        author_brief += "\nКонтракт команды: " + contract + "\nВерни teamReview: все 4 authorDuties по порядку. Цитата/факт или null с note, каких данных нет и где взять."
+        qa_brief += "\nКонтракт команды: " + contract + "\nВерни teamReview: проверь ВСЕ 4 intakeDuties Паши и ВСЕ 4 authorDuties Замира, пропуски обоих и итог. Нет данных — confirmed=null и note, не true."
     if source.get("call_plan"):
         author_brief += PREPARATION_BRIEF
         qa_brief += PREPARATION_BRIEF + "\nНезависимо проверь раздел P.PREP: цитаты есть в исходнике, unknown не назван готовым ответом."
     usage, returns = [], 0
+    qa = None
     qa_status, qa_issues, feedback = "НЕ ПРОВЕРЕНО QA", [], ""
     while True:
         analysis, tokens = stage_pass("analysis", author, BASE + author_brief + "\nВходные данные:\n" + raw +
@@ -338,7 +376,19 @@ def run(source, llm=None, *, qa_llm=None):
                 "\nРазбор:\n" + analysis.model_dump_json(), QA)
             usage.append({"stage": "qa", "tokens": tokens})
             qa_issues = qa.issues
-            if qa.verdict == "accepted":
+            valid = True
+            if source.get("team_contract"):
+                def complete(rows, field):
+                    return (len(rows) == 4 and sorted(r.duty for r in rows) == [1, 2, 3, 4]
+                            and all(getattr(r, field) is True and bool(r.evidence and r.evidence.strip()) for r in rows))
+                valid = (source.get("team_intake") is not None and analysis.teamReview is not None
+                         and qa.teamReview is not None
+                         and complete(analysis.teamReview.duties_done, "done")
+                         and complete(qa.teamReview.intake_checks, "confirmed")
+                         and complete(qa.teamReview.author_checks, "confirmed"))
+                if not valid:
+                    qa_issues = [*qa_issues, "Не подтверждены все действия приёмщика/контролёра; см. teamReview и недостающие данные."]
+            if qa.verdict == "accepted" and valid:
                 if qa.issues:
                     raise ValueError("QA_ACCEPTED_WITH_ISSUES")
                 qa_status = "QA: принято"
@@ -353,11 +403,18 @@ def run(source, llm=None, *, qa_llm=None):
             qa_issues = ["QA недоступна либо её ответ не прошёл проверку. Разбор не принят."]
             break
     # Same role prepares the letter; never edits the independent QA decision.
-    letter, tokens = stage_pass("letter", author, BASE + "\nПодготовь краткое письмо. Не меняй статус QA."
+    if source.get("team_contract"):
+        # Pasha prepares the letter on the server with his existing Sonnet model.
+        # Do not pay the old author to prepare a second letter.
+        letter, tokens = Letter(summary_ru=analysis.summary_ru, quality_ru="Письмо Паши ещё не подготовлено.",
+                                limitations_ru=qa_issues, proposals_ru=[]), {}
+    else:
+        letter, tokens = stage_pass("letter", author, BASE + "\nПодготовь краткое письмо. Не меняй статус QA."
         "\nРазбор:\n" + analysis.model_dump_json() + "\nQA: " + qa_status +
         "\nОграничения QA:\n" + json.dumps(qa_issues, ensure_ascii=False) +
-        "\nLAB.8: не выполнен. WER и цена неизвестны.", Letter)
-    usage.append({"stage": "letter", "tokens": tokens})
+            "\nLAB.8: не выполнен. WER и цена неизвестны.", Letter)
+    if not source.get("team_contract"):
+        usage.append({"stage": "letter", "tokens": tokens})
     errors = sum(f.category in ("ошибочная", "выдумка") for f in analysis.findings)
     # These are AI classifications of assessed events, not all errors in a call.
     missed = sum(f.category == "пропуск" for f in analysis.findings) if source.get("full_hint_history") else None
@@ -382,6 +439,10 @@ def run(source, llm=None, *, qa_llm=None):
     if qa_model or qa_llm is not None:
         result["qa_model"] = qa_model or "injected_separate_llm"
         result["qa_model_provenance"] = "configured; provider model identity not verified"
+    if source.get("team_contract"):
+        result["team_review"] = {"author": analysis.teamReview.model_dump() if analysis.teamReview else None,
+                                 "qa": qa.teamReview.model_dump() if qa and qa.teamReview else None,
+                                 "raw": {"author": analysis.model_dump(), "qa": qa.model_dump() if 'qa' in locals() else None}}
     return result
 
 

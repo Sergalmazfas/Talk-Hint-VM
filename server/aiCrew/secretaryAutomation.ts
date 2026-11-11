@@ -10,6 +10,8 @@ import { RetellApi } from "../secretaryLab/retellApi";
 import { confirmedSecretaryOwnerName } from "../secretary/ownerIdentity";
 import { selectCallExpectations, callExpectation } from "./expectations";
 import type { CrewState } from "./domain";
+import { runTeamStage, type StageResult } from "./teamStage";
+import { intakeJsonSchema, intakeForSource, teamIntakeInput, teamReviewConfirmed } from "../../shared/teamReview";
 
 /** Per-call, not first-five-only; receipt lives with the task, not a prunable journal row. */
 export function recordSecretaryCallFact(s: CrewState, taskId: string, at: string, details: Record<string, unknown>) {
@@ -21,14 +23,21 @@ export function recordSecretaryCallFact(s: CrewState, taskId: string, at: string
   }, at, callExpectation(current.evidence.expectations));
 }
 
-type Binding = { store: () => StateStore; model: () => Promise<ProjectModelState>; environment: string };
+type Binding = { store: () => StateStore; model: () => Promise<ProjectModelState>; environment: string;
+  intake?: (input: string, owner: string, sourceOwner: string, callId: string) => Promise<StageResult> };
 let binding: Binding | undefined;
-export function bindSecretaryAutomation(value: Binding) { binding = value; }
+export function bindSecretaryAutomation(value: Binding) {
+  binding = { ...value, intake: value.intake ?? ((input, owner, sourceOwner, callId) =>
+    runTeamStage({ store: value.store(), environment: value.environment, owner, sourceOwner, callId,
+      mode: "secretary", stage: "intake", input, schema: intakeJsonSchema,
+      validator: intakeForSource(JSON.parse(input).source) })) };
+}
 export type SecretaryOutcome = null | { pending: true } | {
   pending: false; succeeded: string[]; failed: string[]; needsOwner: string[];
   taskId?: string; costMicroUsd: number; tokens: { input: number; output: number };
   summaryTop?: { learned: string; wentWrong: string; nextAction: string };
   checklist?: any[]; metrics?: any;
+  teamReview?: any;
 };
 /** Runs only for the existing owner-authorized call-lab source and existing mail outbox. */
 export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
@@ -91,6 +100,11 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       }
       evidence.measurements = measurements;
       if (cSelection) evidence.cRollout = { ordinal: cSelection.ordinal, measurements };
+    }
+    if (dependencies.intake) {
+      const intake = await dependencies.intake(teamIntakeInput("secretary", evidence.intakeSource),
+        ownerId, String(call.user_id), call.call_sid);
+      evidence.teamIntake = { output: intake.output, note: intake.note };
     }
     await store.change(s => {
       const queued = queueSecretaryReview(s, ownerId, call.call_sid, evidence, characters, now.toISOString());
@@ -184,6 +198,12 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   const brief = (value: unknown, fallback: string) => typeof value === "string" && value.trim() && !future(value) ?
     value.replace(/[\r\n]+/g, " ").slice(0, 300) : fallback;
   return { pending: false, ...cost,
+    ...(p.evidence.teamIntake ? { teamReview: { version: 1,
+      intake: p.evidence.teamIntake.output, author: author?.teamReview ?? null,
+      qa: review?.teamReview ?? null, letter: summary?.teamReview ?? null,
+      confirmed: p.verdict === "confirmed" && teamReviewConfirmed(review?.teamReview),
+      note: p.evidence.teamIntake.note, raw: { author, qa: review, letter: summary },
+    } } : {}),
     checklist: author?.dialogue?.checklist?.map((r: any) => ({ ...r, item: p.evidence.points[r.index] })),
     metrics: { expected: p.evidence.expectations?.targets ?? [],
       author: author?.expectationChecks ?? [], reviewer: review?.expectationChecks ?? [] },

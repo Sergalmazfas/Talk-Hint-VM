@@ -4681,3 +4681,73 @@ mtime_ms = 1794363278704
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c968388c-156d-4a89-aadf-e2996a9c7860/4cc1b8d1-3e4e-463b-8246-84a18e369e5c"
 storage_version_token = "1794363313811691"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "GfRykUCzUsaM8soEFsjpG"
+uri = "file://generated-artifacts/TalkHint_Team_Standards_Dev_Clavdiy_2026-11-11.zip"
+type = "unspecified"
+title = "Dev-пакет Клавдию — код, тесты и результаты"
+description = "Не готов к Publish: включает исправленную схему и честные результаты незавершённых AI-проверок."
+logical_id = "743024fe-0d89-4a5b-9592-e5a99f04dea5"
+content_hash = "sha256:4083055c566c618667cbcde14f1c592acd95f5afca36f2e0942fbd991877c7ab"
+size = 169422
+mtime_ms = 1794365467089
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/743024fe-0d89-4a5b-9592-e5a99f04dea5/39d39534-2102-4d6f-83f8-dfdf1218f9a1"
+storage_version_token = "1794365502410967"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "QYWyaRPdcr87H6Hdq1FaE"
+uri = "file://generated-artifacts/team-standards-2026-11-11/structure.json"
+type = "unspecified"
+title = "structure.json — структура команд"
+description = "Роли, модели, обязанности, проверяющие, стандарты и ссылки на исходники."
+logical_id = "2234a194-32f5-4468-b109-cb627bcf743f"
+content_hash = "sha256:e0ed6917b7721578a831952c7ce7cd41b52963c48b3bb2f6f20c6cdd1ff2c722"
+size = 18831
+mtime_ms = 1794365411421
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2234a194-32f5-4468-b109-cb627bcf743f/d07d44e2-2ef6-4ba4-8731-f894eeeb9b79"
+storage_version_token = "1794365503462025"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "rqiB10bsQ4BbUhuArUipO"
+uri = "file://generated-artifacts/team-standards-2026-11-11/run_secretary.json"
+type = "unspecified"
+title = "run_secretary.json — сохранённый Walmart"
+description = "HTTP 400 у Лёвы; неподтверждённые и не запущенные этапы отмечены null."
+logical_id = "65f97a67-2ed5-4804-9626-9051124073f6"
+content_hash = "sha256:684df9bdcd5ddead80360c1dc834e496714e8d2c13f1b27948033aa9c864d38d"
+size = 8204
+mtime_ms = 1794365411525
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/65f97a67-2ed5-4804-9626-9051124073f6/8b397a67-181b-41a6-a569-00236c66b596"
+storage_version_token = "1794365504010844"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "OYGPJiOSvNR4MKc5UY4Kt"
+uri = "file://generated-artifacts/team-standards-2026-11-11/run_hint.json"
+type = "unspecified"
+title = "run_hint.json — сохранённый Hint"
+description = "Реальные результаты worker и письма; QA не приняла полный разбор."
+logical_id = "bac50606-89c9-4cc7-abb0-582d0d09a705"
+content_hash = "sha256:2eef11360ed9659fcda0afd98a419beb67b656462bc5331b1abb137fe5281be0"
+size = 33996
+mtime_ms = 1794365411721
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bac50606-89c9-4cc7-abb0-582d0d09a705/507c1191-6717-469e-8160-afc482d144f5"
+storage_version_token = "1794365504576722"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "G69_D1xkzokVc_9GePKyI"
+uri = "file://generated-artifacts/team-standards-2026-11-11/README.md"
+type = "text"
+title = "Короткий отчёт и блокеры"
+description = "Что изменено, что проверено и почему пакет пока нельзя публиковать."
+logical_id = "7a9a150f-6395-440b-a586-fce7fada68d5"
+content_hash = "sha256:0e54eea3d274f1c2a30ceda7906e090aab00059b987dc44b808336d7b434fed6"
+size = 7949
+mtime_ms = 1794365464685
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/7a9a150f-6395-440b-a586-fce7fada68d5/296e3a50-c328-4229-a2cf-f4e167bbc8aa"
+storage_version_token = "1794365505468311"
+content_type = "text/markdown"

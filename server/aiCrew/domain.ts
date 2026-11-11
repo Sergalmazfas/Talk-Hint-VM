@@ -48,6 +48,7 @@ export type Run = { id: string; taskId: string; agentId: string; eventId: string
   at: string; day?: string; epoch?: number; reserved?: number; cost?: number; usage?: { input_tokens: number; output_tokens: number };
   modelId?: string; completedAt?: string; secretaryMonth?: string };
 export type CrewState = {
+  postCallStages?: Record<string, import("./teamStage").TeamStageRecord>;
   secretaryPhoneRollout?: import("../secretary/phoneRollout").PhoneRollout;
   hintSeriesCompletion?: HintSeriesCompletion;
   secretarySettings?: SecretarySettings; secretaryBudget?: SecretaryBudget;

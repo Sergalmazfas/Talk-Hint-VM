@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { authorJsonSchema, qaJsonSchema, letterJsonSchema } from "../../shared/teamReview";
 
 const str = { type: "string" }, integer = { type: "integer" };
 const object = (properties: Record<string, unknown>) => ({
@@ -28,8 +29,8 @@ const dialogue = object({
   hypothetical: { type: "boolean", const: true },
   ideal: array(object({ speaker: { type: "string", enum: ["secretary", "guest"] }, text: str, sourceTurns: array(integer) })),
 });
-export function secretaryOutputSchema(stage: string) {
-  return stage === "author" ? object({
+export function secretaryOutputSchema(stage: string, teamContract = false) {
+  const schema = stage === "author" ? object({
     points: array(object({ ...row, status: { type: "string", enum: ["выполнено", "частично", "нет", "не проверено", "не применимо"] } })),
     openingLanguage: { type: "string", enum: ["en", "ru", "es", "unknown"] },
     opening, recognitionIssues: strings, unverified: strings, manners: array(manner), dialogue, proposals: array(proposal), expectationChecks,
@@ -38,6 +39,11 @@ export function secretaryOutputSchema(stage: string) {
     opening, checks: array(object(row)), disagreements: strings, unverified: strings, manners: array(manner), dialogue, expectationChecks,
   }) : object({ outcome: str, agreed: strings, remaining: strings, unverified: strings,
     learned: str, wentWrong: str, nextAction: str, proposals: array(proposal) });
+  if (teamContract) {
+    schema.properties.teamReview = stage === "author" ? authorJsonSchema : stage === "review" ? qaJsonSchema : letterJsonSchema;
+    schema.required.push("teamReview");
+  }
+  return schema;
 }
 const text = z.string().max(6000);
 const itemKind = z.enum(["say", "ask", "prohibition", "unknown"]);
@@ -62,6 +68,11 @@ const dialogueCheck = z.object({
   ideal: z.array(z.object({ speaker: z.enum(["secretary", "guest"]), text, sourceTurns: z.array(z.number().int()).max(150) }).strict()).max(150),
 }).strict();
 export function validSecretaryOutput(stage: string, value: unknown) {
+  // Supplemental contract is validated separately; historical strict schemas stay intact.
+  if (value && typeof value === "object" && "teamReview" in value) {
+    const { teamReview: _contract, ...legacy } = value as Record<string, unknown>;
+    value = legacy;
+  }
   const schema = stage === "author" ? z.object({
     points: z.array(z.object({ ...rows, status: z.enum(["выполнено", "частично", "нет", "не проверено", "не применимо"]) }).strict()).max(40),
     opening: openingCheck, openingLanguage: z.enum(["en", "ru", "es", "unknown"]), recognitionIssues: z.array(text),
