@@ -11,6 +11,7 @@ import { RehearsalAudio } from "./audio";
 import { reviewRehearsal } from "./review";
 import { availablePersonalityVersion, listPersonalities } from "../secretary/personalities/store";
 import { MANNERS_V1_ID } from "./mannersV1";
+import { MannersRehearsalApi, MANNERS_AGENT_NAME } from "./mannersAgent";
 function failure(message: string, status = 409): never { throw Object.assign(Error(message), { status }); }
 export class RehearsalRuntime {
   private active = new Map<string, { owner: string; row: SavedRehearsal; lab: RetellSecretaryLab; api: RetellEngineApi }>();
@@ -59,9 +60,11 @@ export class RehearsalRuntime {
     if (candidates.length !== 1) failure("REHEARSAL_KATYA_V2_NOT_UNIQUE");
     const selection = { id: candidates[0].id, version: 2, mode: "work" as const };
     const personality = await availablePersonalityVersion(selection.id, 2, "work");
-    const api = new RetellEngineApi(engineCallbackBase, undefined, version.speed, version.hash.slice(0, 20));
+    const api = version.id === MANNERS_V1_ID ? new MannersRehearsalApi() :
+      new RetellEngineApi(engineCallbackBase, undefined, version.speed, version.hash.slice(0, 20));
     const profile: RetellLabProfile = {
-      agentName: `TalkHint Rehearsal DEV · ${version.hash.slice(0, 20)}`, mode: "rehearsal",
+      agentName: version.id === MANNERS_V1_ID ? MANNERS_AGENT_NAME :
+        `TalkHint Rehearsal DEV · ${version.hash.slice(0, 20)}`, mode: "rehearsal",
       durationMs: 180_000,
       waitingAudio: (id, active, speaking) => retellEngineRegistry.waitingAudio(id, active, speaking),
       waitingPlaybackEnded: id => retellEngineRegistry.waitingPlaybackEnded(id),

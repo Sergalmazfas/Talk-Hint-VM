@@ -5045,3 +5045,17 @@ mtime_ms = 1794422720794
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/9fdbaacb-ed74-4e5a-8618-056164e611c8/5307ccc8-2629-4860-90da-04f343108517"
 storage_version_token = "1794422721367031"
 content_type = "text/plain"
+
+[[outputs]]
+id = "4_dyn8czrcMmqKTKIBm02"
+uri = "file://generated-artifacts/katya-manners-agent/settings-comparison.json"
+type = "unspecified"
+title = "Катя · стенд — настройки и проверка изоляции"
+description = "ID отдельного Retell-агента, сравнение параметров и одинаковые SHA-256 рабочего агента до/после."
+logical_id = "51a20fa0-d3aa-49f9-b905-b51a474bc916"
+content_hash = "sha256:99d0cbb9c3137170544ca7e9a3013cff81ffdf2864612836432481118591f78d"
+size = 2657
+mtime_ms = 1794425151610
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/51a20fa0-d3aa-49f9-b905-b51a474bc916/8ee63c85-4eb7-4659-836c-7a00a05701d5"
+storage_version_token = "1794425190323582"
+content_type = "application/octet-stream"
