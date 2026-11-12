@@ -48,6 +48,17 @@ uncertain. A clean remote branch can still be behind the accepted Mac lineage.
 An unpushed Mac commit cannot be recovered merely from its hash; obtain the
 original patch rather than reconstructing an allegedly identical fix.
 
+When the latest accepted Mac baseline or unshared fixes are uncertain, first
+send a read-only preflight task through the existing GitHub handoff route.
+Do not present a full Dev ZIP as the primary way to update the Mac checkout.
+
+Keep an agent-authored handoff's Git identity scoped to that operation; do not
+change global Git identity or attribute new agent documentation to the owner/Claude.
+Preserve Claude's original authorship when importing their actual patches.
+
+**Why:** automated checkpoint authorship does not imply an interactive Git author
+is configured. Completing a handoff is not permission to change the user's identity.
+
 **Why:** a Prepare-only delivery matched every changed remote file but omitted
 both an earlier call-screen crash fix and a Secretary async test fix in untouched
 files. Mac correctly stopped before building; its unavailable push authorization
