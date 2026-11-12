@@ -9,6 +9,7 @@ import { GooglePlacesSearch } from "./places";
 import type { PhoneContext } from "./context";
 import type { ChatResults } from "./results";
 import type { ChatSpeech } from "./speech";
+import { chatVoiceAvailable, requireChatVoiceOwner } from "./voiceAccess";
 
 export class ChatService {
   results?: ChatResults;
@@ -36,7 +37,7 @@ export class ChatService {
     return { ai: { available: this.provider.available(), model: CHAT_MODEL },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
-      voiceMode: { available: voiceOwner && process.env.NODE_ENV !== "production" && this.provider.available(),
+      voiceMode: { available: chatVoiceAvailable(voiceOwner) && this.provider.available(),
         speech: voiceOwner ? this.speech?.capabilities() ?? { available: false, reason: "VOICE_NOT_SELECTED" }
           : { available: false, reason: "VOICE_OWNER_ONLY" } },
       attachments: { available: await this.storageReady(), maxBytes: 2 * 1024 * 1024,
@@ -72,10 +73,8 @@ export class ChatService {
     if (!result.ok) throw new ChatError("ATTACHMENTS_UNAVAILABLE", 503);
     return { attachment, bytes: result.value[0] };
   }
-  async send(user: string, conversation: string, input: MessageInput, admin = false) {
-    if (input.mode === "voice" && process.env.NODE_ENV === "production")
-      throw new ChatError("VOICE_DEV_ONLY", 403);
-    if (input.mode === "voice" && !admin) throw new ChatError("VOICE_OWNER_ONLY", 403);
+  async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false) {
+    if (input.mode === "voice") requireChatVoiceOwner(voiceOwner);
     const result = await this.repo.accept(user, conversation, input, this.provider.available());
     if (result.created) {
       // Independent of the HTTP socket: losing connection does NOT cancel or duplicate work.
@@ -89,8 +88,8 @@ export class ChatService {
     }
     return result;
   }
-  async cancelVoice(user: string, conversation: string, reply: string) {
-    if (process.env.NODE_ENV === "production") throw new ChatError("VOICE_DEV_ONLY", 403);
+  async cancelVoice(user: string, conversation: string, reply: string, voiceOwner = false) {
+    requireChatVoiceOwner(voiceOwner);
     // Always check ownership, including completed, missing and cross-process runs.
     const message = await this.repo.one(user, conversation, reply);
     const running = this.voiceRuns.get(`${user}:${conversation}:${reply}`);

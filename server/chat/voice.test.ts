@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllEnvs());
 const input = () => sendMessage.parse({
   clientRequestId: "11111111-1111-4111-8111-111111111111", text: "Hello", mode: "voice",
 });
-describe("Dev voice uses the existing chat, with no speech provider or action privileges", () => {
+describe("Owner voice uses the existing chat without automatic action privileges", () => {
   it("rejects ordinary users before storage or model calls", async () => {
     const repo = { accept: vi.fn() };
     const service = new ChatService(repo as any, { available: () => true } as any, {} as any);
@@ -19,27 +19,27 @@ describe("Dev voice uses the existing chat, with no speech provider or action pr
     expect(sendMessage.safeParse({ ...input(), mode: "realtime", model: "other" }).success).toBe(false);
     expect(sendMessage.safeParse({ ...input(), confirm: true }).success).toBe(false);
   });
-  it("rejects production voice before accepting/persisting/generating anything", async () => {
+  it("rejects production non-owner voice before accepting/persisting/generating anything", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const repo = { accept: vi.fn() };
     const provider = { available: () => true, generate: vi.fn() };
     const service = new ChatService(repo as any, provider, {} as any);
-    await expect(service.send("owner", "same-conversation", input())).rejects.toThrow("VOICE_DEV_ONLY");
-    await expect(service.cancelVoice("owner", "chat", "reply")).rejects.toThrow("VOICE_DEV_ONLY");
+    await expect(service.send("other", "same-conversation", input(), true)).rejects.toThrow("VOICE_OWNER_ONLY");
+    await expect(service.cancelVoice("other", "chat", "reply")).rejects.toThrow("VOICE_OWNER_ONLY");
     expect(repo.accept).not.toHaveBeenCalled();
     expect(provider.generate).not.toHaveBeenCalled();
   });
   it("same accepted request is never regenerated on ambiguous retry", async () => {
-    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NODE_ENV", "production");
     const repo = { accept: vi.fn().mockResolvedValue({ created: false, message: {}, reply: {} }) };
     const provider = { available: () => true, generate: vi.fn() };
     const service = new ChatService(repo as any, provider, {} as any);
-    await service.send("owner", "same-conversation", input(), true);
+    await service.send("owner", "same-conversation", input(), true, true);
     expect(repo.accept).toHaveBeenCalledWith("owner", "same-conversation", input(), true);
     expect(provider.generate).not.toHaveBeenCalled();
   });
   it("aborts the actual generator, persists partial text, then allows the caller to continue", async () => {
-    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NODE_ENV", "production");
     let signal: AbortSignal | undefined;
     let markStarted!: () => void;
     const started = new Promise<void>(r => { markStarted = r; });
@@ -61,9 +61,9 @@ describe("Dev voice uses the existing chat, with no speech provider or action pr
       yield { text: "stale", complete: true };
     } };
     const service = new ChatService(repo as any, provider, {} as any);
-    await service.send("owner", "same-conversation", input(), true);
+    await service.send("owner", "same-conversation", input(), true, true);
     await started;
-    const result = await service.cancelVoice("owner", "same-conversation", "reply");
+    const result = await service.cancelVoice("owner", "same-conversation", "reply", true);
     expect(signal?.aborted).toBe(true);
     expect(result.message.status).toBe("interrupted");
     expect(repo.save).toHaveBeenLastCalledWith("owner", "reply", "Partial", "interrupted",
@@ -74,13 +74,13 @@ describe("Dev voice uses the existing chat, with no speech provider or action pr
     vi.stubEnv("NODE_ENV", "development");
     const repo = { one: vi.fn().mockRejectedValue(new ChatError("NOT_FOUND", 404)) };
     const service = new ChatService(repo as any, {} as any, {} as any);
-    await expect(service.cancelVoice("other-owner", "chat", "reply")).rejects.toThrow("NOT_FOUND");
+    await expect(service.cancelVoice("other-owner", "chat", "reply", true)).rejects.toThrow("NOT_FOUND");
   });
   it("fails honestly when another server owns an active generation", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const repo = { one: vi.fn().mockResolvedValue({ status: "generating" }) };
     const service = new ChatService(repo as any, {} as any, {} as any);
-    await expect(service.cancelVoice("owner", "chat", "reply")).rejects.toThrow("VOICE_CANCEL_NOT_AVAILABLE");
+    await expect(service.cancelVoice("owner", "chat", "reply", true)).rejects.toThrow("VOICE_CANCEL_NOT_AVAILABLE");
   });
   it("voice style is short and language-following but grants no call privileges", () => {
     expect(CHAT_MODEL).toBe("gpt-6-sol");
@@ -89,6 +89,7 @@ describe("Dev voice uses the existing chat, with no speech provider or action pr
     expect(CHAT_VOICE_INSTRUCTIONS).toContain("yes in the conversation is NOT permission");
   });
   it("capabilities never advertise paid speech before provider selection", async () => {
+    vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NODE_ENV", "development");
     const service = new ChatService({} as any, { available: () => true } as any,
       { list: async () => ({ ok: true }) } as any);

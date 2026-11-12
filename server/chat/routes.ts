@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { ChatResults } from "./results";
 import { ChatSpeech, isChatVoiceOwner, speechInput, latencyInput } from "./speech";
+import { requireChatVoiceOwner } from "./voiceAccess";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -44,8 +45,7 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
   r.get("/capabilities", handle(async (req, svc, _user, res) =>
     res.json(await svc.capabilities(isChatVoiceOwner((req.user as any)?.email)))));
   const voiceOwner = (req: Request) => {
-    if (process.env.NODE_ENV === "production") throw new ChatError("VOICE_DEV_ONLY", 403);
-    if (!isChatVoiceOwner((req.user as any)?.email)) throw new ChatError("VOICE_OWNER_ONLY", 403);
+    requireChatVoiceOwner(isChatVoiceOwner((req.user as any)?.email));
   };
   r.get("/voice-budget", handle(async (req, svc, user, res) => {
     voiceOwner(req);
@@ -76,13 +76,13 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     const input = sendMessage.parse(req.body);
     if (input.mode === "voice") voiceOwner(req);
     const result = await svc.send(user, requestId.parse(req.params.id), input,
-      isBenchmarkAdmin((req.user as any)?.email));
+      isBenchmarkAdmin((req.user as any)?.email), isChatVoiceOwner((req.user as any)?.email));
     res.status(result.created ? 202 : 200).json({ message: result.message, reply: result.reply });
   }));
   r.post("/conversations/:id/messages/:messageId/cancel-voice", handle(async (req, svc, user, res) => {
     voiceOwner(req);
     z.object({}).strict().parse(req.body);
-    res.json(await svc.cancelVoice(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId)));
+    res.json(await svc.cancelVoice(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId), true));
   }));
   r.post("/conversations/:id/messages/:messageId/speech", handle(async (req, svc, user, res) => {
     voiceOwner(req);

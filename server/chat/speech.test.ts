@@ -59,9 +59,10 @@ describe("Owner-only Flash, no paid requests in tests", () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(service.budget.notifyIfNeeded).toHaveBeenCalledOnce();
   });
-  it("normalizes before reserving the final billable text; never changes stored prices", async () => {
+  it("normalizes and reserves before production speech; never changes stored prices", async () => {
     const row = { text: "Price $189.", status: "generating", user_text: "Check the price" };
     const { service, fetcher } = fixture(row, vi.fn(async () => new Response(null, { status: 422 })));
+    vi.stubEnv("NODE_ENV", "production");
     const res = Object.assign(new EventEmitter(), { writableFinished: false });
     await expect(service.stream("u", owner, "c", "r", { ...input, length: 11 }, res as any))
       .rejects.toThrow("CHAT_SPEECH_HTTP_422");
@@ -74,11 +75,11 @@ describe("Owner-only Flash, no paid requests in tests", () => {
     expect(row.text).toBe("Price $189.");
     expect(fetcher).toHaveBeenCalledOnce();
   });
-  it("production and missing key fail before storage/provider calls", async () => {
+  it("production non-owner and missing key fail before storage/provider calls", async () => {
     const { service, db, fetcher } = fixture();
     vi.stubEnv("NODE_ENV", "production");
-    await expect(service.stream("u", owner, "c", "r", input, {} as any)).rejects.toThrow("VOICE_DEV_ONLY");
-    vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("ELEVENLABS_API_KEY", "");
+    await expect(service.stream("u", "other@example.invalid", "c", "r", input, {} as any)).rejects.toThrow("VOICE_OWNER_ONLY");
+    vi.stubEnv("ELEVENLABS_API_KEY", "");
     await expect(service.stream("u", owner, "c", "r", input, {} as any)).rejects.toThrow("ELEVENLABS_KEY_MISSING");
     expect(db.query).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
   });
@@ -94,6 +95,7 @@ describe("Owner-only Flash, no paid requests in tests", () => {
       }), { headers: { "request-id": "test-request", "character-cost": "6" } });
     });
     const { service } = fixture(undefined, upstream as any);
+    vi.stubEnv("NODE_ENV", "production");
     const app = express();
     app.use(express.json());
     app.post("/", (req, res) => {

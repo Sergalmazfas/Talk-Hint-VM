@@ -65,6 +65,19 @@ OpenAI mini-TTS. The owner selected Sarah for Dev. Only explicitly authorized
 samples/tests may be run; a voice choice is not permission for automatic paid conversations.
 Voice chat is owner-only, with a $5/day TTS ceiling; notify the owner by email
 when it stops, and keep text chat working.
+
+The owner approved preparing an owner-only voice pilot on the published
+talkhint.app server before the next iPhone build. Do not keep treating the
+Dev server as the intended real-device target, or bypass the Dev client's
+origin guard to redirect it to production.
+
+**Why:** the owner said their working connectivity uses the published domain
+and explicitly chose server preparation for Publish before native testing.
+
+**How to apply:** publish/verify the server first, then prepare an explicit
+matching native production-owner delta. This does not authorize automatic
+installation, microphone capture, paid probes, wider-user rollout or Katya changes.
+
 A voice "yes" must never start a Secretary call without an actual preceding
 audible recipient/objective readback and explicit matching consent.
 

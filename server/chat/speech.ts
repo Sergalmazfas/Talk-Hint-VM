@@ -6,6 +6,8 @@ import { z } from "zod";
 import { ChatError, requestId } from "./contracts";
 import { ChatVoiceBudget } from "./voiceBudget";
 import { normalizeChatSpeech, speechLanguage } from "./speechText";
+import { isChatVoiceOwner, requireChatVoiceOwner, chatVoiceAvailable } from "./voiceAccess";
+export { isChatVoiceOwner } from "./voiceAccess";
 
 export const CHAT_SPEECH_MODEL = "eleven_flash_v2_5";
 // Owner explicitly selected Sarah. Chat-only: never applied to Katya/Retell/Voice Lab.
@@ -24,24 +26,18 @@ export const latencyInput = z.object({
   speechEndToEstimatedFirstSoundMs: z.number().min(0).max(600000),
 }).strict();
 
-/** A sole personally allowlisted admin is the owner. Ambiguous list => fail closed. */
-export function isChatVoiceOwner(email: unknown) {
-  const owners = (process.env.BENCHMARK_ADMIN_EMAILS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
-  return typeof email === "string" && owners.length === 1 && owners[0] === email.trim().toLowerCase();
-}
 export class ChatSpeech {
   readonly budget: ChatVoiceBudget;
   constructor(private db: Pool, private fetcher = fetch,
     private voice: string | null = CHAT_SPEECH_SELECTED_VOICE) { this.budget = new ChatVoiceBudget(db); }
   capabilities() {
-    return { available: process.env.NODE_ENV !== "production" && !!this.voice && !!process.env.ELEVENLABS_API_KEY,
+    return { available: chatVoiceAvailable(true) && !!this.voice && !!process.env.ELEVENLABS_API_KEY,
       model: CHAT_SPEECH_MODEL, reason: this.voice ? null : "VOICE_NOT_SELECTED",
       dailyLimitUsd: 5, format: "pcm_s16le_24000_mono" };
   }
   async stream(user: string, email: string, conversation: string, messageId: string,
     input: z.infer<typeof speechInput>, res: Response) {
-    if (process.env.NODE_ENV === "production") throw new ChatError("VOICE_DEV_ONLY", 403);
-    if (!isChatVoiceOwner(email)) throw new ChatError("VOICE_OWNER_ONLY", 403);
+    requireChatVoiceOwner(isChatVoiceOwner(email));
     if (!this.voice) throw new ChatError("VOICE_NOT_SELECTED", 409);
     if (!process.env.ELEVENLABS_API_KEY) throw new ChatError("ELEVENLABS_KEY_MISSING", 503);
     // Only persisted assistant text from a recent OWNED voice turn, never arbitrary client text.
