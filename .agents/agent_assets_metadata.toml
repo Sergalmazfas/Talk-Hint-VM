@@ -5227,3 +5227,31 @@ mtime_ms = 1794446224764
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1f12cfd2-8aaa-4004-99de-6666aaacd540/ee0ff2d9-7f94-4493-bb66-06d06ccff9df"
 storage_version_token = "1794446924723448"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "2emywI84bt5qK4mAQy8Xz"
+uri = "file://generated-artifacts/TalkHint_Voice_Sarah_Xcode_686e967d.zip"
+type = "unspecified"
+title = "Клавдию — TalkHint Sarah для Xcode"
+description = "ZIP 1,17 МБ: полный нативный ios/, дельта, хэши, сценарий проверки на Mac, инструкция и три готовых образца. База 686e967d. Без Secrets, БД, Publish и новых платных проб."
+logical_id = "cf52dc70-416e-4e65-a937-1f1a7461c7b6"
+content_hash = "sha256:a7c797b3939cadda5f8a4b74036be7de9ceb72a7577a52333a5041922a720a3e"
+size = 1166180
+mtime_ms = 1794450314990
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/cf52dc70-416e-4e65-a937-1f1a7461c7b6/5c6080c8-c8de-4d21-8db7-467486c319df"
+storage_version_token = "1794450358446994"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "MFZx-pQhVpd60N4-ILO5w"
+uri = "file://docs/chat-voice-xcode-handoff.md"
+type = "text"
+title = "Инструкция Клавдию — прочитать перед сборкой"
+description = "Что собрать, что проверить, какие результаты вернуть и что запрещено запускать."
+logical_id = "4376fb1e-382f-4afe-8d9d-15bdd49091a7"
+content_hash = "sha256:1c6d074aa21ffbb590e6a4cb7f13bb4d4bfa764bbbd6a18eec3d0e32ed9ef726"
+size = 13322
+mtime_ms = 1794450257998
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4376fb1e-382f-4afe-8d9d-15bdd49091a7/37104f07-5818-49b7-ac2d-72d974f49011"
+storage_version_token = "1794450359600011"
+content_type = "text/markdown"
