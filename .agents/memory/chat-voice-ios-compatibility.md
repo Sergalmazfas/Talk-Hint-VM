@@ -37,6 +37,20 @@ subviews in every tested state; a hierarchy assertion falsely failed real render
 window, inspect a defined pixel format and retain native screenshot evidence.
 Native execution is still necessary to validate the snapshot test itself.
 
+When embedding SwiftUI in UIKit, test loading the complete parent controller,
+not only rendering the SwiftUI child. Activate constraints between parent and
+child only after their views share an ancestor; complete child containment after
+insertion.
+
+**Why:** a full green native suite exercised Orb rendering but never loaded the
+voice controller; a cross-view constraint then threw NSGenericException on the
+owner's iPhone before microphone startup. Standalone rendering was false evidence
+for screen-entry readiness.
+
+**How to apply:** include an offline load/layout fixture for new screen entry
+points, with API transport rejecting requests and no view appearance/audio start.
+Do not equate a compile or child-only snapshot with a successful navigation check.
+
 Resolve SDK delegate/concurrent-capture warnings at the ownership boundary,
 not with warning suppression or by changing the app's Swift mode. Transfer
 value snapshots to the UI actor and keep actor-state access there.

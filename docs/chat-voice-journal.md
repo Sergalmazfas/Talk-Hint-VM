@@ -317,3 +317,18 @@ capability сервера. Dev-схемы остаются изолирован�
 Только обычная device-сборка TalkHint; AppDev повторно не собирать.
 Установка/Run/микрофон/платные пробы — без автоматического запуска.
 Актуальное задание: docs/claude-mac-talkhint-production-voice.md.
+
+### Исправлено раннее включение constraint голосового экрана
+
+По отчёту Mac 79545ad4: 299/299 native тестов, signed device build прошли.
+На iPhone экран шара завершил приложение с NSGenericException: constraint
+высоты orb/root включался до добавления stack в root. Микрофон ещё не запускался.
+Тесты отдельно рисовали Orb, но не загружали ChatVoiceViewController целиком.
+
+Патч 8ba36d6d: cross-view constraint переносится после вставки, didMove тоже
+завершает реальную вставку child. Два новых full-controller load/layout теста
+без сети/микрофона включены в future required gate; source guard проверяет порядок.
+71 source contract + 53 script-теста PASS. Mac ещё должен проверить targeted
+11 тестов и incremental обычную device-сборку, не весь проект заново.
+Обычный текстовый Chat по отчёту Mac доступен; голосовую кнопку прежней сборки
+не нажимать до исправления. Publish/сервер/Retell/подпись/модели не менялись.
