@@ -153,3 +153,21 @@ nil сохраняет системное поведение. Исправлен
 Это не результат Xcode: полный gate и AppDev ещё должен выполнить Claude.
 Передача: [задание на исправленной дельте](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/c9804f598d3d70d90dfc1ca4fe9dfbdad04b7db7/docs/claude-mac-chat-voice-sarah-handoff.md).
 Без установки/Run, Publish, платных проб и изменений рабочего голосового тракта.
+
+### Mac gate c9804f5: два ошибочных критерия render-теста
+
+По отчёту Claude: 293 XCTest, 291 passed / 2 failed / 0 skipped.
+Компиляция прошла. Два Orb render-теста упали на требовании UIKit subviews;
+диагностика показала реальное изображение во всех 20 комбинациях.
+Общий gate не принят, AppDev не собирался. 15 предупреждений Unbalanced calls
+пока не локализованы, нельзя считать их доказанно безвредными или новыми.
+Остальные перечисленные группы, включая session/speech/navigation/audio-router,
+прошли по отчёту; это не проверка голоса на физическом iPhone.
+
+Дельта `9a2b020c` меняет только тесты: прозрачное окно, снимок,
+проверка alpha-пикселей и пустой контроль, сохранение снимков в xcresult.
+Само приложение не изменено. На конечной извлечённой дельте прошли
+68 source-contract + 53 script-проверки; 141 обязательный native-успех сохранён.
+[Повторный handoff](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/8c457e18e4018df35d58fe1c2760df9407c75665/docs/claude-mac-chat-voice-sarah-handoff.md):
+полный gate, привязка Unbalanced calls к тестам по логам, AppDev только после
+успешного gate. Без автоматического ремонта на Mac и без Run/установки/Publish.

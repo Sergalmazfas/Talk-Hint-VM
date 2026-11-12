@@ -26,6 +26,17 @@ native readiness.
 **How to apply:** preserve system accessibility behavior in normal app use and
 require a new full native gate after fixture fixes, not just source checks.
 
+For SwiftUI render tests, assert actual image output rather than requiring
+UIKit subviews or a specific private layer hierarchy. Use a transparent
+negative control so an opaque snapshot background cannot count as artwork.
+
+**Why:** Mac's SwiftUI renderer produced visible Orb pixels with zero UIKit
+subviews in every tested state; a hierarchy assertion falsely failed real rendering.
+
+**How to apply:** host in a fixture window, preserve/restore the previous key
+window, inspect a defined pixel format and retain native screenshot evidence.
+Native execution is still necessary to validate the snapshot test itself.
+
 Voice mode must use the same conversation, brain and tools as text chat, not a
 separate history. The owner chose ElevenLabs Flash v2.5, NOT Multilingual v2 or
 OpenAI mini-TTS. The owner selected Sarah for Dev. Only explicitly authorized
