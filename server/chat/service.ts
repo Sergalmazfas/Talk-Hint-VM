@@ -8,9 +8,12 @@ import { nativePlanBackend, type ChatPlanBackend, type ChatPlanAction } from "./
 import { GooglePlacesSearch } from "./places";
 import type { PhoneContext } from "./context";
 import type { ChatResults } from "./results";
+import type { ChatSpeech } from "./speech";
 
 export class ChatService {
   results?: ChatResults;
+  speech?: ChatSpeech;
+  private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
   async confirmPlan(user: string, conversation: string, messageId: string, planHash: string) {
@@ -29,10 +32,13 @@ export class ChatService {
     try { return (await this.objects.list({ prefix: "talkhint-chat/", maxResults: 1 })).ok; }
     catch { return false; }
   }
-  async capabilities() {
+  async capabilities(voiceOwner = false) {
     return { ai: { available: this.provider.available(), model: CHAT_MODEL },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
+      voiceMode: { available: voiceOwner && process.env.NODE_ENV !== "production" && this.provider.available(),
+        speech: voiceOwner ? this.speech?.capabilities() ?? { available: false, reason: "VOICE_NOT_SELECTED" }
+          : { available: false, reason: "VOICE_OWNER_ONLY" } },
       attachments: { available: await this.storageReady(), maxBytes: 2 * 1024 * 1024,
         mimeTypes: ["text/plain", "image/png", "image/jpeg", "application/pdf"] } };
   }
@@ -67,17 +73,38 @@ export class ChatService {
     return { attachment, bytes: result.value[0] };
   }
   async send(user: string, conversation: string, input: MessageInput, admin = false) {
+    if (input.mode === "voice" && process.env.NODE_ENV === "production")
+      throw new ChatError("VOICE_DEV_ONLY", 403);
+    if (input.mode === "voice" && !admin) throw new ChatError("VOICE_OWNER_ONLY", 403);
     const result = await this.repo.accept(user, conversation, input, this.provider.available());
     if (result.created) {
       // Independent of the HTTP socket: losing connection does NOT cancel or duplicate work.
-      void this.run(user, conversation, result.reply.id, result.message.sequence, input.attachmentIds, input.context, admin)
-        .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"));
+      const abort = new AbortController();
+      const key = `${user}:${conversation}:${result.reply.id}`;
+      const done = this.run(user, conversation, result.reply.id, result.message.sequence,
+        input.attachmentIds, input.context, admin, input.mode === "voice", abort)
+        .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"))
+        .finally(() => this.voiceRuns.delete(key));
+      if (input.mode === "voice") this.voiceRuns.set(key, { abort, done });
     }
     return result;
   }
-  private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false) {
+  async cancelVoice(user: string, conversation: string, reply: string) {
+    if (process.env.NODE_ENV === "production") throw new ChatError("VOICE_DEV_ONLY", 403);
+    // Always check ownership, including completed, missing and cross-process runs.
+    const message = await this.repo.one(user, conversation, reply);
+    const running = this.voiceRuns.get(`${user}:${conversation}:${reply}`);
+    if (running) {
+      running.abort.abort();
+      await running.done;
+    } else if (["queued", "generating"].includes(message.status)) {
+      throw new ChatError("VOICE_CANCEL_NOT_AVAILABLE", 409);
+    }
+    return { message: await this.repo.one(user, conversation, reply) };
+  }
+  private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
+    voice = false, abort = new AbortController()) {
     if (!await this.repo.claim(user, reply)) return;
-    const abort = new AbortController();
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
@@ -92,7 +119,9 @@ export class ChatService {
         const report = await this.results.crewDetails(user, conversation, reviewEvent.event.taskId);
         savedReview = { summary: report.secretary_summary, review: report.secretaryReview };
       }
-      for await (const event of this.provider.generate(history, loaded, abort.signal, context, savedReview)) {
+      abort.signal.throwIfAborted();
+      for await (const event of this.provider.generate(history, loaded, abort.signal, context, savedReview, voice)) {
+        abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
         if (event.usage) {
           // Multiple tool rounds are separately billable; retain all usage, not just the last round.
@@ -112,6 +141,7 @@ export class ChatService {
           lastSave = Date.now();
         }
       }
+      abort.signal.throwIfAborted();
       if (!complete || !text.trim()) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
       await this.repo.save(user, reply, text, "complete", null, evidence);
     } catch (e: any) {

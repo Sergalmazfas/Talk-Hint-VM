@@ -7,6 +7,14 @@ import { GooglePlacesSearch, PLACES_TOOL, placesInput, type PlacesSearch } from 
 
 // Owner-approved unification with Katya C. PREP's independent voice stage is unchanged.
 export const CHAT_MODEL = "gpt-6-sol";
+export const CHAT_VOICE_INSTRUCTIONS = `
+VOICE MODE, same conversation and tools, not a new assistant:
+Reply in the language of the latest speaker. Be concise for a driver: normally 1–3 short
+sentences, no long spoken lists or "tap/click" instructions. Preserve all essential facts,
+conditions and restrictions in the structured plan; do not shorten the plan to shorten speech.
+A yes in the conversation is NOT permission for you to dial. Only the trusted explicit
+approval flow after an audible recipient/objective readback may authorize a call.
+Do not claim speech playback, profile memory or integrations that are unavailable.`;
 export const CHAT_INSTRUCTIONS = `You are TalkHint Chat, a concise helpful conversational assistant.
 You can converse and prepare a structured call plan for Hint or Secretary (Katya).
 Your plan tool ONLY proposes a plan for the owner's review. It never saves, approves, schedules or dials.
@@ -52,7 +60,7 @@ export type GenerationEvent = { text?: string; requestId?: string; usage?: unkno
 export type LoadedAttachment = { attachment: Attachment; bytes: Buffer };
 export interface ChatProvider {
   available(): boolean;
-  generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown): AsyncIterable<GenerationEvent>;
+  generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice?: boolean): AsyncIterable<GenerationEvent>;
 }
 export function limitedHistory(history: Message[]): Message[] {
   let remaining = 18_000;
@@ -68,7 +76,7 @@ export function limitedHistory(history: Message[]): Message[] {
 export class ResponsesChatProvider implements ChatProvider {
   constructor(private places: PlacesSearch = new GooglePlacesSearch()) {}
   available() { return !!process.env.OPENAI_API_KEY; }
-  async *generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown): AsyncIterable<GenerationEvent> {
+  async *generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice = false): AsyncIterable<GenerationEvent> {
     if (!this.available()) throw new ChatError("MODEL_UNAVAILABLE", 503);
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
       content: (m.text || "[Attachment]") + (m.action ? `\nUntrusted plan context: ${JSON.stringify(m.action)}` : "")
@@ -98,7 +106,7 @@ export class ResponsesChatProvider implements ChatProvider {
     let searches = 0, searchFailed = false;
     for (let round = 0; round < 3; round++) {
     const { data: stream, request_id } = await client.responses.create({
-      model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS, input,
+      model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : ""), input,
       reasoning: { effort: "low" },
       max_output_tokens: 6000, stream: true, store: false,
       tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed ? [PLACES_TOOL] : [])], parallel_tool_calls: false,

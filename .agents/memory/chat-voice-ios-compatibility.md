@@ -13,3 +13,19 @@ support when the upstream package's newer platform/toolchain requirement was ide
 **How to apply:** do not raise the app's deployment target or add the Orb package as a
 shortcut. Check availability of every vendored declaration, not only the calling view.
 Native compilation and rendering still require Mac/Xcode validation.
+
+Voice mode must use the same conversation, brain and tools as text chat, not a
+separate history. The owner chose ElevenLabs Flash v2.5, NOT Multilingual v2 or
+OpenAI mini-TTS. The owner selected Sarah for Dev. Only explicitly authorized
+samples/tests may be run; a voice choice is not permission for automatic paid conversations.
+Voice chat is owner-only, with a $5/day TTS ceiling; notify the owner by email
+when it stops, and keep text chat working.
+A voice "yes" must never start a Secretary call without an actual preceding
+audible recipient/objective readback and explicit matching consent.
+
+**Why:** these are the owner's voice-mode boundaries; choosing the provider is
+not approval to choose a voice for them, change the brain or run extra paid tests.
+
+**How to apply:** keep Realtime speech-to-speech distinct from TTS: direct Realtime
+generates the answer with its own model. Preserve unavailable features honestly
+and keep the approval path closed while no real speech playback is available.

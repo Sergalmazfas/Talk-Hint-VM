@@ -4,6 +4,7 @@ import type { ChatService } from "./service";
 import { z } from "zod";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { ChatResults } from "./results";
+import { ChatSpeech, isChatVoiceOwner, speechInput, latencyInput } from "./speech";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -33,13 +34,24 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     async (req, res) => {
       try { const user = owner(req); return await fn(req, await service(), user, res); }
       catch (e: any) {
+        if (res.headersSent || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
         if (e?.name === "ZodError") return res.status(400).json({ error: "INVALID_REQUEST" });
         if (e instanceof ChatError) return res.status(e.status).json({ error: e.code });
         console.error("[Chat1A] database/storage operation failed", { code: e?.code });
         return res.status(503).json({ error: "CHAT_STORAGE_UNAVAILABLE" });
       }
     };
-  r.get("/capabilities", handle(async (_req, svc, _user, res) => res.json(await svc.capabilities())));
+  r.get("/capabilities", handle(async (req, svc, _user, res) =>
+    res.json(await svc.capabilities(isChatVoiceOwner((req.user as any)?.email)))));
+  const voiceOwner = (req: Request) => {
+    if (process.env.NODE_ENV === "production") throw new ChatError("VOICE_DEV_ONLY", 403);
+    if (!isChatVoiceOwner((req.user as any)?.email)) throw new ChatError("VOICE_OWNER_ONLY", 403);
+  };
+  r.get("/voice-budget", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
+    res.json(await svc.speech.budget.status(user));
+  }));
   r.get("/conversations", handle(async (req, svc, user, res) => {
     const cursor = req.query.cursor ? requestId.parse(req.query.cursor) : undefined;
     res.json(await svc.repo.list(user, cursor));
@@ -61,9 +73,30 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
       isBenchmarkAdmin((req.user as any)?.email)) });
   }));
   r.post("/conversations/:id/messages", handle(async (req, svc, user, res) => {
-    const result = await svc.send(user, requestId.parse(req.params.id), sendMessage.parse(req.body),
+    const input = sendMessage.parse(req.body);
+    if (input.mode === "voice") voiceOwner(req);
+    const result = await svc.send(user, requestId.parse(req.params.id), input,
       isBenchmarkAdmin((req.user as any)?.email));
     res.status(result.created ? 202 : 200).json({ message: result.message, reply: result.reply });
+  }));
+  r.post("/conversations/:id/messages/:messageId/cancel-voice", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    z.object({}).strict().parse(req.body);
+    res.json(await svc.cancelVoice(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId)));
+  }));
+  r.post("/conversations/:id/messages/:messageId/speech", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
+    await svc.speech.stream(user, (req.user as any).email, requestId.parse(req.params.id),
+      requestId.parse(req.params.messageId), speechInput.parse(req.body), res);
+  }));
+  r.post("/conversations/:id/voice-latency", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    const input = latencyInput.parse(req.body);
+    await svc.repo.one(user, requestId.parse(req.params.id), input.messageId);
+    if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
+    await svc.speech.saveLatency(user, input);
+    res.json({ saved: true, source: "native_device_report" });
   }));
   r.get("/conversations/:id/crew-results/:taskId", handle(async (req, svc, user, res) => {
     if (!isBenchmarkAdmin((req.user as any)?.email)) throw new ChatError("NOT_FOUND", 404);
@@ -104,6 +137,7 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     ]);
     const service = new ChatService(new ChatRepository(pool), new ResponsesChatProvider());
     service.results = new ChatResults(pool);
+    service.speech = new ChatSpeech(pool);
     return service;
   };
   app.use("/api/chat-v1", chatRouter(auth, () => runtime ??= load().catch(e => { runtime = undefined; throw e; })));

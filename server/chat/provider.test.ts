@@ -4,13 +4,28 @@ vi.mock("openai", () => ({ default: class {
   responses = { create: mocks.create };
   constructor(options: unknown) { mocks.options(options); }
 } }));
-import { ResponsesChatProvider, CHAT_MODEL } from "./provider";
+import { ResponsesChatProvider, CHAT_MODEL, CHAT_VOICE_INSTRUCTIONS, CHAT_INSTRUCTIONS } from "./provider";
 const planFixture = { goal: "Ask price", ownerFacts: [], sayAsk: ["Ask price"],
   expectedQuestions: [], unknowns: [], disclosurePolicy: { allowed: [], forbidden: ["Do not pay"] },
   language: "en", executor: "hint" };
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 beforeEach(() => { vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", ""); vi.stubEnv("GOOGLE_MAPS_API_KEY", ""); });
 describe("Chat 1A real transport contract (network mocked)", () => {
+  it("voice reuses history, model and proposal tool, changing only the style instructions", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
+    mocks.create.mockReturnValue({ withResponse: async () => ({ data: (async function* () {
+      yield { type: "response.output_text.delta", delta: "Hola" };
+      yield { type: "response.completed", response: {} };
+    })() }) });
+    const history: any = [{ role: "user", text: "Hola", status: "complete" }];
+    for await (const _ of new ResponsesChatProvider().generate(history, [], new AbortController().signal, undefined, undefined, true)) {}
+    const body = mocks.create.mock.calls[0][0];
+    expect(body.model).toBe(CHAT_MODEL);
+    expect(body.input).toEqual([{ role: "user", content: "Hola" }]);
+    expect(body.instructions).toBe(CHAT_INSTRUCTIONS + CHAT_VOICE_INSTRUCTIONS);
+    expect(body.tools.map(t => t.name)).toEqual(["propose_call_plan"]);
+    expect(body.stream).toBe(true);
+  });
   it("uses verified Responses model, disables retries/storage and permits only a proposal tool", async () => {
     vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
     const input: any = [{ role: "user", text: "Hello", status: "complete" }];

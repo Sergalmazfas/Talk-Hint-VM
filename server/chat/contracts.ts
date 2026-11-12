@@ -16,6 +16,7 @@ export const sendMessage = z.object({
   attachmentIds: z.array(requestId).max(3).default([]),
   language: z.string().max(24).default("en"),
   context: phoneContextSchema.optional(),
+  mode: z.literal("voice").optional(),
 }).strict().refine(v => v.text.length > 0 || v.attachmentIds.length > 0);
 export const uploadAttachment = z.object({
   clientRequestId: requestId, name: z.string().min(1).max(180),

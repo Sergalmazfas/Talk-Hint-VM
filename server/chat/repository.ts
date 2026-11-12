@@ -60,7 +60,8 @@ export class ChatRepository {
     return publicMessage(r.rows[0]);
   }
   async accept(user: string, conversation: string, input: MessageInput, available: boolean) {
-    const fingerprint = hash([input.text, input.attachmentIds, input.language, ...(input.context ? [input.context] : [])]);
+    const fingerprint = hash([input.text, input.attachmentIds, input.language, ...(input.context ? [input.context] : []),
+      ...(input.mode ? [input.mode] : [])]);
     return this.transaction(async c => {
       // Serializes per owner, including sends to different conversations.
       await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,92731))", [user]);
@@ -92,7 +93,8 @@ export class ChatRepository {
         ($9,$2,$3,$10,$5,$6,'assistant','','queued','[]'::jsonb,now()+interval '120 seconds',NULL)
         RETURNING *`, [randomUUID(), user, conversation, sequence, input.clientRequestId, fingerprint,
         input.text, JSON.stringify(input.attachmentIds), randomUUID(), sequence + 1,
-        JSON.stringify({ language: input.language, ...(input.context ? { context: input.context } : {}) })]);
+        JSON.stringify({ language: input.language, ...(input.context ? { context: input.context } : {}),
+          ...(input.mode ? { mode: input.mode } : {}) })]);
       await c.query(`UPDATE chat_conversations SET next_sequence=next_sequence+2,updated_at=now(),
         title=CASE WHEN next_sequence=1 AND title='New chat' THEN $3 ELSE title END WHERE id=$1 AND user_id=$2`,
         [conversation, user, (input.text || "Attachment").replace(/\s+/g, " ").slice(0, 70)]);

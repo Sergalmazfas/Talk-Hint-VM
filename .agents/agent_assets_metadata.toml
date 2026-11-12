@@ -5087,3 +5087,143 @@ mtime_ms = 1794439101570
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e31e840f-1bb0-4710-8af9-17c53ecb3ee1/c94ea52f-5a9c-4891-9943-49cae607ea10"
 storage_version_token = "1794439122772702"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "AvY9vJH85rsRppHnBIM_y"
+uri = "file://docs/chat-voice-provider-comparison.md"
+type = "text"
+title = "Четыре варианта голосового чата"
+description = "Цены с едиными допущениями, задержки, RU/ES, перебивание, ключи и сохранение нашего мозга. Только документация, без платных запросов."
+logical_id = "a8c7b380-1cda-4da7-80ad-af755c1055fb"
+content_hash = "sha256:0f346fb4ec9eaadad80f643365bd855ca93ec3f30642f8b16f790a658254e3eb"
+size = 14431
+mtime_ms = 1794444114108
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/a8c7b380-1cda-4da7-80ad-af755c1055fb/15d707e4-37d3-4cbf-8b57-12cec67183ef"
+storage_version_token = "1794444302193894"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "3B5JfzMtXpp6vOzKypIYT"
+uri = "file://docs/chat-voice-dev-status.md"
+type = "text"
+title = "Что подготовлено в Dev без озвучки"
+description = "Экран, общий разговор, распознавание, ограничения, изменённые файлы и проверка на Mac."
+logical_id = "39da94cd-b069-44ba-8760-0cbc8c221b4e"
+content_hash = "sha256:77ed030105cdd0188b408ac4cf926d34d033c0f646e70aa358e46fce38e7b518"
+size = 9719
+mtime_ms = 1794443969768
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/39da94cd-b069-44ba-8760-0cbc8c221b4e/4219f036-fb76-48a1-a2fe-07130f822491"
+storage_version_token = "1794444302848965"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "MH3rtCAHSsEXleA4G20DW"
+uri = "file://generated-artifacts/chat-voice-flash-samples/warm-female-RU-ES-EN.mp3"
+type = "audio"
+title = "Sarah — тёплый женский"
+description = "ElevenLabs Flash v2.5. Три короткие фразы: русский → испанский → английский."
+logical_id = "192fd2e7-b327-4b11-985d-d59f5976a803"
+content_hash = "sha256:90ee36370c9b443f4fc17910e7623e0e1421b1615db018ccb7614d87df089022"
+size = 270463
+mtime_ms = 1794444714152
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/192fd2e7-b327-4b11-985d-d59f5976a803/3d356cc3-aa0e-4a2d-9298-590892c03c58"
+storage_version_token = "1794444723670927"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "h8NCpV7ftbhjviN4OYzBc"
+uri = "file://generated-artifacts/chat-voice-flash-samples/business-female-RU-ES-EN.mp3"
+type = "audio"
+title = "Matilda — деловой женский"
+description = "ElevenLabs Flash v2.5. Три короткие фразы: русский → испанский → английский."
+logical_id = "bb8a0336-3d49-42db-a6ca-c07fec372b31"
+content_hash = "sha256:fa3eb5d60b9e8591bc3a3d87078dae9459b0196a48b9b42956c3151614aba2af"
+size = 294705
+mtime_ms = 1794444715572
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb8a0336-3d49-42db-a6ca-c07fec372b31/2a3d2719-40c1-4b5d-8840-5639bde08313"
+storage_version_token = "1794444724554098"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "qZXXnXTzPvS4qUGcdGWKS"
+uri = "file://generated-artifacts/chat-voice-flash-samples/calm-male-RU-ES-EN.mp3"
+type = "audio"
+title = "Brian — спокойный мужской"
+description = "ElevenLabs Flash v2.5. Три короткие фразы: русский → испанский → английский."
+logical_id = "ad8331de-cf5f-4dbc-bd43-afbfa588336c"
+content_hash = "sha256:412fbc5bcacb418893308f91b649bf3417b924e86977f4bea5c6ca4572ed934e"
+size = 275061
+mtime_ms = 1794444716908
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/ad8331de-cf5f-4dbc-bd43-afbfa588336c/337b041d-79dc-4efd-8a6c-d4b91843f95d"
+storage_version_token = "1794444725453453"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "-JSihAtWBoAxouCIQ-xYE"
+uri = "file://generated-artifacts/chat-voice-flash-number-samples/Sarah-numbers-ru.mp3"
+type = "audio"
+title = "Sarah — числа и адрес, русский"
+description = "$189, 3.1 кубического фута, фиктивный телефон с нулями и номер дома. Flash v2.5, локальная нормализация."
+logical_id = "ba519f55-de77-4424-a014-5ef0e6421a94"
+content_hash = "sha256:3086c34e2f5f4d5303d71b202be71579de07e411b9d44c5c1b700bcf3704d011"
+size = 186453
+mtime_ms = 1794446129600
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/ba519f55-de77-4424-a014-5ef0e6421a94/2f77bff8-5e2d-4e53-980d-ca43251f6583"
+storage_version_token = "1794446921124048"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "4GPyI-pOjRSLV3nJ_evy8"
+uri = "file://generated-artifacts/chat-voice-flash-number-samples/Sarah-numbers-es.mp3"
+type = "audio"
+title = "Sarah — números y dirección, español"
+description = "Те же цена, дробь, телефон и адрес на испанском. Flash v2.5."
+logical_id = "a0ec4873-3a4b-4b4a-8fa9-53951f59e9ae"
+content_hash = "sha256:398daa2991272157fb8f5189e1ae938849f2487b5ff03bf6473c6c53e63372b9"
+size = 248729
+mtime_ms = 1794446130184
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/a0ec4873-3a4b-4b4a-8fa9-53951f59e9ae/bf20d7f3-edbd-40fe-bd33-0c999aed9c72"
+storage_version_token = "1794446922063396"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "IsfFc0HYrr7oOg5136b1B"
+uri = "file://generated-artifacts/chat-voice-flash-number-samples/Sarah-numbers-en.mp3"
+type = "audio"
+title = "Sarah — numbers and address, English"
+description = "Те же цена, дробь, телефон и адрес на английском. Flash v2.5."
+logical_id = "561a7e9a-5f7c-42ee-b48e-e0a792076a14"
+content_hash = "sha256:eaf20c028303eed2e8750cc099a7a4b241dff1fd389f02accfb23ae49c277d45"
+size = 181856
+mtime_ms = 1794446130528
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/561a7e9a-5f7c-42ee-b48e-e0a792076a14/e8085f18-1f8e-4065-b0cf-aff6148d579e"
+storage_version_token = "1794446923121891"
+content_type = "audio/mpeg"
+
+[[outputs]]
+id = "Crien6NhzhzxGvvOkW_6U"
+uri = "file://docs/chat-voice-flash-dev.md"
+type = "text"
+title = "Голосовой чат Flash — отчёт Dev"
+description = "Реализованное, расход 9+3 образцов, проверки, бюджет $5 и честно отмеченные незавершённые iPhone-замеры."
+logical_id = "c2e93ecf-1e8e-4d3d-b6c8-b3d8f3491e72"
+content_hash = "sha256:544a7619308e25da1cdf3d8b96c561a5b888ecf89e8ea07daca30b02508d7da5"
+size = 16202
+mtime_ms = 1794446866700
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c2e93ecf-1e8e-4d3d-b6c8-b3d8f3491e72/69f70674-a001-41a0-88e1-78c5f1f48132"
+storage_version_token = "1794446923732477"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "zCcA2KPb8eZZi_ev1bF1M"
+uri = "file://docs/chat-voice-journal.md"
+type = "text"
+title = "Журнал голосового чата"
+description = "Sarah/Flash, нормализация, предложение паузы 0.8 с, STT deprecated и будущий GPT-Live — без подключения."
+logical_id = "1f12cfd2-8aaa-4004-99de-6666aaacd540"
+content_hash = "sha256:f242c5b92eaf406ffb324794addcc342175261c9847f68beae6194696adb9af3"
+size = 5693
+mtime_ms = 1794446224764
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1f12cfd2-8aaa-4004-99de-6666aaacd540/ee0ff2d9-7f94-4493-bb66-06d06ccff9df"
+storage_version_token = "1794446924723448"
+content_type = "text/markdown"
