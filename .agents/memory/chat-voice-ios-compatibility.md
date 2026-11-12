@@ -14,6 +14,18 @@ support when the upstream package's newer platform/toolchain requirement was ide
 shortcut. Check availability of every vendored declaration, not only the calling view.
 Native compilation and rendering still require Mac/Xcode validation.
 
+Do not assume a SwiftUI accessibility environment value is writable just because
+it can be read. For render fixtures requiring a forced accessibility state, use
+a narrowly scoped optional override that defaults to the real system value;
+keep the actual UIHostingController render test.
+
+**Why:** the Mac SDK rejected a Reduce Motion environment assignment at test
+compilation; all Python source checks had passed, so they could not establish
+native readiness.
+
+**How to apply:** preserve system accessibility behavior in normal app use and
+require a new full native gate after fixture fixes, not just source checks.
+
 Voice mode must use the same conversation, brain and tools as text chat, not a
 separate history. The owner chose ElevenLabs Flash v2.5, NOT Multilingual v2 or
 OpenAI mini-TTS. The owner selected Sarah for Dev. Only explicitly authorized

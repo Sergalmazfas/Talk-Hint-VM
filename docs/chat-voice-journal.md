@@ -128,9 +128,28 @@ swap почти заполнен; запас под gate не подтвержд
 Исходный checkout чистый. Владелец отдельно разрешил только два названных
 ChatPreview-симулятора и проверенные DerivedData трёх прежних тестовых сборок.
 Корзина, исходники, логи, xcresult, прочие устройства и macOS Keychain исключены.
-Факт очистки и повторный замер места ещё ожидаются от Claude.
+По следующему отчёту Claude разрешённая очистка выполнена: Preview-17 и
+подтверждённые build/cache-подкаталоги удалены, Preview-SE уже отсутствовал.
+Логи, SourcePackages, Корзина, исходники и macOS Keychain сохранены.
+После gate сообщено 14 GiB свободного места.
 Publish, установка/Run и платные пробы не разрешены.
 
 Передача GitHub подтверждена по удалённому SHA:
 `ae28c00e3403b39de53aff4b43c1dd13082cf0cc` — delivery HEAD; нативное дерево
 совпадает с проверенным `2c3ff980`. [Задание Claude](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/ae28c00e3403b39de53aff4b43c1dd13082cf0cc/docs/claude-mac-chat-voice-sarah-handoff.md).
+
+### Исправление блокера native gate после отчёта Mac
+
+Gate `23ae646` завершился на компиляции тестового target, exit 65:
+Reduce Motion — read-only SwiftUI environment в фактическом SDK 26.5.
+XCTest не запущены, xcresult нет; AppDev правильно не собирался.
+Claude не менял код и не повторял запуск.
+
+Дельта `394eb79c`: необязательный внутренний override для render-fixture,
+nil сохраняет системное поведение. Исправлен существующий XCTest без удаления
+или ослабления; source-проверка защищает от повторения ошибочной записи.
+67 source-contract и 53 script-проверки прошли на извлечённом конечном дереве.
+268 исходных Mac test-методов сохранены, 141 обязательный native-успех остаётся.
+Это не результат Xcode: полный gate и AppDev ещё должен выполнить Claude.
+Передача: [задание на исправленной дельте](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/c9804f598d3d70d90dfc1ca4fe9dfbdad04b7db7/docs/claude-mac-chat-voice-sarah-handoff.md).
+Без установки/Run, Publish, платных проб и изменений рабочего голосового тракта.
