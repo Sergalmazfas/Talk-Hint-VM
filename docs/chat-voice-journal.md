@@ -213,3 +213,26 @@ CLLocationManagerDelegate и захват weak self в ChatVoiceCapture audio ca
 Приложение не устанавливалось и не запускалось ни в Simulator, ни на iPhone.
 Сборка под настоящее устройство, подпись, микрофон/AEC, Sarah, задержки и
 бюджет TTS на устройстве не проверены. Run, Publish и платных проб не было.
+
+### Согласованная правка двух предупреждений перед микрофоном
+
+Владелец разрешил «Да, исправить в Dev».
+Код `8518c2f1`: CoreLocation callbacks nonisolated → числовой Sendable-снимок
+на MainActor; microphone result callback → неизменяемый owner для короткого
+MainActor Task с прежней защитой recordingID.
+Нет подавляющих аннотаций, новых unchecked Sendable, смены Swift-режима,
+голоса/моделей/таймеров/форматов/AEC или изменений Кати/Retell.
+Остальные предупреждения и Orb-fixture lifecycle не менялись.
+
+Добавлен native-тест сохранности геоданных без разрешений/запросов;
+все четыре context-теста включены в обязательные, теперь их 145.
+На извлечённой конечной дельте прошли 70 source-contract и 53 script-проверки,
+все 268 объявленных тестов принятой Mac-базы сохранены.
+Новый Swift-код здесь не компилировался: устранение обоих предупреждений
+должно быть подтверждено свежими логами Xcode, не только Python.
+
+Передача подтверждена GitHub HEAD `8d42c9f8`:
+[полный gate и AppDev arm64](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/8d42c9f8d28bfc62618e7057026f5b3fbc79ec2f/docs/claude-mac-chat-voice-sarah-handoff.md).
+Отдельный новый worktree, старые сборки/логи сохраняются.
+Ожидается 294 XCTest, сообщить фактический результат.
+Без Run, установки, Publish, платных запросов и очистки диска.

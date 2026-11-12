@@ -37,6 +37,17 @@ subviews in every tested state; a hierarchy assertion falsely failed real render
 window, inspect a defined pixel format and retain native screenshot evidence.
 Native execution is still necessary to validate the snapshot test itself.
 
+Resolve SDK delegate/concurrent-capture warnings at the ownership boundary,
+not with warning suppression or by changing the app's Swift mode. Transfer
+value snapshots to the UI actor and keep actor-state access there.
+
+**Why:** the accepted native build exposed new location-delegate and microphone
+callback warnings before physical audio testing; a passing gate alone did not
+establish safe concurrent ownership.
+
+**How to apply:** preserve recording-generation guards and short-lived ownership;
+verify the exact warnings disappeared in both fresh native gate and AppDev logs.
+
 Before a generic Simulator build, check that binary dependencies support every
 requested architecture. On the owner's Apple Silicon Mac, an arm64-only build
 can be selected with invocation-scoped flags without changing project settings.
