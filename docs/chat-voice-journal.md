@@ -296,3 +296,24 @@ Production read-only: voice-таблиц ещё нет; Publish diff — соз�
 и двух индексов, без удалений/очистки/несовместимости. Применение только Publish.
 Рабочий сервер ещё не обновлён. Текущий AppDev всё ещё Dev-only, новый голос
 на iPhone не объявляется готовым. Детали: docs/chat-voice-owner-production-publish.md.
+
+### Подготовлена обычная iPhone-дельта после Publish
+
+Владелец выполнил Publish/Republish и выбрал «Обновить обычное TalkHint».
+Проверен talkhint.app: a2e4d3c, production, БД подключена; три voice-таблицы
+и два индекса созданы. Реальный микрофон и платные пробы не запускались.
+
+Нативный код ffdfca9d поверх принятой Mac-ветки: обычная TalkHint/Debug
+допускает голос только на точном HTTPS talkhint.app и по прежнему owner
+capability сервера. Dev-схемы остаются изолированы, validation/preview закрыты.
+Добавлена проверка capability перед voice submit, пять XCTest и их обязательное
+включение в gate; три текстовых source contract обновлены на новый допуск.
+Рабочие bundle/callback, подпись, настройки телефона и сервер не менялись.
+Принятые Mac-файлы входа/Keychain/тестов сохранены байт-в-байт.
+
+70 source contract и 53 script-теста прошли, native Git-аудит — PASS.
+Новый native gate ещё должен выполнить Claude на Mac: ожидается 299 XCTest
+и 150 обязательных успехов, это не фактический результат.
+Только обычная device-сборка TalkHint; AppDev повторно не собирать.
+Установка/Run/микрофон/платные пробы — без автоматического запуска.
+Актуальное задание: docs/claude-mac-talkhint-production-voice.md.

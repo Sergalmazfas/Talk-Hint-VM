@@ -78,6 +78,18 @@ and explicitly chose server preparation for Publish before native testing.
 matching native production-owner delta. This does not authorize automatic
 installation, microphone capture, paid probes, wider-user rollout or Katya changes.
 
+After publishing, the owner chose **«Обновить обычное TalkHint»**, not another
+separate Dev application. Keep the existing app identity and its data; do not
+give Claude another AppDev build as the default phone delivery.
+
+**Why:** multiple app copies and repeated build/check stages confused the owner
+and made delivery take hours.
+
+**How to apply:** send one scoped GitHub delta atop the accepted Mac history,
+normal TalkHint scheme connected to the verified published backend. Reuse
+dependency/build caches and passing checks of unchanged code; do one final
+native gate for the completed changed tree, not one after each small edit.
+
 A voice "yes" must never start a Secretary call without an actual preceding
 audible recipient/objective readback and explicit matching consent.
 
