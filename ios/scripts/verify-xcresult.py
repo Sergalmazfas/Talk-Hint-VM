@@ -5,6 +5,43 @@ import subprocess
 import sys
 
 REQUIRED_TESTS = {
+    "ChatVoiceOrbTests": (
+        "testLevelRejectsInvalidSamples",
+        "testAudioScaleUsesOnlyListeningAndSpeaking",
+        "testRenderAllStatesWithBothThemesAndFallback",
+        "testReduceMotionRendersWithoutAudio",
+    ),
+    "ChatVoiceSessionTests": (
+        "testYesAloneCannotAuthorizeAnything",
+        "testOnlyCompleteAudibleReadbackCanArmExactPlanOnce",
+        "testInterruptedAudioCannotArmApproval",
+        "testQueuedTextIsNotAnAudibleReadback",
+        "testCorrectionStaleCardAndNoNeverApprove",
+        "testCloseInvalidatesPermissionAndReadbackCallbacks",
+    ),
+    "ChatVoiceSpeechStateTests": (
+        "testPauseProposalDoesNotSilentlyChangeTheActiveTimer",
+        "testFirstSentenceIsAvailableBeforeTheWholeReply",
+        "testDecimalPriceIsNotCutAtTheDot",
+        "testUTF16OffsetsAndNoRepeatedSentence",
+        "testOneTurnTimingIncludesVadAndDeviceOutputEstimate",
+        "testNoTimingCanBeClaimedWithoutAudioRender",
+    ),
+    "SceneLaunchTests": (
+        "testLoggedInRootLoadsCallsScreen",
+        "testLoggedInFlagWithoutStoredSessionShowsLogin",
+    ),
+    "ChatAPITests": (
+        "testSendUsesAuthenticatedContractAndStableClientRequestId",
+        "testAttachmentInfoEnvelopeMatchesServerShape",
+        "testOwnerMismatchStopsBeforeTransport",
+    ),
+    "ChatOutboxTests": (
+        "testSessionScopeNeverAuthorizesAnotherOrMissingOwner",
+        "testOutboxIsOwnerAndOriginScopedAndKeepsIdempotencyKey",
+        "testMergeUpdatesExistingAndOrdersBySequence",
+        "testMergeReconcilesCanonicalLowercaseClientRequestId",
+    ),
     "ChatApprovedScreenTests": (
         "testApprovedTypographyIsOptInAndReadable",
         "testFullscreenHasBackButNoDrawerOrTabs",

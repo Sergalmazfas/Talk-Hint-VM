@@ -102,3 +102,27 @@ OAuth на Mac с личным подтверждением владельца �
 Пароли/токены/device code в Replit не передаются; новые scopes, SSH-ключи, PAT,
 открытое хранение credentials, сборка и изменение кода не разрешены.
 Это разрешение, не подтверждение уже состоявшегося входа или получения базы.
+
+### GitHub-дельта Sarah поверх оригинальной Mac-базы
+
+Владелец разрешил подготовить следующую дельту. Оригинальный c997a2d получен;
+родитель и четыре Mac-предка проверены по Git-объектам.
+Новая ветка: `xcode-chat-voice-sarah-2026-11-11`.
+Два слоя: зависимости действий чата `649ff8a4`, голос и сохранение gate
+`2c3ff980`. Mac SceneLaunch/credential/personality fixtures, AppDelegate,
+project.yml и native runner сохранены байт-в-байт.
+Полное дерево ios не копируется поверх Mac checkout: отдельная ветка с
+описанной дельтой и отдельный worktree для проверки.
+
+На извлечённом конечном дереве прошли 66 source-contract и 53 script-теста.
+Сохранены 268 объявленных Mac-тестов, восстановлены семь требований API/outbox;
+с учётом SceneLaunch и голосовых fixture gate требует 141 именованный успех.
+Сам XCTest не запускался. По ходу сверки исправлено старое Python-ожидание
+четырёх вкладок на согласованные пять с Chat.
+Задание: `docs/claude-mac-chat-voice-sarah-handoff.md`;
+JSON и read-only валидатор фиксируют SHA/дерево и ограничения.
+Итог Mac пока ожидается. Publish, установка/Run и платные пробы не разрешены.
+
+Передача GitHub подтверждена по удалённому SHA:
+`ae28c00e3403b39de53aff4b43c1dd13082cf0cc` — delivery HEAD; нативное дерево
+совпадает с проверенным `2c3ff980`. [Задание Claude](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/ae28c00e3403b39de53aff4b43c1dd13082cf0cc/docs/claude-mac-chat-voice-sarah-handoff.md).

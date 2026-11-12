@@ -93,3 +93,14 @@ worktree full run exposed a cold-simulator presentation timeout in another test.
 **How to apply:** separate source-transfer evidence from native execution
 evidence. Preserve UI readiness assertions and diagnose the unmet conditions;
 test-environment wait limits are not automatically product performance limits.
+
+Preserve the accepted Mac gate's required-success set as well as its test files.
+Audit the final delivered tree, not just the current Dev checkout.
+
+**Why:** a feature branch kept regression test sources but silently dropped some
+mandatory execution checks from the result verifier. An isolated source-test
+extract also needed a design-reference document outside the native directory.
+
+**How to apply:** compare both test-method inventory and required-success sets
+against the original accepted base. Include fixture/document dependencies when
+testing an extracted delivery. Source checks never replace the full native gate.
