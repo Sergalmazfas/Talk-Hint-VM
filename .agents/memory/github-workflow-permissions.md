@@ -52,6 +52,15 @@ When the latest accepted Mac baseline or unshared fixes are uncertain, first
 send a read-only preflight task through the existing GitHub handoff route.
 Do not present a full Dev ZIP as the primary way to update the Mac checkout.
 
+Check Mac-side GitHub authentication availability during preflight before
+choosing push as the return path. Replit's authenticated proxy does not log
+the Mac into GitHub, and successful fetch is not proof of push authorization.
+Never transfer Replit credentials to the Mac; browser login or a local export
+requires the owner's chosen path.
+
+**Why:** read-only fetch succeeded on the Mac while HTTPS push could not obtain
+a username. This is a host authorization boundary, not a source-code failure.
+
 Keep an agent-authored handoff's Git identity scoped to that operation; do not
 change global Git identity or attribute new agent documentation to the owner/Claude.
 Preserve Claude's original authorship when importing their actual patches.
