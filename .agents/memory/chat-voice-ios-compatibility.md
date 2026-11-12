@@ -37,6 +37,17 @@ subviews in every tested state; a hierarchy assertion falsely failed real render
 window, inspect a defined pixel format and retain native screenshot evidence.
 Native execution is still necessary to validate the snapshot test itself.
 
+Before a generic Simulator build, check that binary dependencies support every
+requested architecture. On the owner's Apple Silicon Mac, an arm64-only build
+can be selected with invocation-scoped flags without changing project settings.
+
+**Why:** a full native gate passed on arm64, while generic AppDev additionally
+requested x86_64 and failed to link Twilio's reported arm64-only simulator slice.
+
+**How to apply:** inspect the currently resolved package/slices and host first;
+do not assume future versions have the same limitation or exclude architectures
+globally. Keep Simulator build success separate from physical iPhone validation.
+
 Voice mode must use the same conversation, brain and tools as text chat, not a
 separate history. The owner chose ElevenLabs Flash v2.5, NOT Multilingual v2 or
 OpenAI mini-TTS. The owner selected Sarah for Dev. Only explicitly authorized

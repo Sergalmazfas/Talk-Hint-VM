@@ -171,3 +171,24 @@ nil сохраняет системное поведение. Исправлен
 [Повторный handoff](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/8c457e18e4018df35d58fe1c2760df9407c75665/docs/claude-mac-chat-voice-sarah-handoff.md):
 полный gate, привязка Unbalanced calls к тестам по логам, AppDev только после
 успешного gate. Без автоматического ремонта на Mac и без Run/установки/Publish.
+
+### Mac gate 8c457e18 пройден; AppDev требует arm64 Simulator
+
+По отчёту Claude: 293 passed / 0 failed / 0 skipped, verify-xcresult PASS;
+все обязательные группы и четыре Orb-теста прошли, снимки сохранены в xcresult.
+Сам xcresult находится на Mac и здесь не перепроверялся.
+AppDev generic Simulator завершился на линковке x86_64: по отчёту,
+TwilioVoice 6.13.8 содержит симуляторную часть только для arm64.
+Собранный AppDev и его Info.plist пока не проверены.
+
+В GitHub обновлён только handoff:
+[сборка arm64 без повторения gate](https://github.com/Sergalmazfas/Talk-Hint-VM/blob/4e4714d8616d78a9def7c96938fcc20fa84f137e/docs/claude-mac-chat-voice-sarah-handoff.md).
+Разовые ARCHS=arm64 ONLY_ACTIVE_ARCH=YES, после проверки архитектуры Mac.
+Нативное дерево неизменно; project.yml, зависимости, подпись и приложение
+не менялись. Продолжение в том же чистом worktree, без установки/Run/Publish.
+Повторять уже успешный gate ради документальной поправки не нужно.
+
+Открыто: 36 Unbalanced calls — 23 идентифицированы по render-fixture
+контроллерам, 13 относятся к прежним навигационным тестам. Предположение
+о незавершённом появлении окна ещё не проверено; исправление не внесено.
+Успешный gate не доказывает корректность микрофона/AEC/голоса на iPhone.
