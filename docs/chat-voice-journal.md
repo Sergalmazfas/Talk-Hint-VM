@@ -121,7 +121,12 @@ project.yml и native runner сохранены байт-в-байт.
 четырёх вкладок на согласованные пять с Chat.
 Задание: `docs/claude-mac-chat-voice-sarah-handoff.md`;
 JSON и read-only валидатор фиксируют SHA/дерево и ограничения.
-Итог Mac пока ожидается. Publish, установка/Run и платные пробы не разрешены.
+Первый Mac preflight: HEAD/предок/native tree и четыре support-пути подтверждены
+по отчёту Claude. Сборка остановлена до запуска: свободно 2,9–3,6 GiB,
+swap почти заполнен; запас под gate не подтверждён.
+Новый worktree, Python-проверки на Mac, XCTest и AppDev build не запускались.
+Исходный checkout чистый. Очистка требует отдельного решения владельца.
+Publish, установка/Run и платные пробы не разрешены.
 
 Передача GitHub подтверждена по удалённому SHA:
 `ae28c00e3403b39de53aff4b43c1dd13082cf0cc` — delivery HEAD; нативное дерево
