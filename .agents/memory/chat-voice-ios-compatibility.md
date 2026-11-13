@@ -14,6 +14,20 @@ support when the upstream package's newer platform/toolchain requirement was ide
 shortcut. Check availability of every vendored declaration, not only the calling view.
 Native compilation and rendering still require Mac/Xcode validation.
 
+Voice capture needs its own wall-clock health check and bounded recovery after
+hardware configuration changes; a successful engine start is not proof that input
+buffers keep arriving. Do not drive the only timeout from audio callbacks.
+
+**Why:** the owner's iPhone started the engine, then iOS stopped it after changing
+the hardware format. The UI kept saying Listening because the stopped input could
+never run its callback-based timeout. Drivers also frequently use car Bluetooth,
+so a fixed built-in speaker/microphone assumption is not an acceptable boundary.
+
+**How to apply:** scope observers to the owned engine, stop recovery on ownership
+loss/phone audio/background, discard incomplete input, cap recovery attempts, and
+surface missing buffers as an error. Verify AirPods/car routes on actual hardware;
+offline notification tests do not establish Bluetooth or CarPlay compatibility.
+
 Do not assume a SwiftUI accessibility environment value is writable just because
 it can be read. For render fixtures requiring a forced accessibility state, use
 a narrowly scoped optional override that defaults to the real system value;
