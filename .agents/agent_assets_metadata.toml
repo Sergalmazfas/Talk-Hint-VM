@@ -5255,3 +5255,17 @@ mtime_ms = 1794450257998
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4376fb1e-382f-4afe-8d9d-15bdd49091a7/37104f07-5818-49b7-ac2d-72d974f49011"
 storage_version_token = "1794450359600011"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "OE86HaDe4D2XsBvAWIfgU"
+uri = "file://generated-artifacts/talkhint-chat-prompt-as-is.md"
+type = "text"
+title = "Полный текущий промпт TalkHint Chat"
+description = "Дословные instructions и голосовое дополнение, карта опроса, поля инструментов и проверки. Обе строки сверены с исходниками; код не менялся."
+logical_id = "cbd36326-4fe3-46c0-ab4b-8beb4c58d130"
+content_hash = "sha256:900a21f17283f8bf39f31c80d52a8e3cd67d7910ab1304d785f38551011ca2e9"
+size = 16690
+mtime_ms = 1794629678432
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/cbd36326-4fe3-46c0-ab4b-8beb4c58d130/aa8b8d76-fc44-4d30-bd71-eb6d23d9a297"
+storage_version_token = "1794629729597442"
+content_type = "text/markdown"
