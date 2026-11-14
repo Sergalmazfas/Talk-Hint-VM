@@ -10,6 +10,7 @@ import type { PhoneContext } from "./context";
 import type { ChatResults } from "./results";
 import type { ChatSpeech } from "./speech";
 import { chatVoiceAvailable, requireChatVoiceOwner } from "./voiceAccess";
+import { voicePlanReadback } from "./voicePlan";
 
 export class ChatService {
   results?: ChatResults;
@@ -17,12 +18,12 @@ export class ChatService {
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
-  async confirmPlan(user: string, conversation: string, messageId: string, planHash: string) {
+  async confirmPlan(user: string, conversation: string, messageId: string, planHash: string, approvalText?: string) {
     const message = await this.repo.confirmPlan(user, conversation, messageId, planHash, async action => {
       return action.plan.executor === "hint"
         ? await this.planBackend.saveHint(user, messageId, action.plan)
         : { status: "ready_for_review" };
-    });
+    }, approvalText);
     const action = message.action!;
     // Capability is generated only for this explicit click; never stored in messages/history.
     const review = action.plan.executor === "secretary"
@@ -34,7 +35,7 @@ export class ChatService {
     catch { return false; }
   }
   async capabilities(voiceOwner = false) {
-    return { ai: { available: this.provider.available(), model: CHAT_MODEL },
+    return { voiceRevision: 2, ai: { available: this.provider.available(), model: CHAT_MODEL },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
       voiceMode: { available: chatVoiceAvailable(voiceOwner) && this.provider.available(),
@@ -81,7 +82,7 @@ export class ChatService {
       const abort = new AbortController();
       const key = `${user}:${conversation}:${result.reply.id}`;
       const done = this.run(user, conversation, result.reply.id, result.message.sequence,
-        input.attachmentIds, input.context, admin, input.mode === "voice", abort)
+        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language)
         .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"))
         .finally(() => this.voiceRuns.delete(key));
       if (input.mode === "voice") this.voiceRuns.set(key, { abort, done });
@@ -102,7 +103,7 @@ export class ChatService {
     return { message: await this.repo.one(user, conversation, reply) };
   }
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
-    voice = false, abort = new AbortController()) {
+    voice = false, abort = new AbortController(), language = "en") {
     if (!await this.repo.claim(user, reply)) return;
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
@@ -142,6 +143,12 @@ export class ChatService {
       }
       abort.signal.throwIfAborted();
       if (!complete || !text.trim()) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
+      if (voice && evidence.action) {
+        const readback = voicePlanReadback(evidence.action, language);
+        text += "\n";
+        evidence.action.voiceReadback = { offset: text.length, length: readback.length };
+        text += readback;
+      }
       await this.repo.save(user, reply, text, "complete", null, evidence);
     } catch (e: any) {
       const wasAborted = abort.signal.aborted;

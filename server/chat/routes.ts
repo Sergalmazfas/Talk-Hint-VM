@@ -6,6 +6,7 @@ import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { ChatResults } from "./results";
 import { ChatSpeech, isChatVoiceOwner, speechInput, latencyInput } from "./speech";
 import { requireChatVoiceOwner } from "./voiceAccess";
+import { explicitVoiceApproval } from "./voicePlan";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -110,8 +111,11 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     res.json({ saved: true, calendarCreated: false });
   }));
   r.post("/conversations/:id/messages/:messageId/confirm-plan", handle(async (req, svc, user, res) => {
-    const body = z.object({ planHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(req.body);
-    res.json(await svc.confirmPlan(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId), body.planHash));
+    const body = z.object({ planHash: z.string().regex(/^[a-f0-9]{64}$/),
+      approvalText: z.string().max(32).refine(explicitVoiceApproval).optional() }).strict().parse(req.body);
+    if (body.approvalText !== undefined) voiceOwner(req);
+    res.json(await svc.confirmPlan(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId),
+      body.planHash, body.approvalText));
   }));
   r.post("/attachments", handle(async (req, svc, user, res) => res.json(await svc.upload(user, uploadAttachment.parse(req.body)))));
   r.get("/attachments/:id/info", handle(async (req, svc, user, res) => {

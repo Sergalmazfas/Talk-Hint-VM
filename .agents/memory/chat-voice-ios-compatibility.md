@@ -38,7 +38,8 @@ compilation; all Python source checks had passed, so they could not establish
 native readiness.
 
 **How to apply:** preserve system accessibility behavior in normal app use and
-require a new full native gate after fixture fixes, not just source checks.
+require native compilation and relevant XCTest after fixture fixes, not just source
+checks; use the owner's current build/check policy in replit.md.
 
 For SwiftUI render tests, assert actual image output rather than requiring
 UIKit subviews or a specific private layer hierarchy. Use a transparent
@@ -116,7 +117,8 @@ and made delivery take hours.
 **How to apply:** send one scoped GitHub delta atop the accepted Mac history,
 normal TalkHint scheme connected to the verified published backend. Reuse
 dependency/build caches and passing checks of unchanged code; do one final
-native gate for the completed changed tree, not one after each small edit.
+set of native checks for the completed changed tree under replit.md, not one after
+each small edit.
 
 A voice "yes" must never start a Secretary call without an actual preceding
 audible recipient/objective readback and explicit matching consent.
@@ -127,3 +129,13 @@ not approval to choose a voice for them, change the brain or run extra paid test
 **How to apply:** keep Realtime speech-to-speech distinct from TTS: direct Realtime
 generates the answer with its own model. Preserve unavailable features honestly
 and keep the approval path closed while no real speech playback is available.
+
+Acoustic echo cancellation is not proof that loudspeaker playback cannot trigger
+chat voice activity. Validate the playback-specific interruption gate against real
+microphone levels; keep an explicit tap-to-stop independent of that gate.
+
+**Why:** device diagnostics showed the assistant's own speaker output repeatedly
+triggered interruption even with voice processing enabled.
+
+**How to apply:** distinguish output-owned capture from ordinary listening, discard
+unqualified input rather than sending it to STT, and keep diagnostics metadata-only.

@@ -42,10 +42,11 @@ export class ChatSpeech {
     if (!process.env.ELEVENLABS_API_KEY) throw new ChatError("ELEVENLABS_KEY_MISSING", 503);
     // Only persisted assistant text from a recent OWNED voice turn, never arbitrary client text.
     const row = (await this.db.query(`SELECT a.text,a.status,u.text AS user_text FROM chat_messages a
-      JOIN chat_messages u ON u.conversation_id=a.conversation_id AND u.client_request_id=a.client_request_id
+      LEFT JOIN chat_messages u ON u.conversation_id=a.conversation_id AND u.client_request_id=a.client_request_id
         AND u.user_id=a.user_id AND u.role='user'
       WHERE a.id=$1 AND a.user_id=$2 AND a.conversation_id=$3 AND a.role='assistant'
-        AND u.usage->>'mode'='voice' AND a.created_at>now()-interval '10 minutes'`,
+        AND (u.usage->>'mode'='voice' OR a.usage->'event'->>'kind'='call_result')
+        AND a.created_at>now()-interval '10 minutes'`,
     [messageId, user, conversation])).rows[0];
     if (!row) throw new ChatError("NOT_FOUND", 404);
     if (!["generating", "complete"].includes(row.status)) throw new ChatError("VOICE_REPLY_INTERRUPTED", 409);

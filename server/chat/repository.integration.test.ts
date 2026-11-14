@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { ChatRepository } from "./repository";
@@ -8,6 +8,9 @@ import { chatRouter } from "./routes";
 import express from "express";
 import request from "supertest";
 import { proposedPlan } from "./plans";
+import { ChatResults } from "./results";
+import { secretaryInstruction } from "../../shared/callPlan";
+import { ChatSpeech } from "./speech";
 
 // Explicit opt-in, development DB only; never imported via server/db legacy initialization.
 describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Chat 1A PostgreSQL durability and concurrency", () => {
@@ -25,6 +28,60 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Chat 1A PostgreSQL durabilit
     await pool.end();
   });
   const input = (text = "Hello") => sendMessage.parse({ clientRequestId: randomUUID(), text });
+  it("only a recent owned result or voice answer can reach the speech budget; never invokes paid transport", async () => {
+    const conv = await repo.create(owner, randomUUID());
+    const results = new ChatResults(pool);
+    await (results as any).append(owner, conv.id, "offline-result", "Confirmed result.",
+      { kind: "call_result", taskId: "offline", sourcePath: "/api/secretary/tasks/offline" });
+    const result = (await repo.messages(owner, conv.id)).messages[0];
+    const fetcher = vi.fn();
+    const speech = new ChatSpeech(pool, fetcher, "offline-voice");
+    vi.stubEnv("BENCHMARK_ADMIN_EMAILS", "voice@example.invalid");
+    vi.stubEnv("ELEVENLABS_API_KEY", "offline-not-a-key");
+    const reserve = vi.spyOn(speech.budget, "reserve").mockRejectedValue(new Error("offline:budget-boundary"));
+    vi.spyOn(speech.budget, "notifyIfNeeded").mockResolvedValue();
+    const segment = { requestId: randomUUID(), offset: 0, length: 6 };
+    try {
+      await expect(speech.stream(owner, "voice@example.invalid", conv.id, result.id, segment, {} as any))
+        .rejects.toThrow("offline:budget-boundary");
+      await expect(speech.stream(other, "voice@example.invalid", conv.id, result.id, segment, {} as any))
+        .rejects.toThrow("NOT_FOUND");
+      const pair = await repo.accept(owner, conv.id, input(), true);
+      await repo.save(owner, pair.reply.id, "Ordinary text", "complete", null, { model: "fake" });
+      await expect(speech.stream(owner, "voice@example.invalid", conv.id, pair.reply.id, segment, {} as any))
+        .rejects.toThrow("NOT_FOUND");
+      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it("voice approval is persisted once, allocates a real sequence and never hides a later correction", async () => {
+    const conv = await repo.create(owner, randomUUID());
+    const pair = await repo.accept(owner, conv.id, input(), true);
+    const action = proposedPlan({ goal: "Ask price", executor: "secretary", language: "en",
+      targetPhone: "+15734687030", sayAsk: ["Ask the total"], ownerFacts: [], expectedQuestions: [],
+      unknowns: [], disclosurePolicy: { allowed: [], forbidden: [] } });
+    await repo.save(owner, pair.reply.id, "Plan", "complete", null, { model: "fake", action });
+    let saves = 0;
+    const apply = async () => { saves++; return { id: "saved-hint" }; };
+    await expect(repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply, "да, но позже"))
+      .rejects.toThrow("EXPLICIT_APPROVAL_REQUIRED");
+    await repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply, "да");
+    await repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply, "да");
+    let messages = (await repo.messages(owner, conv.id)).messages;
+    expect(messages.filter(m => m.text === "да")).toHaveLength(1);
+    expect(messages.map(m => m.sequence)).toEqual([1, 2, 3]);
+    expect(saves).toBe(1);
+    await new ChatResults(pool).bind(owner, { conversationId: conv.id, messageId: pair.reply.id },
+      { id: "offline-created-task", phoneNumber: action.plan.targetPhone!, instruction: secretaryInstruction(action.plan) });
+    expect((await repo.one(owner, conv.id, pair.reply.id)).action?.result?.taskId).toBe("offline-created-task");
+    const correction = await repo.accept(owner, conv.id, input("Actually tomorrow"), true);
+    expect(correction.message.sequence).toBe(4);
+    await repo.save(owner, correction.reply.id, "Corrected", "complete", null, { model: "fake" });
+    await expect(repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply, "да"))
+      .rejects.toThrow("PLAN_STALE");
+    await expect(repo.confirmPlan(other, conv.id, pair.reply.id, action.planHash, apply, "да"))
+      .rejects.toThrow("NOT_FOUND");
+  });
   it("creates once and refuses different payload under the same request ID", async () => {
     const id = randomUUID();
     const a = await repo.create(owner, id, "First");

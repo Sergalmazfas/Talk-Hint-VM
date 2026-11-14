@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { ChatError, hash, type MessageInput, type Message, type Attachment } from "./contracts";
 import { proposedPlan, type ChatPlanAction } from "./plans";
+import { explicitVoiceApproval } from "./voicePlan";
 
 function camel(row: any): any {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [
@@ -118,7 +119,9 @@ export class ChatRepository {
     if (!r.rowCount) throw new ChatError("GENERATION_LEASE_LOST");
   }
   async confirmPlan(user: string, conversation: string, message: string, expectedHash: string,
-    apply: (action: ChatPlanAction) => Promise<ChatPlanAction["result"]>) {
+    apply: (action: ChatPlanAction) => Promise<ChatPlanAction["result"]>, approvalText?: string) {
+    if (approvalText !== undefined && !explicitVoiceApproval(approvalText))
+      throw new ChatError("EXPLICIT_APPROVAL_REQUIRED", 400);
     return this.transaction(async c => {
       // Same lock as accept: a correction and confirmation cannot pass each other.
       await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,92731))", [user]);
@@ -131,13 +134,27 @@ export class ChatRepository {
       if (checked.planHash !== expectedHash || row.action.planHash !== expectedHash)
         throw new ChatError("PLAN_CHANGED");
       const later = await c.query(`SELECT id FROM chat_messages WHERE user_id=$1
-        AND conversation_id=$2 AND sequence>$3 AND role='user' LIMIT 1`, [user, conversation, row.sequence]);
+        AND conversation_id=$2 AND sequence>$3 AND role='user'
+        AND COALESCE(usage->>'voiceApprovalFor','')<>$4 LIMIT 1`, [user, conversation, row.sequence, message]);
       if (later.rowCount) throw new ChatError("PLAN_STALE");
       if (row.action.status !== "confirmed") {
         const result = await apply(checked);
         row.action = { ...checked, status: "confirmed", result };
         await c.query("UPDATE chat_messages SET action=$3::jsonb,updated_at=now() WHERE user_id=$1 AND id=$2",
           [user, message, JSON.stringify(row.action)]);
+        if (approvalText !== undefined) {
+          // One confirmation transcript per card, inside the same owner lock/transaction.
+          // No assistant/model generation and no dialer invocation here.
+          const sequence = (await c.query(`SELECT next_sequence FROM chat_conversations
+            WHERE id=$1 AND user_id=$2 FOR UPDATE`, [conversation, user])).rows[0].next_sequence;
+          await c.query(`INSERT INTO chat_messages
+            (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,usage)
+            VALUES ($1,$2,$3,$4,$5,$6,'user',$7,'complete','[]'::jsonb,$8::jsonb)`,
+          [randomUUID(), user, conversation, sequence, `voice-approval:${message}`,
+            hash([message, approvalText]), approvalText, JSON.stringify({ voiceApprovalFor: message })]);
+          await c.query(`UPDATE chat_conversations SET next_sequence=next_sequence+1,updated_at=now()
+            WHERE id=$1 AND user_id=$2`, [conversation, user]);
+        }
       }
       return camel(row) as Message;
     });

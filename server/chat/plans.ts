@@ -7,6 +7,7 @@ export type ChatPlanAction = {
   plan: CallPlan;
   planHash: string;
   status: "proposed" | "confirmed";
+  voiceReadback?: { offset: number; length: number };
   result?: { id?: string; status?: string; expiresAt?: string; taskId?: string };
 };
 export function proposedPlan(raw: unknown): ChatPlanAction {

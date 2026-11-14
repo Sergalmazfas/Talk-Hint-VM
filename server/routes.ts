@@ -3281,7 +3281,11 @@ USER'S NATIVE LANGUAGE: ${langName}`;
   // (Russian/English/Spanish/mixed). Honest errors, no silent fallback.
   app.post("/api/prepare/stt", authMiddleware, async (req, res) => {
     try {
-      const { audio, mimeType } = req.body;
+      const { audio, mimeType, language } = req.body;
+      const { transcriptionLanguage } = await import("./chat/transcriptionLanguage");
+      let languageHint: string | undefined;
+      try { languageHint = transcriptionLanguage(language); }
+      catch { return res.status(400).json({ error: "INVALID_TRANSCRIPTION_LANGUAGE" }); }
       if (!audio) return res.status(400).json({ error: "No audio data provided" });
       const MAX_AUDIO_BYTES = 7 * 1024 * 1024;
       if (typeof audio !== "string" || audio.length > Math.ceil(MAX_AUDIO_BYTES / 3) * 4) {
@@ -3300,6 +3304,7 @@ USER'S NATIVE LANGUAGE: ${langName}`;
 
       const form = new FormData();
       form.append("model", "gpt-4o-transcribe");
+      if (languageHint) form.append("language", languageHint);
       form.append("file", new Blob([audioBuffer], { type: contentType }), `utterance.${ext}`);
 
       const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {

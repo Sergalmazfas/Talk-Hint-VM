@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { secretaryInstruction } from "../../shared/callPlan";
 import { ChatError, hash } from "./contracts";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
+import { proposedPlan } from "./plans";
 
 export type ChatSource = { conversationId: string; messageId: string };
 export type ChatEvent = {
@@ -47,13 +48,20 @@ export class ChatResults {
         WHERE user_id=$1 AND conversation_id=$2 AND id=$3 FOR UPDATE`,
         [owner, source.conversationId, source.messageId])).rows[0];
       const action = row?.action;
-      if (!action || action.status !== "confirmed" || action.plan.targetPhone !== task.phoneNumber ||
-          secretaryInstruction(action.plan) !== task.instruction) throw new ChatError("CHAT_TASK_SOURCE_REJECTED");
+      if (!action || action.status !== "confirmed" || action.plan.targetPhone !== task.phoneNumber)
+        throw new ChatError("CHAT_TASK_SOURCE_REJECTED");
+      // jsonb changes key order. First confirmation may return the freshly parsed
+      // plan, later reads the stored order. Accept both lossless serializations;
+      // never compare only a goal or omit any bans/facts from the signed assignment.
+      const canonical = proposedPlan(action.plan).plan;
+      if (secretaryInstruction(action.plan) !== task.instruction &&
+          secretaryInstruction(canonical) !== task.instruction) throw new ChatError("CHAT_TASK_SOURCE_REJECTED");
       if (action.result?.taskId && action.result.taskId !== task.id) throw new ChatError("CHAT_PLAN_ALREADY_STARTED");
       if (!action.result?.taskId) {
         const later = await c.query(`SELECT id FROM chat_messages
-          WHERE user_id=$1 AND conversation_id=$2 AND role='user' AND sequence>$3 LIMIT 1`,
-          [owner, source.conversationId, row.sequence]);
+          WHERE user_id=$1 AND conversation_id=$2 AND role='user' AND sequence>$3
+          AND COALESCE(usage->>'voiceApprovalFor','')<>$4 LIMIT 1`,
+          [owner, source.conversationId, row.sequence, source.messageId]);
         if (later.rowCount) throw new ChatError("PLAN_STALE");
         action.result = { ...action.result, taskId: task.id, status: "started" };
         await c.query("UPDATE chat_messages SET action=$3::jsonb WHERE user_id=$1 AND id=$2",
