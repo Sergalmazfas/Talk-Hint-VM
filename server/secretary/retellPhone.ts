@@ -146,12 +146,12 @@ export const retellPhoneRegistry = new RetellEngineRegistry(undefined, {
     phoneConversationVersion: id => phoneConversationVersions.get(id) ?? "C-reserve",
     telephoneTools: resolvedPhoneIvrTools,
     onTranscript: saveTranscript,
-    onNoHuman: async (id, reason) => {
+    onNoHuman: async (id, reason, evidence) => {
       // DB identity survives native app restart; never trust an app-supplied SID.
       const task = await (await import("./tasks")).getSecretaryTaskById(id);
       if (!task || task.voiceProvider !== "retell" || !task.callSid || !active.includes(task.status as any)) return;
       await db.update(calls).set({ metadata: sql`coalesce(${calls.metadata}, '{}'::jsonb) ||
-        ${JSON.stringify({ secretaryLineEnd: { reason, at: new Date().toISOString() } })}::jsonb` })
+        ${JSON.stringify({ secretaryLineEnd: { reason, at: new Date().toISOString(), ...evidence } })}::jsonb` })
         .where(and(eq(calls.callSid, task.callSid), eq(calls.userId, task.userId)));
       await (await import("./dialer")).hangupSecretaryCall(task.callSid);
     },

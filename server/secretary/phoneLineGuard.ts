@@ -10,6 +10,9 @@ export class PhoneLineGuard {
   private menus = new Set<string>();
   private heardSpeech = false;
   private attemptedMenu = false;
+  private ivr = false;
+  private lastIvrSpeech = "";
+  evidence?: { rule: string; phrase: string; at: string };
   voicemail = false;
   constructor(private skip: boolean, private end: (reason: NoHumanReason) => void) {
     this.arm("no_speech_45s", 45_000);
@@ -32,7 +35,13 @@ export class PhoneLineGuard {
     if (!this.heardSpeech) { this.heardSpeech = true; this.arm(); }
     // A recognized menu must get its first navigation attempt before the
     // no-human countdown. The existing overall telephone limit still applies.
-    const decision = openingDecision(text);
+    const decision = openingDecision(text, { ivr: this.ivr });
+    this.ivr ||= menuChoices(text).length > 0;
+    this.evidence = { rule: decision.reason, phrase: text.slice(-1000), at: new Date().toISOString() };
+    // A new/extended announcement after a digit is progress through a menu,
+    // not twenty seconds of silence. Exact repeated ASR never refreshes it.
+    if (this.ivr && this.attemptedMenu && decision.action === "listen" && text !== this.lastIvrSpeech) this.arm();
+    if (this.ivr) this.lastIvrSpeech = text;
     if (!this.attemptedMenu && menuChoices(text).length && decision.action === "listen") {
       if (this.timer) clearTimeout(this.timer);
       this.timer = undefined;
@@ -44,11 +53,16 @@ export class PhoneLineGuard {
         this.vmTimer = setTimeout(() => this.finish("voicemail_skip"), 1500);
         this.vmTimer.unref();
       }
-    } else if (human && !machineOpening(text) && (final || humanOpening(text))) {
+    } else {
+      // A continued menu/human invalidates a previously armed voicemail timer.
       this.voicemail = false;
-      if (this.timer) clearTimeout(this.timer);
       if (this.vmTimer) clearTimeout(this.vmTimer);
-      this.timer = undefined; this.vmTimer = undefined;
+      this.vmTimer = undefined;
+      if (human && !machineOpening(text) && (final || humanOpening(text))) {
+        if (this.timer) clearTimeout(this.timer);
+        this.timer = undefined;
+        this.ivr = false;
+      }
     }
   }
   private finish(reason: NoHumanReason) {

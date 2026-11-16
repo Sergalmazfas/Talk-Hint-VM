@@ -2,6 +2,8 @@ import { openingDecision } from "./openingDecision";
 import { createHash } from "node:crypto";
 import type { SpokenTurn } from "./conversationEngine";
 import { chooseMenuOption } from "./ivrSelection";
+import { navigationError } from "./navigationError";
+import { setTimeout as pause } from "node:timers/promises";
 
 export const IVR_INSTRUCTIONS = `
 You have press_digits for IVR MENU NAVIGATION ONLY. Never say you cannot use a keypad.
@@ -26,6 +28,10 @@ export type IvrEvent = {
   id: string; at: string; kind: "press" | "observed" | "help" | "reached" | "push_failed";
   heard: string; digits?: string; result: string;
   menuHash?: string; reason?: string; sentAt?: string; afterTurn?: number;
+  dispatchStatus?: "selected" | "not_sent" | "sent" | "unknown";
+  destinationAccepted?: "unknown" | "reached";
+  attempt?: number; error?: ReturnType<typeof navigationError>;
+  attempts?: { attempt: number; at: string; status: "sent" | "not_sent" | "unknown"; error?: ReturnType<typeof navigationError> }[];
 };
 export type IvrIO = {
   send: (digits: string, signal?: AbortSignal) => Promise<void>;
@@ -220,7 +226,8 @@ export class SecretaryIvr {
           args.heard.length < 12 || !this.latestGuest.includes(args.heard) ||
           menuChoices(this.latestGuest).length || !/\b(hello|speaking|how (?:can|may) I help|this is|service department|tire department)\b/i.test(args.heard))
           throw Error("Live department answer not evidenced");
-        await this.io.record({ ...this.event("reached", "department_answer_observed"), heard: args.heard });
+        await this.io.record({ ...this.event("reached", "department_answer_observed", this.steps.at(-1)?.digits),
+          heard: args.heard, destinationAccepted: "reached" });
         if (this.steps.length) await this.io.remember([...this.steps]);
         this.active = false; this.waiting = false;
         return { ok: true, reached: true };
@@ -244,19 +251,45 @@ export class SecretaryIvr {
       const used = this.hash === this.dispatchedHash ? this.presses : 0;
       if (used + digits.length > 5) throw Error("Five-digit menu limit reached");
       if (this.repeat && !zeroFallback) throw Error("Repeated menu: representative, then 0, or ask owner");
-      const event = { ...this.event("press", "dispatch_pending", digits), reason, afterTurn: this.turns.length - 1 };
-      // Write-ahead audit; an ambiguous dispatch never retries automatically.
+      const event = { ...this.event("press", "dispatch_pending", digits), reason, afterTurn: this.turns.length - 1,
+        dispatchStatus: "selected" as const, destinationAccepted: "unknown" as const };
+      // Write-ahead audit. Retry ONCE only when transport proves no frame was sent.
       this.presses = used + digits.length;
       this.dispatchedHash = this.hash;
       await this.io.record(event);
       this.pending = event;
       this.actionable = false;
       this.boundary = this.turns.map(t => ({ ...t }));
-      await this.io.send(digits, signal);
+      const attempts: NonNullable<IvrEvent["attempts"]> = [];
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          if (signal.aborted) throw Object.assign(Error("Interrupted before digit dispatch"),
+            { code: "IVR_STALE_RESPONSE", delivery: "not_sent", retryable: false });
+          await this.io.send(digits, signal);
+          attempts.push({ attempt, at: new Date().toISOString(), status: "sent" });
+          break;
+        } catch (cause) {
+          const error = navigationError(cause);
+          attempts.push({ attempt, at: new Date().toISOString(), status: error.delivery === "not_sent" ? "not_sent" : "unknown", error });
+          await this.io.record({ ...event, result: error.delivery === "not_sent" ? "dispatch_not_sent" : "dispatch_outcome_unknown",
+            dispatchStatus: error.delivery === "not_sent" ? "not_sent" : "unknown", destinationAccepted: "unknown",
+            attempt, error, attempts: [...attempts] });
+          if (attempt === 2 || !error.retryable || signal.aborted || used + digits.length * 2 > 5) {
+            // Ambiguous sends remain locked. Only a new menu can authorize a new choice.
+            throw cause;
+          }
+          await pause(100);
+          if (signal.aborted) throw cause;
+          this.presses += digits.length;
+          await this.io.record({ ...event, result: "dispatch_retry_selected", dispatchStatus: "selected", attempt: 2,
+            attempts: [...attempts] });
+        }
+      }
       this.waiting = false;
       this.steps.push({ menuHash: this.hash, digits });
       if (this.steps.length > 20) this.steps.shift();
-      await this.io.record({ ...event, sentAt: new Date().toISOString(), result: "command_sent_destination_acceptance_unknown" });
+      await this.io.record({ ...event, sentAt: new Date().toISOString(), result: "command_sent_destination_acceptance_unknown",
+        dispatchStatus: "sent", destinationAccepted: "unknown", attempts });
       return { ok: true, digits, sent: true, destinationAccepted: "unknown", silent: true };
   }
 }

@@ -7,7 +7,9 @@ export type VmTurn = { role: "agent" | "user"; content: string };
 /** Announcement evidence, not a guess based on a long pause or a person's request. */
 export function voicemailTurn(turns: VmTurn[]) {
   const last = [...turns].reverse().find(t => t.role === "user");
-  return !!last && openingDecision(last.content).action === "voicemail";
+  return !!last && openingDecision(last.content, {
+    ivr: turns.some(t => t.role === "user" && /\b(?:press|dial)\s+(?:\d|one|two|three|four|zero)/i.test(t.content)),
+  }).action === "voicemail";
 }
 export function voicemailPolicy(instruction: string): string {
   const mode = voicemailChoice(instruction);
@@ -42,6 +44,7 @@ export function voicemailMessageLeft(instruction: string, turns: Array<{ role?: 
   return announcement >= 0 && speech > announcement;
 }
 export function voicemailWasSkipped(instruction: string, turns: Array<{ role?: string; speaker?: string; text?: string }>) {
-  const last = [...turns].reverse().find(t => /^(guest|user|caller|human)$/i.test(t.role ?? t.speaker ?? ""));
-  return voicemailChoice(instruction) === "skip" && !!last && voicemailAnnouncement(last.text ?? "");
+  const guests: VmTurn[] = turns.filter(t => /^(guest|user|caller|human)$/i.test(t.role ?? t.speaker ?? ""))
+    .map(t => ({ role: "user", content: t.text ?? "" }));
+  return voicemailChoice(instruction) === "skip" && voicemailTurn(guests);
 }

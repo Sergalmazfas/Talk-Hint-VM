@@ -1,5 +1,6 @@
 import type { SpokenTurn } from "../secretary/conversationEngine";
 import { voicemailTurn } from "../secretary/voicemail";
+import { navigationError } from "../secretary/navigationError";
 
 type Decision = { kind: "a" | "b" | "c"; reason: string; regenerate?: boolean };
 const norm = (s: string) => s.toLowerCase().replace(/[.,!…:;]+/g, " ").replace(/\s+/g, " ").trim();
@@ -61,7 +62,7 @@ export class CResponseBuffer {
     generate: (turns: SpokenTurn[], signal: AbortSignal, emit: (text: string) => void, reminder: boolean) => Promise<unknown>;
     send: (frame: object) => unknown;
     error: (error: unknown) => { message: string; end: boolean };
-    record: (event: string) => void;
+    record: (event: string, detail?: { error: ReturnType<typeof navigationError> }) => void;
     onGeneration?: (controller: AbortController, id: number) => void;
     bridgeAllowed?: (turns: SpokenTurn[]) => boolean;
     providerHasText?: (signal: AbortSignal) => boolean;
@@ -327,7 +328,7 @@ export class CResponseBuffer {
         if (this.target) this.target.completed = true;
       }
     } else { this.output(result.message, true, result.end); if (this.target) this.target.completed = true; }
-    this.deps.record("c_response_failed");
+    this.deps.record("c_response_failed", { error: navigationError(error) });
     if (result.end && !this.paused && !this.awaitingProviderTurn) this.close();
   }
   /** Explicit Dev waiting gate: discard stale text and timers, but allow a later fresh request. */

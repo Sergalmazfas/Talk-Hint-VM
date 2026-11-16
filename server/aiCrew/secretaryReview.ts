@@ -26,13 +26,15 @@ export type SecretaryEvidence = {
   pointKinds?: ChecklistItemKind[];
   voicemail?: boolean;
   voicemailSkipped?: boolean;
+  lineEnd?: { reason: string; rule: string | null; phrase: string | null };
   openingReviewRequired?: boolean;
   openingTiming?: ReturnType<typeof openingTiming>;
   measurements?: ReturnType<typeof import("../secretary/phoneMetrics").phoneMetrics>;
   ivrNavigation?: {
     source: "calls.metadata.secretaryIvr.events"; status: "recorded" | "no_events_recorded"; omitted: number;
     events: { kind: string; at: string; digits: string | null; heard: string; result: string;
-      afterTurn: number | null; sentAt: string | null; reason: string }[];
+      afterTurn: number | null; sentAt: string | null; reason: string;
+      dispatchStatus?: string | null; destinationAccepted?: string | null; error?: unknown; attempts?: unknown }[];
   };
   codeVersion: string; limitations: string[];
   expectations?: ExpectationSnapshot;
@@ -61,7 +63,8 @@ export const secretaryHash = (v: unknown) => createHash("sha256").update(JSON.st
 
 /** Deliberately conservative: reject unsupported text shapes; never send raw task objects. */
 export function secretaryEvidence(goal: string, transcript: unknown, codeVersion: string,
-  names: string[] = [], ownerNames: string[] = [], ivrEvents?: unknown): SecretaryEvidence {
+  names: string[] = [], ownerNames: string[] = [], ivrEvents?: unknown,
+  lineEnd?: { reason?: string; rule?: string; phrase?: string }): SecretaryEvidence {
   const aliases = new Map<string, string>();
   const businessWords = new Set(("yes no okay ok new used available availability price tomorrow today tire tires " +
     "trailer truck wire wires installation tax taxes warranty cash card dollars usd am pm fuel restaurant parking " +
@@ -128,11 +131,17 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
       kind: e.kind, at: e.at, digits: typeof e.digits === "string" && /^[0-9*#]{1,5}$/.test(e.digits) ? e.digits : null,
       heard: redact(String(e.heard ?? "").slice(0, 600)), result: redact(String(e.result ?? "").slice(0, 120)),
       reason: redact(String(e.reason ?? "").slice(0, 300)),
+      dispatchStatus: typeof e.dispatchStatus === "string" ? e.dispatchStatus : null,
+      destinationAccepted: typeof e.destinationAccepted === "string" ? e.destinationAccepted : null,
+      error: e.error ? redact(JSON.stringify(e.error).slice(0, 600)) : null,
+      attempts: e.attempts ? redact(JSON.stringify(e.attempts).slice(0, 1500)) : null,
       afterTurn: Number.isInteger(e.afterTurn) && e.afterTurn >= 0 ? e.afterTurn : null,
       sentAt: typeof e.sentAt === "string" && Number.isFinite(Date.parse(e.sentAt)) ? e.sentAt : null,
     })),
   };
   return { version: 1, ...(ivrEvents !== undefined ? { ivrNavigation } : {}),
+    ...(lineEnd?.reason ? { lineEnd: { reason: redact(lineEnd.reason), rule: lineEnd.rule ? redact(lineEnd.rule) : null,
+      phrase: lineEnd.phrase ? redact(lineEnd.phrase.slice(0, 1000)) : null } } : {}),
     intakeSource: intakeSource({ plan: savedPlan, goal: redact(goal),
       origin: (savedPlan as any)?.intakeOrigin }),
     points, pointKinds: rawPoints.map(p => prohibitions.includes(p) ? "prohibition" : checklistItemKind(p)), transcript: turns,
@@ -250,7 +259,9 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
     "firstSpeaker:secretary|guest|unknown,spokeOverRecording:boolean|null,quote,turn,reason}. " +
     "Решение по КОНЦУ законченного приветствия: how can I help / how may I direct your call / what can I do for you / who are you calling for / обращённый вопрос — диалог. " +
     "AI-оператор с предложением помощи — ai_operator, не запись/автоответчик. for calling и предупреждение записи в начале не отменяют вопрос в конце. " +
-    "В конце press/hold/stay on the line — ivr/recording; leave a message/at the tone — voicemail. " +
+    "В конце press/hold/stay on the line — ivr/recording. Leave a message внутри меню — только пункт IVR, НЕ voicemail. " +
+    "Явное mailbox/unavailable/after the tone без вариантов меню — voicemail; сомнение означает слушать. " +
+    "ОБЯЗАТЕЛЬНО проверь evidence.lineEnd: фактическая причина завершения, правило и фраза; отсутствие данных обозначь, не угадывай. " +
     "Укажи фактическое решение Кати (говорила/слушала/voicemail_policy/неизвестно), не подменяй его ожидаемым решением evidence.openingTiming.openingClassification. " +
     "Ожидаемое сравни с фактом в reason, включая ошибочное молчание перед AI-оператором. Неизвестный тип не угадывай. " +
     "Кто говорил первым и наложение — по evidence.openingTiming (word clocks), при отсутствии — по порядку исходных реплик. Наложение звука без времён не проверено, null, НЕ false. " +

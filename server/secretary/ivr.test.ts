@@ -56,7 +56,7 @@ describe("Secretary IVR safety and navigation (no network)", () => {
     const { io, ivr } = fixture(); io.send.mockRejectedValueOnce(Error("socket closed"));
     await ivr.observe([user(menu)]); await expect(press(ivr)).rejects.toThrow();
     expect(ivr.status().pressesWithoutNewMenu).toBe(1);
-    expect(io.record.mock.calls.at(-1)?.[0]).toMatchObject({ result: "dispatch_pending" });
+    expect(io.record.mock.calls.at(-1)?.[0]).toMatchObject({ result: "dispatch_outcome_unknown", dispatchStatus: "unknown" });
   });
   it("on repeated menu allows representative then 0, rather than the same wrong selection", async () => {
     const { io, ivr } = fixture(); await ivr.observe([user(menu)]); await press(ivr);

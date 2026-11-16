@@ -229,6 +229,9 @@ export async function hintLabTick(pool: Pool, dependencies: {
             action.needsOwner.push(...review.needsOwner);
             notice.action_reports = [action];
             notice.secretaryReview = review;
+            notice.execution = "secretary_review_completed";
+            notice.qa_status = review.teamReview?.confirmed ? "QA: принято" : "QA: расхождения не устранены";
+            notice.letter = { subject: "Секретарь · разбор звонка", body: "Разбор команды выполнен. Результаты и ограничения — ниже." };
             if (review.teamReview) notice.team_review = review.teamReview;
             if (notice.team_review) notice.email_header = teamMailHeader(notice);
             notice.codeVersion = recordedCallVersion(call);

@@ -13,7 +13,6 @@ export class PhoneOpeningGate {
   heardSpeech = false;
   probed = false;
   permit(turns: Turn[], final = true): boolean {
-    if (this.live) return true;
     const guest = turns.filter(t => t.role === "user" && t.content.trim());
     this.heardSpeech ||= guest.length > 0;
     const last = guest.at(-1)?.content ?? "";
@@ -22,6 +21,7 @@ export class PhoneOpeningGate {
     const decision = openingDecision(last);
     if (decision.action === "voicemail") return true; // existing leave/skip handler
     if (decision.action === "listen") return false;
+    if (this.live) return true;
     this.live = true;
     return true;
   }
@@ -36,7 +36,7 @@ Decide by the END of the completed greeting, not words at its beginning.
 "Thanks for calling" or a recording disclosure alone cannot override a later invitation to answer.
 A terminal "how can I help", "how may I direct your call", "what can I do for you",
 "who are you calling for" or a directed question means introduce yourself and ask the authorized question.
-A terminal press/hold/stay-on-the-line instruction means listen/navigate; leave-a-message/at-the-tone means the existing voicemail policy.
+A terminal press/hold/stay-on-the-line instruction means listen/navigate. "Leave a message" inside a menu is only an option, not voicemail. Only an explicit mailbox/unavailable/after-the-tone greeting without menu choices uses the existing voicemail policy; ambiguity means listen, never hang up.
 An interactive store AI operator is a conversation partner, not voicemail: speak normally and ask for the relevant department or employee if it cannot answer authorized availability/price questions. Never invent an answer or claim a transfer succeeded.
 Listen and navigate IVR using the existing tools. Only explicit IVR/voicemail evidence is a reason to remain silent.
 A completed short greeting, "hello", company name, or unclear greeting without those markers is enough: introduce yourself immediately, do not wait for a personal name.

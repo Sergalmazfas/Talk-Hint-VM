@@ -36,3 +36,16 @@ navigation response.
 through the actual response/DTMF frame boundary. Keep stale-generation checks
 on silent tools. Give both reviewers the same primary dispatch audit; neither
 absence of speech nor a sent tone proves the destination accepted a selection.
+
+Owner-approved boundary after the apartment-leasing incident: a "leave a message"
+option while a keypad menu is still playing is not entry into voicemail. Doubt
+means keep listening, not terminate. One bounded retry is authorized only when
+the transport proves the digit was not sent; an unknown dispatch must not retry.
+
+**Why:** The owner heard a successful first menu followed by a second-level
+failure, and approved repairing navigation without changing intake or voice.
+
+**How to apply:** Keep selected/sent/destination-accepted evidence separate.
+Retain the first failure even if retry succeeds. Exercise ASR extensions across
+the asynchronous task lookup, not just the pure menu selector, and give QA the
+actual hangup rule and trigger instead of inferring them from `completed`.

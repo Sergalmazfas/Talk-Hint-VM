@@ -41,8 +41,10 @@ export function secretaryActionReport(call: any, task: any): TeamActionReport | 
   const confirmedGoal = verified.some((f: any) => f?.kind === "goal_achieved" &&
     f.verification === "owner_confirmed" && text(f.evidence));
   if (!confirmedGoal) failed.push("Выполнение исходного поручения независимо не подтверждено.");
-  const endReason = text(call.metadata?.secretary?.endReason) ?? text(call.metadata?.retellPhone?.disconnection_reason);
+  const endReason = text(call.metadata?.secretaryLineEnd?.reason) ?? text(call.metadata?.secretary?.endReason) ?? text(call.metadata?.retellPhone?.disconnection_reason);
   failed.push(`Причина конца звонка: ${endReason ?? "не установлена; статус completed сам по себе её не объясняет"}.`);
+  if (call.metadata?.secretaryLineEnd?.rule)
+    failed.push(`Правило завершения: ${text(call.metadata.secretaryLineEnd.rule)}; фраза: ${text(call.metadata.secretaryLineEnd.phrase) ?? "не сохранена"}.`);
   return { id: id(call.call_sid, "SECRETARY"), at, role: "SECRETARY",
     assigned: typeof task.instruction === "string" ? displaySecretaryInstruction(task.instruction, task.phone_number ?? task.phoneNumber ?? "") : "Задача не сохранена",
     outcome: notReached ? "not_reached" : messageLeft ? "message_left" : confirmedGoal ? "completed" : connected || events.some((e: any) => e.kind === "press") ? "partial" : "not_completed",

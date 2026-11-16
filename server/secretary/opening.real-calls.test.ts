@@ -102,7 +102,7 @@ describe("Read-only real call greeting regressions — no network/models",()=>{
     await vi.advanceTimersByTimeAsync(19999);
     expect(stream).not.toHaveBeenCalled();expect(end).not.toHaveBeenCalled();
     expect(ws.sent.filter(f=>f.content).map(f=>f.content)).toEqual(["Hi, hello?"]);
-    await vi.advanceTimersByTimeAsync(1);expect(end).toHaveBeenCalledExactlyOnceWith("task","no_human_20s");registry.dispose();
+    await vi.advanceTimersByTimeAsync(1);expect(end).toHaveBeenCalledExactlyOnceWith("task","no_human_20s",expect.objectContaining({rule:"unaddressed_announcement"}));registry.dispose();
   });
   it("R&D actual voicemail is recognized and skipped without a model within 1500ms",async()=>{
     vi.useFakeTimers();
@@ -114,7 +114,7 @@ describe("Read-only real call greeting regressions — no network/models",()=>{
     socket.frame({interaction_type:"call_details",call:{call_id:"call_vm",call_type:"phone_call"}});
     socket.frame({interaction_type:"update_only",turntaking:"user_turn",transcript:turn(calls.rd[0])});
     await vi.advanceTimersByTimeAsync(1500);
-    expect(end).toHaveBeenCalledExactlyOnceWith("task","voicemail_skip");expect(stream).not.toHaveBeenCalled();
+    expect(end).toHaveBeenCalledExactlyOnceWith("task","voicemail_skip",expect.objectContaining({rule:"terminal_voicemail_instruction"}));expect(stream).not.toHaveBeenCalled();
     expect(socket.sent.filter(f=>f.content)).toHaveLength(0);reg.dispose();
   });
   it("an old recording cannot trap a company greeting; only explicit markers justify silence",()=>{

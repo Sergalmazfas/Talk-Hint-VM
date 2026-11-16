@@ -97,7 +97,7 @@ export class SecretaryConversationEngine {
     provider: "OpenAI via TalkHint", model: SECRETARY_REASONING_MODEL, testOnly: true,
     personality: null as LabPersonalitySummary | null,
     context: SECRETARY_TEST_CONTEXT as Record<string, unknown>, actions: [] as TestAction[],
-    events: [] as Array<{ type: string; at: string }>, connected: false,
+    events: [] as Array<{ type: string; at: string; error?: ReturnType<typeof import("./navigationError").navigationError> }>, connected: false,
     usage: { requests: 0, measuredRequests: 0, input: 0, cachedInput: 0, output: 0 } as LabTokenUsage,
     phoneRuntime: null as null | { variant: "C" | "legacy"; conversationVersion?: import("./phoneRollout").PhoneConversationVersion; promptMode: "compact" | "full";
       fallbackReason: string | null; promptHash: string; promptChars: number; reasoning: string; maxOutput: number },
@@ -178,8 +178,8 @@ export class SecretaryConversationEngine {
       this.report.model = labOverride.model;
     }
   }
-  record(type: string) {
-    this.report.events.push({ type, at: new Date().toISOString() });
+  record(type: string, detail?: { error?: ReturnType<typeof import("./navigationError").navigationError> }) {
+    this.report.events.push({ type, at: new Date().toISOString(), ...detail });
     if (this.report.events.length > 200) this.report.events.shift();
   }
   execute(name: string, raw: string, signal: AbortSignal) {

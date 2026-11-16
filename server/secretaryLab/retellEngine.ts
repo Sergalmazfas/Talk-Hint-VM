@@ -99,7 +99,7 @@ export class RetellEngineRegistry {
     phone?: boolean;
     onTranscript?: (id: string, turns: SpokenTurn[]) => Promise<void>;
     onFailure?: (id: string) => void;
-    onNoHuman?: (id: string, reason: NoHumanReason) => Promise<void>;
+    onNoHuman?: (id: string, reason: NoHumanReason, evidence?: PhoneLineGuard["evidence"]) => Promise<void>;
     telephoneTools?: (id: string) => TelephoneTools;
     createEngine?: (owner: string, instruction: string, id: string, personality?: PersonalityBinding) => SecretaryConversationEngine;
     bufferResponses?: (id: string) => boolean;
@@ -169,10 +169,13 @@ export class RetellEngineRegistry {
     // Permit only its exact still-current response/signal, never a stale generation.
     const directIvr = signal && entry?.directIvrResponse?.signal === signal &&
       entry.directIvrResponse.id === entry.pending && entry.abort?.signal === signal;
-    if (!this.options.phone || !entry || entry.closed || !ws || ws.readyState !== 1 ||
-      signal?.aborted || (entry.buffer && !entry.buffer.permitsTools() && !directIvr) ||
-      !/^[0-9*#]{1,5}$/.test(digits) || ws.bufferedAmount > 256 * 1024)
-      throw Error("Current telephone transport unavailable");
+    const reject = (code: string, retryable = false) =>
+      Object.assign(Error(`Current telephone transport unavailable: ${code}`), { code, delivery: "not_sent", retryable });
+    if (!this.options.phone || !entry || entry.closed || !ws || ws.readyState !== 1) throw reject("IVR_TRANSPORT_CLOSED");
+    if (signal?.aborted) throw reject("IVR_STALE_RESPONSE");
+    if (entry.buffer && !entry.buffer.permitsTools() && !directIvr) throw reject("IVR_RESPONSE_NOT_CURRENT");
+    if (!/^[0-9*#]{1,5}$/.test(digits)) throw reject("IVR_INVALID_DIGITS");
+    if (ws.bufferedAmount > 256 * 1024) throw reject("IVR_OUTPUT_BACKPRESSURE", true);
     if (entry.pending !== undefined && signal === entry.abort?.signal) {
       ws.send(JSON.stringify({ response_type: "response", response_id: entry.pending, content: "",
         content_complete: true, digit_to_press: digits }));
@@ -283,7 +286,7 @@ export class RetellEngineRegistry {
         } : {}),
         generate: (turns, signal, emit, reminder) => entry.engine.respond(turns, signal, emit, reminder),
         send: frame => entry.commandCompleted === (frame as any).response_id ? true : send(frame),
-        record: event => entry.engine.record(event),
+        record: (event, detail) => entry.engine.record(event, detail),
         onGeneration: (controller, id) => {
           entry.pending = id;
           // The same signal must guard IVR side effects and stale generations.
@@ -459,7 +462,7 @@ export class RetellEngineRegistry {
               send({ response_type: "agent_interrupt", interrupt_id: (entry.interruptSequence = (entry.interruptSequence ?? 0) + 1),
                 content: "", content_complete: true, end_call: true });
               // Durable task/SID lookup on the server also ends the actual PSTN leg.
-              void this.flush(entry.id).then(() => this.options.onNoHuman?.(entry.id, reason)).catch(() => {
+              void this.flush(entry.id).then(() => this.options.onNoHuman?.(entry.id, reason, entry.lineGuard?.evidence)).catch(() => {
                 entry.engine.record("no_human_hangup_failed");
               });
             });

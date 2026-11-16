@@ -136,6 +136,10 @@ function renderProcessLetterContent(report: any): { subject: string; body: strin
   return renderLegacyProcessLetter(report);
 }
 function renderLegacyProcessLetter(report: any): { subject: string; body: string } {
+  // Old persisted Secretary reports can contain the mode-notice envelope AND
+  // actual crew replies. Never tell the owner that no review ran in that case.
+  if (report.mode === "secretary" && (report.secretaryReview || report.team_review))
+    return { subject: "Секретарь · разбор звонка", body: "Разбор команды выполнен; подтверждение QA и ограничения приведены выше." };
   if (report.execution === "mode_analysis_not_connected")
     return { subject: report.letter.subject, body: [
       "ВОРОНКА", `Ваш звонок в ${report.mode ?? "неопределённом режиме"} зафиксирован; измерения не подключены.`,

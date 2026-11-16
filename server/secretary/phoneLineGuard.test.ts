@@ -90,7 +90,7 @@ describe("Phone voicemail / no-human guard — no real calls", () => {
     ws.frame({interaction_type:"update_only",turntaking:"user_turn",transcript:[{role:"user",content:announcement}]});
     await vi.advanceTimersByTimeAsync(mode === "skip" ? 1500 : 20000);
     expect(ws.sent.filter(f=>f.end_call)).toHaveLength(1);
-    expect(end).toHaveBeenCalledExactlyOnceWith("fixture-task",mode==="skip"?"voicemail_skip":"no_human_20s");
+    expect(end).toHaveBeenCalledExactlyOnceWith("fixture-task",mode==="skip"?"voicemail_skip":"no_human_20s",expect.objectContaining({rule:"terminal_voicemail_instruction"}));
     expect(ws.sent.some(f=>f.content)).toBe(false); expect(stream).not.toHaveBeenCalled(); registry.dispose();
   });
   it.each(["leave", undefined] as const)("one message then end, even without a model ending tool (%s)", async mode => {
@@ -113,7 +113,7 @@ describe("Phone voicemail / no-human guard — no real calls", () => {
     ws.frame({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:announcement}]});
     await vi.advanceTimersByTimeAsync(0);
     expect(ws.sent.some(f=>f.response_id===1&&f.end_call)).toBe(true);
-    await vi.advanceTimersByTimeAsync(1500); expect(end).toHaveBeenCalledExactlyOnceWith("task","voicemail_skip");
+    await vi.advanceTimersByTimeAsync(1500); expect(end).toHaveBeenCalledExactlyOnceWith("task","voicemail_skip",expect.objectContaining({rule:"terminal_voicemail_instruction"}));
     expect(ws.sent.some(f=>f.content)).toBe(false); expect(stream).not.toHaveBeenCalled(); registry.dispose();
   });
   it("leave sends one message after the silence gate and one end, no C bridge or duplicate message", async () => {
