@@ -5,6 +5,7 @@ import { proposedPlan, type ChatPlanAction } from "./plans";
 import { usablePhoneContext, type PhoneContext } from "./context";
 import { GooglePlacesSearch, PLACES_TOOL, placesInput, type PlacesSearch } from "./places";
 import { chatIntakeInstructions, chatProfessionData, INTAKE_TOOL_SCHEMA, intakeAssessmentSchema, intakeWarnings } from "./intake";
+import { PlanValidationError, planValidation, correctionFeedback, protectCorrection, type PlanValidation } from "./planValidation";
 
 // Owner-approved unification with Katya C. PREP's independent voice stage is unchanged.
 export const CHAT_MODEL = "gpt-6-sol";
@@ -50,6 +51,10 @@ Do not guess missing essentials. For Secretary require exact +1 phone; plan lang
 language (ask if unknown), not necessarily the UI language. Preserve corrected facts and all bans.
 Use propose_call_plan only when the plan is ready for review. Each sayAsk item is ONE question or ONE action;
 split bundled questions, preserving every fact and restriction. Unknown expected answers must be null.
+Tool arguments are FLAT plan fields with optional sibling intake, NOT {plan:{...}}.
+sayAsk has at most 15 items, each at most 500 characters; the whole plan is at most 12000 characters.
+Keep non-spoken facts and prohibitions in their dedicated fields, not redundant checklist entries.
+If the full task cannot fit losslessly, explain and ask about separately reviewed plans; never silently omit content.
 Keep plans lossless. Instructions up to 9000 characters use the normal preparation path;
 longer valid plans are preserved for the full-prompt fallback, never shortened silently. Explain that the card needs
 confirmation and a Secretary call additionally needs Start on the existing review screen.
@@ -60,7 +65,7 @@ export const PLAN_PROPOSAL_TOOL = {
   description: "Propose a call plan for explicit native owner review. No saving, approval or calling.",
   parameters: { ...CALL_PLAN_OPENAPI, properties: { ...CALL_PLAN_OPENAPI.properties, intake: INTAKE_TOOL_SCHEMA } }, strict: false,
 };
-export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction };
+export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction; validation?: PlanValidation };
 export type LoadedAttachment = { attachment: Attachment; bytes: Buffer };
 export interface ChatProvider {
   available(): boolean;
@@ -113,40 +118,68 @@ export class ResponsesChatProvider implements ChatProvider {
     }
     const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0 });
     // Same verified Responses transport/model as PREP, but NOT its volatile state.
-    // Only a data proposal, never an action executor. No retry after an ambiguous response.
-    let searches = 0, searchFailed = false;
-    for (let round = 0; round < 3; round++) {
+    // No transport/incomplete-response retries. One completed data-only proposal may be corrected.
+    let searches = 0, searchFailed = false, correctionUsed = false;
+    let correctionSource = "";
+    for (let round = 0; round < 4; round++) {
     const { data: stream, request_id } = await client.responses.create({
       model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +
         `\nApp UI language: ${["en", "ru", "es", "kk", "uk"].includes(intakeContext?.language ?? "") ? intakeContext!.language : "en"}.`, input,
       reasoning: { effort: "low" },
       max_output_tokens: 6000, stream: true, store: false,
-      tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed ? [PLACES_TOOL] : [])], parallel_tool_calls: false,
+      tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : [])], parallel_tool_calls: false,
     }, { signal, timeout: 80_000 }).withResponse();
     if (request_id) yield { requestId: request_id };
     let proposal: ChatPlanAction | undefined, hasText = false, search: { call_id: string; arguments: string } | undefined;
+    let invalid: PlanValidationError | undefined, proposalItem: any, continueRound = false;
     for await (const event of stream) {
       if (event.type === "response.output_text.delta") { hasText = true; yield { text: event.delta }; }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
-        if (event.item.name === "search_places" && this.places.available() && searches < 2 && !searchFailed && !search) {
+        if (event.item.name === "search_places" && this.places.available() && searches < 2 && !searchFailed && !search && !proposalItem && !correctionUsed) {
           search = { call_id: event.item.call_id, arguments: event.item.arguments };
           continue;
         }
-        if (event.item.name !== "propose_call_plan" || proposal) throw new ChatError("INVALID_PLAN_PROPOSAL", 422);
+        if (event.item.name !== "propose_call_plan" || proposalItem || search) throw new ChatError("INVALID_PLAN_PROPOSAL", 422);
+        proposalItem = event.item;
+        try {
         let args: unknown;
         try { args = JSON.parse(event.item.arguments); }
-        catch { throw new ChatError("INVALID_CALL_PLAN", 422); }
-        if (!args || typeof args !== "object" || Array.isArray(args)) throw new ChatError("INVALID_CALL_PLAN", 422);
+        catch { throw new PlanValidationError(planValidation("json")); }
+        if (!args || typeof args !== "object" || Array.isArray(args)) throw new PlanValidationError(planValidation("json"));
         const { intake, ...plan } = args as Record<string, unknown>;
         proposal = proposedPlan({ ...plan, intakeOrigin: "app_chat" });
+        if (correctionUsed) protectCorrection(correctionSource, proposal.plan);
         const assessment = intake === undefined ? undefined : intakeAssessmentSchema.safeParse(intake);
-        if (assessment && !assessment.success) throw new ChatError("INVALID_INTAKE_ASSESSMENT", 422);
+        if (assessment && !assessment.success) throw new PlanValidationError(planValidation("intake", assessment.error.issues));
         proposal.intake = assessment?.data;
         proposal.warnings = intakeWarnings(proposal.plan, proposal.intake,
           limitedHistory(history).filter(m => m.role === "user").map(m => m.text), intakeContext?.professionCard);
+        } catch (e) {
+          proposal = undefined;
+          if (e instanceof PlanValidationError) invalid = e;
+          else if (e instanceof ChatError && ["SECRETARY_PHONE_REQUIRED", "PLAN_CHECKLIST_REQUIRED"].includes(e.code))
+            invalid = new PlanValidationError({ phase: "schema", issueCount: 1, issues: [{
+              path: e.code === "SECRETARY_PHONE_REQUIRED" ? "targetPhone" : "sayAsk",
+              code: e.code === "SECRETARY_PHONE_REQUIRED" ? "verified_us_phone_required" : "nonempty_checklist_required",
+            }] });
+          else throw e;
+          // Persist safe evidence even if the transport ends before response.completed.
+          yield { validation: invalid.validation };
+        }
       }
       if (event.type === "response.completed") {
+        if (invalid) {
+          yield { usage: event.response.usage };
+          // Only a completed, identified proposal can receive format feedback, at most once.
+          if (correctionUsed || !proposalItem?.call_id) throw invalid;
+          correctionUsed = true;
+          correctionSource = proposalItem.arguments;
+          input.push(...(event.response.output ?? [proposalItem]), { type: "function_call_output",
+            call_id: proposalItem.call_id, output: correctionFeedback(invalid.validation) });
+          continueRound = true;
+          continue;
+        }
         if (search) {
           if (proposal) throw new ChatError("INVALID_PLAN_PROPOSAL", 422);
           searches++;
@@ -161,6 +194,7 @@ export class ResponsesChatProvider implements ChatProvider {
           input.push(...event.response.output, { type: "function_call_output",
             call_id: search.call_id, output: JSON.stringify(output) });
           yield { usage: event.response.usage };
+          continueRound = true;
           continue;
         }
         if (proposal) {
@@ -173,7 +207,7 @@ export class ResponsesChatProvider implements ChatProvider {
       if (event.type === "response.incomplete" || event.type === "response.failed" || event.type === "error")
         throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
     }
-    if (!search) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
+    if (!continueRound) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
     }
     throw new ChatError("CHAT_TOOL_LIMIT", 422);
   }

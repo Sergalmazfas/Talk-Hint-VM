@@ -5,6 +5,7 @@ import { ChatError, attachmentBytes, safeName, hash, publicAttachment,
 import { type ChatRepository } from "./repository";
 import { CHAT_MODEL, type ChatProvider, type LoadedAttachment } from "./provider";
 import { nativePlanBackend, type ChatPlanBackend, type ChatPlanAction } from "./plans";
+import { PlanValidationError, planFailureText, type PlanValidation } from "./planValidation";
 import { GooglePlacesSearch } from "./places";
 import type { PhoneContext } from "./context";
 import type { ChatResults } from "./results";
@@ -108,7 +109,7 @@ export class ChatService {
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
-    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction } = { model: CHAT_MODEL };
+    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: PlanValidation[] } = { model: CHAT_MODEL };
     try {
       const history = (await this.repo.messages(user, conversation, undefined, admin)).messages.filter(m => m.sequence <= userSequence);
       const loaded: LoadedAttachment[] = [];
@@ -125,6 +126,11 @@ export class ChatService {
         { language, professionCard })) {
         abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
+        if (event.validation) {
+          (evidence.validation ??= []).push(event.validation);
+          console.warn("[Chat1A] plan validation", { requestId: evidence.requestId, messageId: reply,
+            conversationId: conversation, validation: event.validation });
+        }
         if (event.usage) {
           // Multiple tool rounds are separately billable; retain all usage, not just the last round.
           const usage = event.usage as any;
@@ -158,7 +164,17 @@ export class ChatService {
       const code = e instanceof ChatError ? e.code : wasAborted ? "GENERATION_INTERRUPTED" : "MODEL_REQUEST_FAILED";
       // No provider bodies, keys, private text or attachments in logs.
       console.warn("[Chat1A] response stopped", { code, status: typeof e?.status === "number" ? e.status : undefined,
-        requestId: typeof e?.request_id === "string" ? e.request_id : evidence.requestId });
+        requestId: typeof e?.request_id === "string" ? e.request_id : evidence.requestId,
+        ...(e instanceof PlanValidationError ? { messageId: reply, conversationId: conversation, validation: e.validation } : {}) });
+      const rejectedPlan = e instanceof PlanValidationError ? e.validation : evidence.validation?.at(-1);
+      if (rejectedPlan && !evidence.action) {
+        if (e instanceof PlanValidationError && evidence.validation?.at(-1) !== e.validation)
+          (evidence.validation ??= []).push(e.validation);
+        // Keep the real failure state/code; a legacy client can still display this text.
+        text += `${text ? "\n\n" : ""}${planFailureText(language, rejectedPlan, code)}`;
+        await this.repo.save(user, reply, text, "failed", code, evidence);
+        return;
+      }
       await this.repo.save(user, reply, text, text ? "interrupted" : "failed", code, evidence);
     } finally { clearTimeout(deadline); }
   }

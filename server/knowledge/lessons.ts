@@ -6,6 +6,14 @@ export type KnowledgeLesson = {
 };
 /** Engineering records, not automatic changes to live prompts or employee skills. No personal transcripts. */
 export const recordedLessons: KnowledgeLesson[] = [
+  { id: "chat-plan-validation-evidence", section: "chat_intake", date: "2026-11-16", case: "1818 Park — карточка в чате",
+    status: "proposed", happened: "Опрос завершался, но пять предложений плана отклонены INVALID_CALL_PLAN до карточки.",
+    cause: "Серверная проверка предложения; конкретные поля исторических отказов не сохранены.",
+    corrected: "Dev: безопасные пути/коды ошибок, одна корректировка только завершённого предложения, понятный отказ при неудаче; номер/исполнитель/язык/запреты защищены.",
+    commit: null,
+    check: "Офлайн невалидные предложения → безопасные причины → ограниченная корректировка формата или понятный отказ; без запуска.",
+    sources: ["server/chat/plans.ts", "server/chat/provider.ts", "server/chat/service.ts"],
+    note: "Совместимость JSON с прежним iOS не доказывает создание карточки. Ремонт в Dev; Publish — отдельно владельцем." },
   { id: "ivr-menu-message", section: "katya", date: "2026-11-16", case: "1818 Park",
     status: "proposed", happened: "Фраза leave a message в продолжении меню вызвала voicemail_skip.",
     cause: "Пункт IVR был принят за вход в автоответчик.", corrected: "Меню и явный mailbox различаются; сомнение означает слушать.",

@@ -2,6 +2,7 @@ import { callPlanSchema, checklistCallPlan, secretaryInstruction, type CallPlan 
 import { planHash } from "../callPlans/store";
 import { ChatError } from "./contracts";
 import type { IntakeAssessment, IntakeWarning } from "./intake";
+import { PlanValidationError, planValidation } from "./planValidation";
 
 /** A model may propose data, never approve it or acquire a dialing capability. */
 export type ChatPlanAction = {
@@ -15,7 +16,7 @@ export type ChatPlanAction = {
 };
 export function proposedPlan(raw: unknown): ChatPlanAction {
   const parsed = callPlanSchema.safeParse(raw);
-  if (!parsed.success) throw new ChatError("INVALID_CALL_PLAN", 422);
+  if (!parsed.success) throw new PlanValidationError(planValidation("schema", parsed.error.issues));
   const plan = checklistCallPlan(parsed.data);
   if (!plan.sayAsk.length) throw new ChatError("PLAN_CHECKLIST_REQUIRED", 422);
   // Do not truncate or silently discard restrictions to fit Secretary's existing limit.

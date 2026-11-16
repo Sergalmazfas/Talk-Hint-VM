@@ -113,13 +113,14 @@ export class ChatRepository {
     return !!r.rowCount;
   }
   async save(user: string, id: string, text: string, status: string, errorCode: string | null = null,
-    evidence: { model?: string; requestId?: string; usage?: unknown; action?: ChatPlanAction } = {}) {
+    evidence: { model?: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: unknown[] } = {}) {
     const r = await this.pool.query(`UPDATE chat_messages SET text=$3,status=$4,error_code=$5,updated_at=now(),
       model=COALESCE($6,model),provider_request_id=COALESCE($7,provider_request_id),usage=COALESCE($8::jsonb,usage),
       action=COALESCE($9::jsonb,action)
       WHERE id=$1 AND user_id=$2 AND status IN ('queued','generating') AND lease_until>now() RETURNING id`,
       [id, user, text, status, errorCode, evidence.model || null, evidence.requestId || null,
-      evidence.usage ? JSON.stringify(evidence.usage) : null,
+      evidence.validation?.length ? JSON.stringify({ ...(evidence.usage as object ?? {}), validation: evidence.validation })
+        : evidence.usage ? JSON.stringify(evidence.usage) : null,
       evidence.action ? JSON.stringify(evidence.action) : null]);
     if (!r.rowCount) throw new ChatError("GENERATION_LEASE_LOST");
   }
