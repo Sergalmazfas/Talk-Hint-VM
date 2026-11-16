@@ -42,8 +42,10 @@ export const recordedLessons: KnowledgeLesson[] = [
   { id: "intake-unknown", section: "chat_intake", date: "2026-11-16", case: "Chase / 1818 Park",
     status: "proposed", happened: "Карточка могла появиться с неизвестными существенными ответами. Срок аренды спросили, но не уточнили неоднозначный ответ.",
     cause: "Стандарт послезвонковой команды не передавался чату; структурная проверка не проверяла полноту опроса.",
-    corrected: null, commit: null, check: "Пять контрольных диалогов; срок отдельно от въезда, язык один раз, один пункт — один вопрос.",
-    sources: ["server/chat/provider.ts", "shared/teamReview.ts"], note: "Текущее Dev-задание; до публикации не считать исправленным в production." },
+    corrected: "Dev: общий каталог подключён до плана; отдельные вопросы, переспрос неоднозначности и мягкие предупреждения.",
+    commit: "1b0ac391130ebf1ac3ec3684b2d1f1ec04c4b156",
+    check: "Пять реальных текстовых диалогов; срок отдельно от въезда, язык один раз; отдельная проверка неоднозначного ответа.",
+    sources: ["server/chat/provider.ts", "shared/teamReview.ts", "docs/chat-intake-dev-review.md"], note: "397 целевых тестов пройдены. До Publish не считать исправленным в production; iOS проверяется Клавдием отдельно." },
   { id: "native-fast-path", section: "build", date: "2026-11-13", case: "Передача Клавдию на Mac",
     status: "proposed", happened: "Повторные полные gate и отдельные Dev-сборки растягивали небольшие исправления.",
     cause: "Проверки не были соразмерны изменённому поведению.",
@@ -53,8 +55,10 @@ export const recordedLessons: KnowledgeLesson[] = [
   { id: "hint-intake-standard", section: "hint", date: "2026-11-16", case: "Общий опрос для Hint",
     status: "proposed", happened: "Паша проверял стандарт после звонка; чат до звонка его не получал.",
     cause: "Разные источники требований на входе и в разборе.",
-    corrected: null, commit: null, check: "Hint получает ожидаемые вопросы и готовые ответы владельца, а не сценарий представления Кати.",
-    sources: ["server/callLab/teamReview.ts", "shared/teamReview.ts"], note: "Подключение каталога в Dev; поведение подсказок в звонке не меняется." },
+    corrected: "Dev: чат читает тот же стандарт, что послезвонковая команда.",
+    commit: "1b0ac391130ebf1ac3ec3684b2d1f1ec04c4b156",
+    check: "Hint получает ожидаемые вопросы и готовые ответы владельца, а не сценарий представления Кати.",
+    sources: ["server/callLab/teamReview.ts", "shared/teamReview.ts"], note: "Проверены Chase, USCIS и врач. До Publish каталог в Dev; поведение подсказок в звонке не меняется." },
 ];
 
 /** Runs only inside the existing owner-scoped review pipeline. No new models, mail or code changes. */
