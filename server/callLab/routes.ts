@@ -8,8 +8,26 @@ import { hintWatchdogStatus } from "./watchdog";
 import { hintDailyStatus } from "./dailyReport";
 import { labStartupStatus, labStartsPaused, safeLabError } from "./startup";
 import { labControlPage } from "./controlPage";
+import { recordedLessons } from "../knowledge/lessons";
+import { knowledgePage } from "../knowledge/page";
 
 export function registerCallLabRoutes(app: Express) {
+  for (const path of ["/admin/knowledge", "/api/admin/knowledge"]) {
+    app.get(path, requireBenchmarkAdmin, async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      if (!pool) return res.status(503).json({ error: "Database unavailable" });
+      const owner = String((req as any).user?.id ?? "");
+      if (!owner) return res.status(403).json({ error: "Owner required" });
+      try {
+        const rows = await pool.query(`SELECT result->'knowledge_lesson' AS lesson FROM call_lab_jobs
+          WHERE owner_id=$1 AND environment=$2 AND result->'knowledge_lesson' IS NOT NULL
+          AND result->'knowledge_lesson'<>'null'::jsonb ORDER BY updated_at DESC LIMIT 200`,
+        [owner, labConfiguration().environment]);
+        const lessons = [...recordedLessons, ...rows.rows.map(r => r.lesson)];
+        return path === "/admin/knowledge" ? res.type("html").send(knowledgePage(lessons)) : res.json({ lessons });
+      } catch { return res.status(503).json({ error: "KNOWLEDGE_UNAVAILABLE" }); }
+    });
+  }
   const flags = () => ({
     enabled: process.env.LAB_ENABLED === "true",
     targetMatches: process.env.LAB_TARGET_ENVIRONMENT === labConfiguration().environment,

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ChatError, hash, type MessageInput, type Message, type Attachment } from "./contracts";
 import { proposedPlan, type ChatPlanAction } from "./plans";
 import { explicitVoiceApproval } from "./voicePlan";
+import { professionCardFromProfile } from "../../shared/taskIntake";
 
 function camel(row: any): any {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [
@@ -16,6 +17,10 @@ function publicMessage(row: any): Message {
 }
 export class ChatRepository {
   constructor(private pool: Pool) {}
+  async professionCard(user: string) {
+    const r = await this.pool.query("SELECT user_context FROM users WHERE id=$1", [user]);
+    return professionCardFromProfile(r.rows[0]?.user_context);
+  }
   private async transaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     const c = await this.pool.connect();
     try { await c.query("BEGIN"); const result = await fn(c); await c.query("COMMIT"); return result; }
@@ -139,7 +144,7 @@ export class ChatRepository {
       if (later.rowCount) throw new ChatError("PLAN_STALE");
       if (row.action.status !== "confirmed") {
         const result = await apply(checked);
-        row.action = { ...checked, status: "confirmed", result };
+        row.action = { ...checked, intake: row.action.intake, warnings: row.action.warnings, status: "confirmed", result };
         await c.query("UPDATE chat_messages SET action=$3::jsonb,updated_at=now() WHERE user_id=$1 AND id=$2",
           [user, message, JSON.stringify(row.action)]);
         if (approvalText !== undefined) {

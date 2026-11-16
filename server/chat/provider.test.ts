@@ -5,6 +5,7 @@ vi.mock("openai", () => ({ default: class {
   constructor(options: unknown) { mocks.options(options); }
 } }));
 import { ResponsesChatProvider, CHAT_MODEL, CHAT_VOICE_INSTRUCTIONS, CHAT_INSTRUCTIONS } from "./provider";
+import { chatIntakeInstructions } from "./intake";
 const planFixture = { goal: "Ask price", ownerFacts: [], sayAsk: ["Ask price"],
   expectedQuestions: [], unknowns: [], disclosurePolicy: { allowed: [], forbidden: ["Do not pay"] },
   language: "en", executor: "hint" };
@@ -22,7 +23,7 @@ describe("Chat 1A real transport contract (network mocked)", () => {
     const body = mocks.create.mock.calls[0][0];
     expect(body.model).toBe(CHAT_MODEL);
     expect(body.input).toEqual([{ role: "user", content: "Hola" }]);
-    expect(body.instructions).toBe(CHAT_INSTRUCTIONS + CHAT_VOICE_INSTRUCTIONS);
+    expect(body.instructions).toBe(CHAT_INSTRUCTIONS + CHAT_VOICE_INSTRUCTIONS + chatIntakeInstructions(true) + "\nApp UI language: en.");
     expect(body.tools.map(t => t.name)).toEqual(["propose_call_plan"]);
     expect(body.stream).toBe(true);
   });
@@ -63,7 +64,7 @@ describe("Chat 1A real transport contract (network mocked)", () => {
     const events = [];
     for await (const event of new ResponsesChatProvider().generate([], [], new AbortController().signal)) events.push(event);
     expect(events[0]).toEqual({ text: planFixture.goal });
-    expect(events[1].action?.plan).toEqual(planFixture);
+    expect(events[1].action?.plan).toEqual({ ...planFixture, intakeOrigin: "app_chat" });
     expect(events[1].action?.status).toBe("proposed");
     expect(events.at(-1)?.complete).toBe(true);
   });

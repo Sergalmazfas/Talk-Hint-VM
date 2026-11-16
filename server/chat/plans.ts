@@ -1,12 +1,15 @@
 import { callPlanSchema, checklistCallPlan, secretaryInstruction, type CallPlan } from "../../shared/callPlan";
 import { planHash } from "../callPlans/store";
 import { ChatError } from "./contracts";
+import type { IntakeAssessment, IntakeWarning } from "./intake";
 
 /** A model may propose data, never approve it or acquire a dialing capability. */
 export type ChatPlanAction = {
   plan: CallPlan;
   planHash: string;
   status: "proposed" | "confirmed";
+  intake?: IntakeAssessment;
+  warnings?: IntakeWarning[];
   voiceReadback?: { offset: number; length: number };
   result?: { id?: string; status?: string; expiresAt?: string; taskId?: string };
 };

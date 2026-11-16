@@ -17,6 +17,7 @@ import { labActionReports, secretaryActionReport, reportDelivery } from "../team
 import { reviewSecretaryCall } from "../aiCrew/secretaryAutomation";
 import { runHintTeamReview } from "./teamReview";
 import { teamMailHeader } from "../../shared/teamReview";
+import { lessonFromReview } from "../knowledge/lessons";
 
 const environment = () => process.env.NODE_ENV === "production" ? "production" : "development";
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -170,6 +171,7 @@ export async function hintLabTick(pool: Pool, dependencies: {
       // This pipeline is scoped to the owner's personal calls. An ordinary
       // failure/QA return may also enter the daily digest, never replace mail.
       result.action_delivery = result.action_summary_delivery === "immediate" ? "immediate" : "per_call";
+      result.knowledge_lesson = lessonFromReview("hint", source, result);
       await store.finish(key, source, result);
       // Existing per-call execution journal, not an independent product catalogue.
       const decisions = result.product_followup.issues.filter((i: any) => i.decision === "awaiting_owner").length;
@@ -235,6 +237,7 @@ export async function hintLabTick(pool: Pool, dependencies: {
             if (review.teamReview) notice.team_review = review.teamReview;
             if (notice.team_review) notice.email_header = teamMailHeader(notice);
             notice.codeVersion = recordedCallVersion(call);
+            notice.knowledge_lesson = lessonFromReview("katya", call, notice);
             // Maria is the descriptive recipient; do not silently run an extra product-model request.
             await store.finish(job.key, null, notice);
             // Existing analysis only; no new agents/model/mail sends. Chat read

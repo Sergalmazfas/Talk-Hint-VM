@@ -153,6 +153,7 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Chat 1A PostgreSQL durabilit
     const action = proposedPlan({ goal: "Ask total price, maximum $400", ownerFacts: [],
       sayAsk: ["Ask total price"], expectedQuestions: [{ q: "Number?", answer: null }], unknowns: [],
       disclosurePolicy: { allowed: [], forbidden: ["Do not pay"] }, language: "en", executor: "hint" });
+    action.warnings = [{ field: "leaseDuration", labels: { ru: "Срок аренды", en: "Lease duration" }, reason: "missing" }];
     await repo.claim(owner, sent.reply.id);
     await repo.save(owner, sent.reply.id, "Please review", "complete", null, { action });
     const fresh = new ChatRepository(pool);
@@ -165,6 +166,7 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Chat 1A PostgreSQL durabilit
       fresh.confirmPlan(owner, c.id, sent.reply.id, action.planHash, apply)));
     expect(saves).toBe(1);
     expect(confirmed.every(m => m.action?.status === "confirmed")).toBe(true);
+    expect(confirmed.every(m => m.action?.warnings?.[0]?.field === "leaseDuration")).toBe(true);
     await new ChatRepository(pool).confirmPlan(owner, c.id, sent.reply.id, action.planHash, apply);
     expect(saves).toBe(1);
     const correction = await repo.accept(owner, c.id, input("Correction: maximum $350"), true);

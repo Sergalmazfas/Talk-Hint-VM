@@ -1,24 +1,15 @@
 import { z } from "zod";
+import { actionStandards, destinationStandards } from "./intakeCatalog";
 
 /** Owner-approved post-call contracts. Never used by the telephone engines. */
 export const teamStandards = {
   secretary: {
     required: ["кому звоним + номер", "язык", "каждый пункт короткий, одна мысль",
       "запреты отдельно от вопросов", "политика автоответчика", "ожидаемый результат"],
-    by_type: {
-      purchase: ["что", "количество", "бюджет", "новое/б/у", "доставка/самовывоз"],
-      ask: ["конкретные вопросы", "что считать ответом"],
-      booking: ["даты", "время", "на кого", "что подтвердить"],
-      negotiate: ["цель", "нижняя граница", "на что можно согласиться"],
-    },
+    by_type: actionStandards,
   },
   hint: { required: ["кому звоню и зачем", "ожидаемый результат", "ключевые факты",
-    "первая фраза готова до звонка", "язык"], by_type: {
-      purchase: ["что", "количество", "бюджет", "новое/б/у", "доставка/самовывоз"],
-      ask: ["конкретные вопросы", "что считать ответом"],
-      booking: ["даты", "время", "на кого", "что подтвердить"],
-      negotiate: ["цель", "нижняя граница", "на что можно согласиться"],
-    } },
+    "первая фраза готова до звонка", "язык"], by_type: actionStandards },
 };
 export const professionStandards = {
   driver: { tires: ["ось", "позиция", "размер", "новые/б/у", "бюджет", "тягач/трейлер"],
@@ -27,7 +18,7 @@ export const professionStandards = {
 };
 export function standardsFor(mode: "secretary" | "hint", source: any) {
   const card = source?.profession_card;
-  return { general: teamStandards[mode], profession: card ? { ...card,
+  return { general: teamStandards[mode], destinations: destinationStandards, profession: card ? { ...card,
     by_type: card.requirements ?? professionStandards[card.profession as keyof typeof professionStandards] ?? {} } : null,
     rule: "Общий стандарт по действию для всех. Только явная карточка профессии из профиля добавляет профессиональный слой. Нет карточки — только общий; профессию не угадывать." };
 }

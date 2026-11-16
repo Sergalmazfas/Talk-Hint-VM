@@ -120,7 +120,9 @@ export class ChatService {
         savedReview = { summary: report.secretary_summary, review: report.secretaryReview };
       }
       abort.signal.throwIfAborted();
-      for await (const event of this.provider.generate(history, loaded, abort.signal, context, savedReview, voice)) {
+      const professionCard = await this.repo.professionCard?.(user);
+      for await (const event of this.provider.generate(history, loaded, abort.signal, context, savedReview, voice,
+        { language, professionCard })) {
         abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
         if (event.usage) {
