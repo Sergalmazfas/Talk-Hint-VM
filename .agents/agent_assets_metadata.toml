@@ -5269,3 +5269,31 @@ mtime_ms = 1794629678432
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/cbd36326-4fe3-46c0-ab4b-8beb4c58d130/aa8b8d76-fc44-4d30-bd71-eb6d23d9a297"
 storage_version_token = "1794629729597442"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "fneu84wT1-m9L6rEZxeax"
+uri = "file://generated-artifacts/TalkHint_Chat_Intake_Dev_Report.txt"
+type = "text"
+title = "TalkHint — отчёт об опросе чата и знаниях"
+description = "Что изменено, реальные вопросы пяти сценариев, карточки, проверки, ограничения и передача Клавдию."
+logical_id = "e56f1ffa-7c0d-47cb-8d46-23452d6c5f96"
+content_hash = "sha256:3550d65336e0507732d69403e0c2016007ba2548c6a020ccac73857fc6f9764c"
+size = 13762
+mtime_ms = 1794862924081
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e56f1ffa-7c0d-47cb-8d46-23452d6c5f96/7452fbad-3440-4bff-9ed3-ac24f19fc3b7"
+storage_version_token = "1794862990809485"
+content_type = "text/plain"
+
+[[outputs]]
+id = "6pmU2OG2aqldf2syhaNzo"
+uri = "file://generated-artifacts/chat-intake-real-evidence.json"
+type = "unspecified"
+title = "Реальные AI-прогоны — вопросы, карточки и usage"
+description = "Исходные и исправленные результаты, финальные пять диалогов, проверка неоднозначности, request IDs и фактические токены. Данные тестовые; звонков не было."
+logical_id = "b029d96a-f017-4e88-9d5c-1e62fb836ca6"
+content_hash = "sha256:f04fe831665128b570ce385f2d70078a128498d4260020500b472a248729215b"
+size = 210808
+mtime_ms = 1794862924075
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b029d96a-f017-4e88-9d5c-1e62fb836ca6/10bcd88d-cc5c-46e0-8f3b-26d82a6962e8"
+storage_version_token = "1794862991634755"
+content_type = "application/octet-stream"
