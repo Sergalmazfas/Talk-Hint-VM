@@ -32,3 +32,14 @@ Future empty teams belong in a separate «Планы» block; the future secreta
 **Why:** The owner explicitly separated future teams from actual employees.
 
 **How to apply:** Keep this a display distinction, without removing model records. The current review and ZIP requirements are in [Правила v3 — порядок проверки](stage-review-policy.md).
+
+Backward-compatible API fields do not prove that an older installed client can
+complete the whole chat → proposal → confirmation workflow.
+
+**Why:** The decoder tolerated additive fields, yet production rejected model
+proposals before returning any card. Successful short model dialogues did not
+establish readiness for an existing long conversation.
+
+**How to apply:** Separate wire compatibility from server generation and task
+creation. Check persisted action/status and sanitized validation evidence before
+recommending an iOS rebuild or claiming that the end-to-end path works.
