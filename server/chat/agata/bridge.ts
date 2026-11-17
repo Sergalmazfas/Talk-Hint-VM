@@ -160,7 +160,8 @@ export class AgataBridge {
     void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(error => {
       if (this.stopped || epoch !== this.epoch) return;
       this.trace?.failure("chat_response", error);
-      if (error instanceof ChatError && recoverableVoiceFailure(error.code))
+      if (error instanceof ChatError && (recoverableVoiceFailure(error.code) ||
+        ["CHAT_BUSY", "CHAT_RATE_LIMIT"].includes(error.code)))
         return this.responseFailed(response, epoch, error.code).catch(() => this.finish("chat_response_failed"));
       return this.finish("chat_response_failed");
     });

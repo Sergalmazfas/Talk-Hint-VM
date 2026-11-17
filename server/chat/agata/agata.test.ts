@@ -224,6 +224,19 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     expect(f.chat.send).toHaveBeenCalledTimes(1);
     await f.bridge.finish("test_end");
   });
+  it.each(["CHAT_BUSY","CHAT_RATE_LIMIT"])("does not hang up the entire conversation for recoverable admission %s",async code=>{
+    const f=fixture();
+    f.chat.send.mockRejectedValue(new ChatError(code,409));
+    await f.bridge.event({interaction_type:"response_required",response_id:1,
+      transcript:[{role:"user",content:"Hello"}]});
+    await pause();
+    expect(f.state.lastResponseError).toEqual({code,responseId:1});
+    expect(f.events().some(e=>e.content===voiceFailureNotice("ru"))).toBe(true);
+    expect(f.events().some(e=>e.end_call===true)).toBe(false);
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    await f.bridge.finish("test_end");
+  });
   it("does not send a late failure notice after the owner has closed the session",async()=>{
     const f=fixture();
     let release=()=>{};
