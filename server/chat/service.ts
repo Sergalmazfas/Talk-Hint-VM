@@ -16,6 +16,7 @@ import type { AgataRuntime } from "./agata/runtime";
 import type { ChatRoundMeter } from "./roundMeter";
 import { ChatModelResponseError, modelFailure, recoverableVoiceFailure, voiceFailureNotice, type ModelFailure } from "./modelFailure";
 import { memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
+import type { SavedToolDiagnostic } from "./memory/toolPolicy";
 
 export class ChatService {
   results?: ChatResults;
@@ -121,7 +122,7 @@ export class ChatService {
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
-    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation[]; modelFailure?: ModelFailure } = { model: CHAT_MODEL };
+    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation[]; modelFailure?: ModelFailure; toolDiagnostics?: SavedToolDiagnostic[] } = { model: CHAT_MODEL };
     try {
       // Admin access to the separate crew screen is not permission to inject
       // internal reviews into ordinary chat/Agata model context.
@@ -132,7 +133,11 @@ export class ChatService {
       const professionCard = await this.repo.professionCard?.(user);
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
         { language, professionCard, personalHistory: this.repo.personalHistory?.(user, conversation, reply,
-          history.find(m => m.sequence === userSequence)?.id) }, meter)) {
+          history.find(m => m.sequence === userSequence)?.id),
+          onToolDiagnostic: diagnostic => {
+            (evidence.toolDiagnostics ??= []).push(diagnostic);
+            console.info("[Chat1A] saved tool", { conversationId: conversation, messageId: reply, ...diagnostic });
+          } }, meter)) {
         abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
         if (event.validation) {

@@ -65,7 +65,7 @@ describe("history tools share the existing Responses path (no paid calls)", () =
     const output = last.input.find((m: any) => m.type === "function_call_output").output;
     expect(output).toContain("HISTORY_UNAVAILABLE");
     expect(output).not.toContain("PRIVATE_DATABASE");
-    expect(last.tools.map((t: any) => t.name)).toEqual(["propose_call_plan"]);
+    expect(last.tools.map((t: any) => t.name)).toEqual(["propose_call_plan", "propose_memory_change"]);
     expect(read).toHaveBeenCalledOnce();
   });
   it("bounds history rounds and reserves/settles every metered model round", async () => {
@@ -80,7 +80,7 @@ describe("history tools share the existing Responses path (no paid calls)", () =
     expect(read).toHaveBeenCalledTimes(3);
     expect(meter.reserve).toHaveBeenCalledTimes(4);
     expect(meter.settle).toHaveBeenCalledTimes(4);
-    expect(mock.create.mock.calls[3][0].tools.map((t: any) => t.name)).toEqual(["propose_call_plan"]);
+    expect(mock.create.mock.calls[3][0].tools.map((t: any) => t.name)).toEqual(["propose_call_plan", "propose_memory_change"]);
   });
   it("honors cancellation during history lookup without another model round", async () => {
     vi.stubEnv("OPENAI_API_KEY", "mock");

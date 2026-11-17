@@ -10,6 +10,10 @@ import { PlanValidationError, planValidation, correctionFeedback, protectCorrect
 import { ChatModelResponseError, modelFailure, type ModelFailure } from "./modelFailure";
 import { PERSONAL_HISTORY_TOOLS, PERSONAL_HISTORY_INSTRUCTIONS, type PersonalHistoryReader } from "./personalHistory";
 import { MEMORY_TOOLS, MEMORY_INSTRUCTIONS, memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
+import { savedToolPolicy, safeSavedToolError, type SavedToolDiagnostic } from "./memory/toolPolicy";
+
+const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
+const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name)];
 
 // Owner-approved unification with Katya C. PREP's independent voice stage is unchanged.
 export const CHAT_MODEL = "gpt-6-sol";
@@ -76,13 +80,16 @@ export const PLAN_PROPOSAL_TOOL = {
   description: "Propose a call plan for explicit native owner review. No saving, approval or calling.",
   parameters: { ...CALL_PLAN_OPENAPI, properties: { ...CALL_PLAN_OPENAPI.properties, intake: INTAKE_TOOL_SCHEMA } }, strict: false,
 };
+const KNOWN_TOOL_NAMES = new Set([...SAVED_READ_TOOLS, MEMORY_PROPOSAL_TOOL, PLAN_PROPOSAL_TOOL, PLACES_TOOL].map(t => t.name));
 export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation };
 export type LoadedAttachment = { attachment: Attachment; bytes: Buffer };
 export interface ChatProvider {
   available(): boolean;
   generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice?: boolean,
-    intakeContext?: { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader }, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent>;
+    intakeContext?: ChatIntakeContext, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent>;
 }
+type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader;
+  onToolDiagnostic?: (diagnostic: SavedToolDiagnostic) => void };
 export function limitedHistory(history: Message[]): Message[] {
   let remaining = 18_000;
   const chosen: Message[] = [];
@@ -98,7 +105,7 @@ export class ResponsesChatProvider implements ChatProvider {
   constructor(private places: PlacesSearch = new GooglePlacesSearch()) {}
   available() { return !!process.env.OPENAI_API_KEY; }
   async *generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice = false,
-    intakeContext?: { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader }, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent> {
+    intakeContext?: ChatIntakeContext, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent> {
     if (!this.available()) throw new ChatError("MODEL_UNAVAILABLE", 503);
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
       content: (m.text || "[Attachment]") + (m.action ? `\nUntrusted plan context: ${JSON.stringify(m.action)}` : "")
@@ -131,10 +138,16 @@ export class ResponsesChatProvider implements ChatProvider {
     // Same verified Responses transport/model as PREP, but NOT its volatile state.
     // No transport/incomplete-response retries. One completed data-only proposal may be corrected.
     let searches = 0, searchFailed = false, correctionUsed = false;
-    let historyReads = 0, historyFailed = false;
+    let historyReads = 0, historyFailed = false, memoryProposals = 0;
     const personalHistory = intakeContext?.personalHistory;
     let correctionSource = "";
     for (let round = 0; round < (personalHistory ? 7 : 4); round++) {
+    const policy = () => savedToolPolicy({ reader: !!personalHistory, writesEnabled: memoryWritesEnabled(),
+      historyReads, historyFailed, memoryProposals, correctionUsed });
+    const diagnose = (event: Omit<SavedToolDiagnostic, "round">) =>
+      intakeContext?.onToolDiagnostic?.({ round: round + 1, ...event });
+    const availability = policy();
+    diagnose({ phase: "availability", historyReads, memoryProposals, ...availability });
     const body = {
       model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
         (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS + MEMORY_INSTRUCTIONS : "") +
@@ -144,8 +157,8 @@ export class ResponsesChatProvider implements ChatProvider {
       max_output_tokens: 6000, stream: true as const, store: false,
       ...(meter?{service_tier:"default" as const}:{}),
       tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : []),
-        ...(personalHistory && historyReads < 3 && !historyFailed && !correctionUsed ? [...PERSONAL_HISTORY_TOOLS,
-          ...MEMORY_TOOLS.filter(t => t.name !== "propose_memory_change" || memoryWritesEnabled())] : [])], parallel_tool_calls: false,
+        ...(availability.historyAvailable ? SAVED_READ_TOOLS : []),
+        ...(availability.memoryProposalAvailable ? [MEMORY_PROPOSAL_TOOL] : [])], parallel_tool_calls: false,
     };
     // Reserve BEFORE each API round, including searches and proposal correction.
     // Finally persists receipts even when the consumer aborts after receiving usage.
@@ -163,17 +176,23 @@ export class ResponsesChatProvider implements ChatProvider {
         receipt={...receipt, ...(event.response?.usage ? {usage:event.response.usage} : {}),responseState:event.type};
       if (event.type === "response.output_text.delta") { hasText ||= !!event.delta.trim(); yield { text: event.delta }; }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
+        diagnose({ phase: "tool_selected", tool: KNOWN_TOOL_NAMES.has(event.item.name) ? event.item.name : "unknown_tool", requestId: request_id });
         if (event.item.name === "search_places" && this.places.available() && searches < 2 && !searchFailed && !search && !proposalItem && !correctionUsed) {
           if (historyRead) throw new ChatError("INVALID_PLAN_PROPOSAL", 422);
           search = { call_id: event.item.call_id, arguments: event.item.arguments };
           continue;
         }
         const toolName = event.item.name;
-        if ([...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS].some(t => t.name === toolName) && personalHistory &&
-            historyReads < 3 && !historyFailed && !correctionUsed && !historyRead && !proposalItem && !search) {
+        const isMemoryProposal = toolName === MEMORY_PROPOSAL_TOOL.name;
+        const isSavedRead = SAVED_READ_TOOLS.some(t => t.name === toolName);
+        if (personalHistory && (isMemoryProposal ? policy().memoryProposalAvailable : isSavedRead && policy().historyAvailable) &&
+            !historyRead && !proposalItem && !search) {
           historyRead = { name: event.item.name, call_id: event.item.call_id, arguments: event.item.arguments };
           continue;
         }
+        if (isMemoryProposal || isSavedRead)
+          diagnose({ phase: "tool_rejected", tool: toolName, requestId: request_id, errorCode: "TOOL_NOT_OFFERED",
+            historyReads, memoryProposals, ...policy() });
         if (event.item.name !== "propose_call_plan" || proposalItem || search || historyRead) throw new ChatError("INVALID_PLAN_PROPOSAL", 422);
         proposalItem = event.item;
         try {
@@ -204,18 +223,28 @@ export class ResponsesChatProvider implements ChatProvider {
       }
       if (event.type === "response.completed") {
         if (historyRead) {
-          historyReads++;
+          const isMemoryProposal = historyRead.name === MEMORY_PROPOSAL_TOOL.name;
+          if (isMemoryProposal) memoryProposals++;
+          else historyReads++;
           let output: unknown;
           try {
+            signal.throwIfAborted();
             output = await personalHistory!.read(historyRead.name, JSON.parse(historyRead.arguments), signal);
-            if (historyRead.name === "propose_memory_change" && (output as any)?.memoryAction)
+            diagnose({ phase: "tool_result", tool: historyRead.name, requestId: request_id, outcome: "ok" });
+            if (isMemoryProposal && (output as any)?.memoryAction)
               yield { memoryAction: (output as any).memoryAction };
           }
           catch (e) {
-            if (signal.aborted) throw e;
-            historyFailed = true;
-            output = { error: e instanceof ChatError ? e.code : "HISTORY_UNAVAILABLE",
-              note: "Saved-data lookup failed, not proof that history is empty. Explain unavailability. Never invent data or retry automatically." };
+            if (signal.aborted) {
+              diagnose({ phase: "tool_result", tool: historyRead.name, requestId: request_id, outcome: "cancelled", errorCode: "ABORTED" });
+              throw e;
+            }
+            if (!isMemoryProposal) historyFailed = true;
+            const errorCode = safeSavedToolError(e, isMemoryProposal);
+            diagnose({ phase: "tool_result", tool: historyRead.name, requestId: request_id, outcome: "error", errorCode });
+            output = { error: errorCode, note: isMemoryProposal
+              ? "Memory proposal failed; no memory was applied. Explain the error; never claim it was saved or retry automatically."
+              : "Saved-data lookup failed, not proof that history is empty. Explain unavailability. Never invent data or retry automatically." };
           }
           input.push(...event.response.output, { type: "function_call_output",
             call_id: historyRead.call_id, output: JSON.stringify(output) });
