@@ -28,10 +28,14 @@ export class AgataProvider {
       if (candidates.length !== 1) throw new ChatError("AGATA_AGENT_NOT_CONFIGURED", 503);
       row = { agent_id: candidates[0].agent_id, config_hash: digest(JSON.stringify(agataConfiguration(origin))) };
     }
-    if (row.config_hash !== digest(JSON.stringify(agataConfiguration(origin))))
+    const wanted = agataConfiguration(origin);
+    // A previous Publish may have pinned the same agent before analysis was disabled.
+    // Accept ONLY that known prior shape, and still verify every current setting below.
+    const { post_call_analysis_model: _model, post_call_analysis_data: _data, ...previous } = wanted;
+    if (![digest(JSON.stringify(wanted)), digest(JSON.stringify(previous))].includes(row.config_hash))
       throw new ChatError("AGATA_AGENT_NOT_CONFIGURED", 503);
     const actual = await this.api.request(`/get-agent/${encodeURIComponent(row.agent_id)}`);
-    if (!sameAgent(actual, agataConfiguration(origin))) throw new ChatError("AGATA_AGENT_CONFIG_MISMATCH", 409);
+    if (!sameAgent(actual, wanted)) throw new ChatError("AGATA_AGENT_CONFIG_MISMATCH", 409);
     return row.agent_id as string;
   }
   async create(agent: string, session: { id: string; ticket: string; seconds: number }) {

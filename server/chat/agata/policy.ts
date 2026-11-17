@@ -25,6 +25,7 @@ export function agataConfiguration(origin: string) {
     response_engine: { type: "custom-llm", llm_websocket_url: origin.replace(/^https:/, "wss:") + "/chat-agata-engine/{{agata_ticket}}" },
     voice_id: "retell-Merritt", language: ["ru-RU", "es-ES", "en-US"],
     responsiveness: 1, interruption_sensitivity: 0.85, enable_backchannel: false,
+    post_call_analysis_model: null, post_call_analysis_data: [],
     end_call_after_silence_ms: 30_000, max_call_duration_ms: AGATA_MAX_SECONDS * 1000,
     data_storage_setting: "basic_attributes_only", webhook_events: [], fallback_voice_ids: [],
     contact_memory_config: { enable_read: false, enable_update: false } };
@@ -32,7 +33,10 @@ export function agataConfiguration(origin: string) {
 export function sameAgent(agent: any, wanted: ReturnType<typeof agataConfiguration>) {
   const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) :
     value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
-  return Object.entries(wanted).every(([k, v]) => JSON.stringify(canonical(agent?.[k])) === JSON.stringify(canonical(v))) &&
+  return Object.entries(wanted).every(([k, v]) => JSON.stringify(canonical(
+    k === "post_call_analysis_model" ? agent?.[k] ?? null :
+      k === "post_call_analysis_data" ? agent?.[k] ?? [] : agent?.[k]
+  )) === JSON.stringify(canonical(v))) &&
     (agent.pre_session_tools?.length ?? 0) === 0 && (agent.post_session_tools?.length ?? 0) === 0;
 }
 const normalize = (text: string) => text.toLowerCase().replace(/[^\w\u00C0-\u024F\u0400-\u04FF]+/g, " ").trim();

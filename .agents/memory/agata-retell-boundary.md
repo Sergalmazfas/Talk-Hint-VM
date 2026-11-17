@@ -5,7 +5,8 @@ description: Owner's staged Retell voice-chat decision and provider behaviors ve
 
 Agata replaces the Orb voice transport, not the chat brain. Keep a separate Retell
 Merritt agent per environment, same chat history/tools, and no changes to Katya.
-Server Dev/report comes first; the owner Publishes before one native iOS delta.
+Server Dev/report comes first. An explicitly approved native delta can be pushed
+in parallel; the owner Publishes the server BEFORE the dependent Mac build/run.
 iOS 15 remains required. The owner approved $5/user/day INCLUDING Retell and
 the chat model within Agata voice sessions; ordinary text chat must keep working
 when this limit closes voice. There is a separate
@@ -58,3 +59,21 @@ was still produced; successful card creation is not semantic acceptance.
 
 **How to apply:** compare card facts against intended input and require real-voice
 checks before claiming speech quality or complete intake success.
+
+The owner explicitly scoped the first native Agata check to conversation only;
+cards and spoken confirmation are deferred. Misrecognized synthetic place names
+and unreconciled old test usage are not release blockers for that check, but do
+not erase uncertain charges or relax the combined daily ceiling.
+
+**Why:** explicit owner direction on 2026-11-16 to ship the minimal Orb transport.
+
+**How to apply:** do not expand the native handoff into card work or repeat paid
+tests; keep billing holds honest and distinguish server readiness from iPhone proof.
+
+Prebuilt Swift package deployment declarations are not binary compatibility proof.
+Inspect the XCFramework device Info.plist minimum OS before raising an iOS blocker.
+
+**Why:** the inspected WebRTC archive's device minimum differed from its manifest,
+while both still supported this product's required iOS 15.
+
+**How to apply:** check the actual pinned binary; leave device/audio claims to Mac/iPhone tests.

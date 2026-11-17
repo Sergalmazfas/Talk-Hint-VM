@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { AgataBridge } from "./bridge";
 import { AgataProvider } from "./provider";
-import { agataConfiguration, approvalFromTranscript, dailyLimit, readbackSpoken, sameAgent } from "./policy";
+import { agataConfiguration, approvalFromTranscript, dailyLimit, digest, readbackSpoken, sameAgent } from "./policy";
 import { ChatService } from "../service";
 import { proposedPlan } from "../plans";
 import { voicePlanReadback } from "../voicePlan";
@@ -42,6 +42,9 @@ describe("Agata isolated Retell configuration and paid admission", () => {
     expect(c.response_engine.llm_websocket_url).toContain("/chat-agata-engine/{{agata_ticket}}");
     expect(c.end_call_after_silence_ms).toBe(30000);
     expect(c.contact_memory_config).toEqual({ enable_read: false, enable_update: false });
+    expect(c.post_call_analysis_model).toBeNull();
+    expect(c.post_call_analysis_data).toEqual([]);
+    expect(sameAgent({ ...c, post_call_analysis_model: "gpt-5.6-terra" }, c)).toBe(false);
     expect(JSON.stringify(c)).not.toMatch(/retell-phone-engine|agent_610e|phone_number/);
   });
   it("rejects insecure callback origins; uses approved $5 default and explicit zero as an off switch", () => {
@@ -55,6 +58,20 @@ describe("Agata isolated Retell configuration and paid admission", () => {
     expect(sameAgent({...c,response_engine:{llm_websocket_url:c.response_engine.llm_websocket_url,type:"custom-llm"}},c)).toBe(true);
     expect(sameAgent({...c,pre_session_tools:[{name:"unsafe"}]},c)).toBe(false);
     expect(sameAgent({...c,response_engine:{...c.response_engine,llm_websocket_url:"wss://wrong"}},c)).toBe(false);
+    const { post_call_analysis_model, post_call_analysis_data, ...omittedNulls } = c;
+    expect(sameAgent(omittedNulls,c)).toBe(true); // Get Agent omits the explicitly cleared settings.
+    expect(sameAgent({...c,post_call_analysis_data:[{name:"unexpected"}]},c)).toBe(false);
+  });
+  it("accepts the previous DB pin only after the live profile confirms disabled analysis", async () => {
+    const origin="https://example.com", c=agataConfiguration(origin);
+    const {post_call_analysis_model,post_call_analysis_data,...previous}=c;
+    const store:any={pool:{query:vi.fn(async()=>({rows:[{agent_id:"agent_agata",
+      config_hash:digest(JSON.stringify(previous))}]}))}};
+    const api:any={request:vi.fn(async()=>({...c,agent_id:"agent_agata"}))};
+    await expect(new AgataProvider(api).configured(store,origin)).resolves.toBe("agent_agata");
+    api.request.mockResolvedValue({...c,post_call_analysis_model:"gpt-5.6-terra"});
+    await expect(new AgataProvider(api).configured(store,origin)).rejects.toMatchObject({code:"AGATA_AGENT_CONFIG_MISMATCH"});
+    expect(store.pool.query).toHaveBeenCalledTimes(2);
   });
   it("creates v3 web calls with private ticket, no phone number or phone registration", async () => {
     const api: any = { request: vi.fn(async () => ({})) };
