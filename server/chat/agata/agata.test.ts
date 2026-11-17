@@ -103,6 +103,87 @@ describe("Agata isolated Retell configuration and paid admission", () => {
   });
 });
 describe("Agata shares chat, languages, cards and interruption without telephone authority", () => {
+  it("drains a pending chat admission before accepting a revised Retell turn, without CHAT_BUSY hangup", async () => {
+    const f=fixture();
+    let admitted:(value:any)=>void=()=>{};
+    let busy=true;
+    f.chat.send.mockImplementationOnce(()=>new Promise(resolve=>{admitted=resolve;}))
+      .mockImplementationOnce(async()=>{
+        if(busy)throw new ChatError("CHAT_BUSY",409);
+        return {message:{id:"new-user"},reply:{id:"new-reply"}};
+      });
+    f.chat.cancelVoice.mockImplementation(async(_user,_conversation,reply)=>{
+      if(reply==="pending-reply")busy=false;
+      return {};
+    });
+    f.chat.repo.one.mockResolvedValue({id:"new-reply",text:"Final answer",status:"complete"});
+    await f.bridge.event({interaction_type:"response_required",response_id:1,
+      transcript:[{role:"user",content:"Hello."}]});
+    await pause();
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    const revised=f.bridge.event({interaction_type:"response_required",response_id:2,
+      transcript:[{role:"user",content:"Hello. Can you hear me?"}]});
+    await pause();
+    admitted({message:{id:"pending-user"},reply:{id:"pending-reply"}});
+    await revised; await pause();
+    expect(f.events().some(e=>e.end_call===true)).toBe(false);
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    expect(f.chat.cancelVoice).toHaveBeenCalledWith("owner","same-chat","pending-reply",true);
+    expect(f.chat.send).toHaveBeenCalledTimes(2);
+    expect(f.events()).toContainEqual({response_type:"response",response_id:2,
+      content:"Final answer",content_complete:false});
+    expect(f.events().some(e=>e.response_id===1&&e.content==="Final answer")).toBe(false);
+    await f.bridge.finish("test_end");
+  });
+  it("cancels a late admission after Stop without forwarding its answer",async()=>{
+    const f=fixture();
+    let admitted:(value:any)=>void=()=>{};
+    f.chat.send.mockImplementationOnce(()=>new Promise(resolve=>{admitted=resolve;}));
+    await f.bridge.event({interaction_type:"response_required",response_id:1,
+      transcript:[{role:"user",content:"Hello"}]});
+    await pause();
+    const stopped=f.bridge.finish("user_closed");
+    await pause();
+    admitted({message:{id:"late-user"},reply:{id:"late-reply"}});
+    await stopped; await pause();
+    expect(f.chat.cancelVoice).toHaveBeenCalledWith("owner","same-chat","late-reply",true);
+    expect(f.events().some(e=>e.content)).toBe(false);
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+  });
+  it("does not admit an obsolete turn whose ownership read finished after a revision",async()=>{
+    const f=fixture();
+    let release:(value:any)=>void=()=>{};
+    const row={...f.row,evidence:f.state};
+    f.store.own.mockResolvedValueOnce(row)
+      .mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+    f.chat.repo.one.mockResolvedValue({id:"reply",text:"Current answer",status:"complete"});
+    await f.bridge.event({interaction_type:"response_required",response_id:1,
+      transcript:[{role:"user",content:"Hello"}]});
+    await f.bridge.event({interaction_type:"response_required",response_id:2,
+      transcript:[{role:"user",content:"Hello again"}]});
+    await pause(); release(row); await pause();
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    expect(f.chat.send.mock.calls[0][2].text).toBe("Hello again");
+    expect(f.events().some(e=>e.response_id===1&&e.content)).toBe(false);
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    await f.bridge.finish("test_end");
+  });
+  it("drops a stale poll result after the user interrupts, without stale audio or card",async()=>{
+    const f=fixture();
+    let release:(value:any)=>void=()=>{};
+    f.chat.repo.one.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+    await f.bridge.event({interaction_type:"response_required",response_id:1,
+      transcript:[{role:"user",content:"Hello"}]});
+    await pause();
+    await f.bridge.event({interaction_type:"update_only",turntaking:"user_turn",
+      transcript:[{role:"user",content:"Hello. Wait"}]});
+    release({id:"reply",text:"Stale card",status:"complete",action:f.action});
+    await pause();
+    expect(f.events().some(e=>e.content==="Stale card")).toBe(false);
+    expect(f.state.card).toBeNull();
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    await f.bridge.finish("test_end");
+  });
   it.each(["ru","es","en"])("speaks a service notice for a failed model reply in %s without redial, retry or false approval", async language => {
     const f=fixture(language);
     f.chat.repo.one.mockResolvedValue({id:"reply",text:"",status:"failed",errorCode:"MODEL_RESPONSE_INCOMPLETE"});

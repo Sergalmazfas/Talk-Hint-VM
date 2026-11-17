@@ -121,3 +121,16 @@ upstream cause could not be recovered because terminal evidence depended on usag
 **How to apply:** retain bounded safe error categories/codes without raw provider
 messages or speech. Never call a service failure notice a successful model answer,
 and do not infer iPhone playback from a complete stored chat reply.
+
+Retell may request a response before a user's transcript stops growing, then
+revise that same turn repeatedly. Serializing incoming frames does not serialize
+detached chat admission.
+
+**Why:** production captured repeated revisions and cancellations; an offline
+reproduction showed a late message admission outliving cancellation and causing
+the next acceptance to hit CHAT_BUSY and close the session.
+
+**How to apply:** cancellation must account for in-flight admission, not just the
+last known reply. Drain/cancel late admission before accepting the revision, but
+do not wait for a complete model answer or disable interruption. Preserve unknown
+usage holds; cancelled work is not proof of zero cost.

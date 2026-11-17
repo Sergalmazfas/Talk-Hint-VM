@@ -22,6 +22,9 @@ export class AgataBridge {
   private replyStart = 0;
   private userMessageId?: string;
   private userTurnCount?: number;
+  // Chat admission can commit after Retell revises the turn. Drain it (and cancel
+  // its late reply) before admitting another turn, not the whole model response.
+  private admission: Promise<void> = Promise.resolve();
   private idle: ReturnType<typeof setTimeout>;
   private deadline: ReturnType<typeof setTimeout>;
   private activityKey = "";
@@ -45,7 +48,10 @@ export class AgataBridge {
     this.socket.on("message", data => {
       serial = serial.then(async () => {
         try { await this.event(JSON.parse(data.toString())); }
-        catch { await this.finish("protocol_or_storage_error"); }
+        catch (error) {
+          this.trace?.failure("control_event", error);
+          await this.finish("protocol_or_storage_error");
+        }
       });
     });
     this.socket.on("close", () => void this.disconnect());
@@ -68,6 +74,7 @@ export class AgataBridge {
   }
   private async cancel() {
     this.epoch++;
+    await this.admission;
     if (this.reply) {
       try { await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, this.reply, true); }
       catch { /* Never retry generation or execute a tool after cancellation. */ }
@@ -106,6 +113,9 @@ export class AgataBridge {
     if (event.interaction_type !== "response_required") return; // silence reminders never call the model
     if (!Number.isSafeInteger(event.response_id) || event.response_id <= this.responseId) return;
     this.responseId = event.response_id;
+    this.trace?.event("response_requested", { responseId: this.responseId,
+      userTurns: turns.filter(t => t.role === "user").length,
+      characters: turns.at(-1)?.content.length ?? 0 });
     const last = turns.at(-1);
     if (!last || last.role !== "user" || !last.content.trim()) {
       this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
@@ -149,6 +159,7 @@ export class AgataBridge {
       approvalReady: false, orbState: "thinking" });
     void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(error => {
       if (this.stopped || epoch !== this.epoch) return;
+      this.trace?.failure("chat_response", error);
       if (error instanceof ChatError && recoverableVoiceFailure(error.code))
         return this.responseFailed(response, epoch, error.code).catch(() => this.finish("chat_response_failed"));
       return this.finish("chat_response_failed");
@@ -165,25 +176,36 @@ export class AgataBridge {
   }
   private async respond(text: string, transcriptStart: number, epoch: number, response: number, userTurnCount: number) {
     const current = await this.store.own(this.row.user_id, this.row.id);
+    if (this.stopped || epoch !== this.epoch) return;
     if (!current.evidence?.joined) throw Error("AGATA_CLIENT_NOT_JOINED");
     const seed = digest(this.row.id + this.turnKey);
     const request = `${seed.slice(0, 8)}-${seed.slice(8, 12)}-4${seed.slice(13, 16)}-a${seed.slice(17, 20)}-${seed.slice(20, 32)}`;
-    const sent = await this.chat.send(this.row.user_id, this.row.conversation_id, {
-      clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
-      ...(this.row.evidence?.context ? { context: this.row.evidence.context } : {}),
-    }, false, true, this.store.modelMeter(this.row.user_id,this.row.conversation_id,this.row.id),
-    this.row.evidence?.cardConfirmationVersion === 1);
+    const admission = (async () => {
+      const sent = await this.chat.send(this.row.user_id, this.row.conversation_id, {
+        clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
+        ...(this.row.evidence?.context ? { context: this.row.evidence.context } : {}),
+      }, false, true, this.store.modelMeter(this.row.user_id,this.row.conversation_id,this.row.id),
+      this.row.evidence?.cardConfirmationVersion === 1);
+      const reply = sent.reply.id;
+      if (this.stopped || epoch !== this.epoch) {
+        await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;
+      }
+      this.reply = reply;
+      this.userMessageId = sent.message.id;
+      this.userTurnCount = userTurnCount;
+      await this.store.evidence(this.row.id, { replyId: this.reply, userMessageId:this.userMessageId,userTurnCount:this.userTurnCount });
+      return sent;
+    })();
+    // Keep control cancellation awaitable even if admission rejects. The original
+    // rejection still reaches respond's error handler, with its safe trace code.
+    this.admission = admission.then(() => {}, () => {});
+    const sent = await admission;
+    if (!sent) return;
     const reply = sent.reply.id;
-    if (this.stopped || epoch !== this.epoch) {
-      await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;
-    }
-    this.reply = reply;
-    this.userMessageId = sent.message.id;
-    this.userTurnCount = userTurnCount;
-    await this.store.evidence(this.row.id, { replyId: this.reply, userMessageId:this.userMessageId,userTurnCount:this.userTurnCount });
     let offset = 0;
     while (!this.stopped && epoch === this.epoch) {
       const message = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, reply);
+      if (this.stopped || epoch !== this.epoch) break;
       if(message.errorCode?.startsWith("AGATA_")){
         await this.store.evidence(this.row.id,{budgetExceeded:message.errorCode==="AGATA_DAILY_BUDGET_REACHED",
           voiceErrorCode:message.errorCode,approvalReady:false});
