@@ -134,3 +134,16 @@ the next acceptance to hit CHAT_BUSY and close the session.
 last known reply. Drain/cancel late admission before accepting the revision, but
 do not wait for a complete model answer or disable interruption. Preserve unknown
 usage holds; cancelled work is not proof of zero cost.
+
+An AVAudioSession speaker preference set before WebRTC's factory is not enough:
+the pinned M156 audio device reapplies its own global RTC configuration on start.
+That default permits Bluetooth but does not default to speaker.
+
+**Why:** upstream M156 source inspection explained why the application's initial
+speaker preference could disappear; actual iPhone routing still needs device evidence.
+
+**How to apply:** scope any RTC configuration-template override to Agata, preserve
+the previous template without mutating it, and restore only if still its owner.
+Do not change CallKit activation or force external outputs to speaker. Correlate
+received-audio route/volume diagnostics with the owner's audibility check, not
+the before-device snapshot or inbound RMS alone.
