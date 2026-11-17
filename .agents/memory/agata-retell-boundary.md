@@ -147,3 +147,17 @@ the previous template without mutating it, and restore only if still its owner.
 Do not change CallKit activation or force external outputs to speaker. Correlate
 received-audio route/volume diagnostics with the owner's audibility check, not
 the before-device snapshot or inbound RMS alone.
+
+Do not treat the chat/UI language as the spoken-language truth when proposing
+an Agata ASR language restriction. Use an explicitly agreed speech-language
+choice, not an automatic copy of the existing locale.
+
+**Why:** a real Russian conversation carried an English session locale. A blind
+single-language override would therefore pin the wrong recognition language.
+Retell multilingual accuracy guidance is a risk explanation, not proof of the
+acoustic cause of a particular foreign-language transcript.
+
+**How to apply:** distinguish provider input text from model output, and require
+audio before classifying a suspect input as echo, background, or actual
+code-switching. Basic-only storage may leave a live transcript snapshot but no
+recoverable audio; do not relax recording consent to fill that evidence gap.
