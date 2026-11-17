@@ -28,6 +28,84 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Chat 1A PostgreSQL durabilit
     await pool.end();
   });
   const input = (text = "Hello") => sendMessage.parse({ clientRequestId: randomUUID(), text });
+  it.each(["secretary", "hint"] as const)(
+    "%s card survives spoken yes before confirmation and Start without automatic approval", async executor => {
+      const conv = await repo.create(owner, randomUUID());
+      const pair = await repo.accept(owner, conv.id, input("Подготовь поручение"), true);
+      const action = proposedPlan({ goal: "Ask availability", executor, language: "en",
+        targetPhone: "+15734687030", sayAsk: ["Ask the total"], ownerFacts: [], expectedQuestions: [],
+        unknowns: [], disclosurePolicy: { allowed: [], forbidden: [] } });
+      await repo.save(owner, pair.reply.id, "Plan", "complete", null, { model: "fake", action });
+      const ackInput = sendMessage.parse({ clientRequestId: randomUUID(), text: "Да!", mode: "voice", language: "ru" });
+      const ack = await repo.accept(owner, conv.id, ackInput, true);
+      expect(ack.reply.status).toBe("complete");
+      expect(ack.reply.action).toBeNull();
+      expect(ack.message.usage.planAcknowledgementFor).toBe(pair.reply.id);
+      expect((await repo.one(owner, conv.id, pair.reply.id)).action).toEqual(action);
+      const retry = await repo.accept(owner, conv.id, ackInput, true);
+      expect(retry.created).toBe(false);
+      expect(retry.message.id).toBe(ack.message.id);
+      const apply = vi.fn(async () => ({ id: `offline-${executor}` }));
+      expect(apply).not.toHaveBeenCalled();
+      await repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply);
+      expect(apply).toHaveBeenCalledTimes(1);
+      // Another yes between the card button and Start must not invalidate binding.
+      const after = await repo.accept(owner, conv.id, sendMessage.parse({
+        clientRequestId: randomUUID(), text: "yes", mode: "voice" }), true);
+      expect(after.reply.status).toBe("complete");
+      if (executor === "secretary") {
+        await new ChatResults(pool).bind(owner, { conversationId: conv.id, messageId: pair.reply.id },
+          { id: "offline-ack-task", phoneNumber: action.plan.targetPhone!, instruction: secretaryInstruction(action.plan) });
+        expect((await repo.one(owner, conv.id, pair.reply.id)).action?.result?.taskId).toBe("offline-ack-task");
+      }
+      expect(apply).toHaveBeenCalledTimes(1);
+    });
+  it("a correction stays stale even after yes; changed hashes and other owners remain rejected", async () => {
+    const conv = await repo.create(owner, randomUUID());
+    const pair = await repo.accept(owner, conv.id, input(), true);
+    const action = proposedPlan({ goal: "Ask price", executor: "secretary", language: "en",
+      targetPhone: "+15734687030", sayAsk: ["Ask total"], ownerFacts: [], expectedQuestions: [],
+      unknowns: [], disclosurePolicy: { allowed: [], forbidden: [] } });
+    await repo.save(owner, pair.reply.id, "Plan", "complete", null, { model: "fake", action });
+    await repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, async () => ({ id: "offline-review" }));
+    const correction = await repo.accept(owner, conv.id, input("да, но завтра"), true);
+    expect(correction.reply.status).toBe("queued");
+    await repo.save(owner, correction.reply.id, "Needs correction", "complete", null, { model: "fake" });
+    const ack = await repo.accept(owner, conv.id, input("да"), true);
+    expect(ack.message.usage.planAcknowledgementFor).toBeUndefined();
+    expect(ack.reply.status).toBe("queued");
+    await repo.save(owner, ack.reply.id, "Needs new card", "complete", null, { model: "fake" });
+    const apply = vi.fn();
+    await expect(repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply)).rejects.toThrow("PLAN_STALE");
+    await expect(new ChatResults(pool).bind(owner, { conversationId: conv.id, messageId: pair.reply.id },
+      { id: "offline-denied", phoneNumber: action.plan.targetPhone!, instruction: secretaryInstruction(action.plan) }))
+      .rejects.toThrow("PLAN_STALE");
+    await expect(repo.confirmPlan(owner, conv.id, pair.reply.id, "0".repeat(64), apply)).rejects.toThrow("PLAN_CHANGED");
+    await expect(repo.confirmPlan(other, conv.id, pair.reply.id, action.planHash, apply)).rejects.toThrow("NOT_FOUND");
+    expect(apply).not.toHaveBeenCalled();
+  });
+  it("only the final Retell turn counts, not its superseded early transcript", async () => {
+    const conv = await repo.create(owner, randomUUID());
+    const pair = await repo.accept(owner, conv.id, input(), true);
+    const action = proposedPlan({ goal: "Ask availability", executor: "secretary", language: "en",
+      targetPhone: "+15734687030", sayAsk: ["Ask total"], ownerFacts: [], expectedQuestions: [],
+      unknowns: [], disclosurePolicy: { allowed: [], forbidden: [] } });
+    await repo.save(owner, pair.reply.id, "Plan", "complete", null, { model: "fake", action });
+    const early = await repo.accept(owner, conv.id, sendMessage.parse({
+      clientRequestId: randomUUID(), text: "д", mode: "voice" }), true);
+    await repo.save(owner, early.reply.id, "", "interrupted", null, { model: "fake" });
+    await repo.supersedeAgataTurn(owner, conv.id, early.message.id, early.reply.id);
+    const final = await repo.accept(owner, conv.id, sendMessage.parse({
+      clientRequestId: randomUUID(), text: "да", mode: "voice" }), true);
+    expect(final.reply.status).toBe("complete");
+    expect(final.message.usage.planAcknowledgementFor).toBe(pair.reply.id);
+    const apply = vi.fn(async () => ({ id: "offline-final-transcript" }));
+    await repo.confirmPlan(owner, conv.id, pair.reply.id, action.planHash, apply);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect((await repo.messages(owner, conv.id)).messages.some(m => m.id === early.message.id)).toBe(false);
+    await new ChatResults(pool).bind(owner, { conversationId: conv.id, messageId: pair.reply.id },
+      { id: "offline-final-start", phoneNumber: action.plan.targetPhone!, instruction: secretaryInstruction(action.plan) });
+  });
   it("only a recent owned result or voice answer can reach the speech budget; never invokes paid transport", async () => {
     const conv = await repo.create(owner, randomUUID());
     const results = new ChatResults(pool);

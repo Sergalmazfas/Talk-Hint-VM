@@ -83,7 +83,7 @@ export class ChatService {
     if (input.mode === "voice") requireChatVoiceOwner(voiceOwner);
     if(meter&&input.mode!=="voice")throw new ChatError("AGATA_METER_SCOPE_REJECTED",403);
     const result = await this.repo.accept(user, conversation, input, this.provider.available());
-    if (result.created) {
+    if (result.created && result.reply.status === "queued") {
       // Independent of the HTTP socket: losing connection does NOT cancel or duplicate work.
       const abort = new AbortController();
       const key = `${user}:${conversation}:${result.reply.id}`;

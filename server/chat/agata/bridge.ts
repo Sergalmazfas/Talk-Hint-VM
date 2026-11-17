@@ -2,7 +2,8 @@ import type WebSocket from "ws";
 import type { ChatService } from "../service";
 import type { AgataStore } from "./store";
 import { AgataProvider } from "./provider";
-import { approvalFromTranscript, digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
+import { isPlanAcknowledgement } from "../planAcknowledgement";
+import { digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
@@ -101,18 +102,16 @@ export class AgataBridge {
       // Reconnection/replayed Retell event must not add a duplicate user message or model request.
       this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
     }
-    if (this.readback && !this.readback.interrupted &&
-      approvalFromTranscript(turns, this.readback.start, this.readback.text)) {
-      await this.store.evidence(this.row.id, { approvalReady: true, approvalAt: Date.now(), orbState: "listening" });
-      // Native app polls the trusted session state and uses the existing explicit approval/review flow.
-      // Agata itself NEVER confirms, saves a Hint plan or starts Katya.
-      this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
-      return;
-    }
+    // This release uses card button + Start only. A spoken "yes" is persisted
+    // as a neutral acknowledgement by ChatRepository, never armed as authority.
     await this.cancel();
     const userTurnCount = turns.filter(t => t.role === "user").length;
     if (userTurnCount === this.userTurnCount && this.userMessageId && this.reply) {
-      await this.chat.repo.supersedeAgataTurn(this.row.user_id,this.row.conversation_id,this.userMessageId,this.reply);
+      const previous = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, this.reply);
+      // Retell can retain the turn count when the owner says yes before card audio starts.
+      // Never hide the completed card in that case; this is a new neutral acknowledgement.
+      if (!(previous.status === "complete" && previous.action && isPlanAcknowledgement(last.content)))
+        await this.chat.repo.supersedeAgataTurn(this.row.user_id,this.row.conversation_id,this.userMessageId,this.reply);
     }
     this.turnKey = key;
     this.readback = undefined;

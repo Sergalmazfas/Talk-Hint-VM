@@ -60,15 +60,23 @@ was still produced; successful card creation is not semantic acceptance.
 **How to apply:** compare card facts against intended input and require real-voice
 checks before claiming speech quality or complete intake success.
 
-The owner explicitly scoped the first native Agata check to conversation only;
-cards and spoken confirmation are deferred. Misrecognized synthetic place names
+The owner scoped the first native Agata check to the existing conversation
+transport: existing Hint/Secretary tools MUST still create their ordinary chat
+cards. Confirmation stays on the card button, then Start for Secretary. A spoken
+"yes" is a neutral acknowledgement: it must not invalidate or recreate the plan
+and must not authorize or start anything. Actual changed conditions still stale
+the old card. New Orb card UI and spoken authorization are deferred.
+Misrecognized synthetic place names
 and unreconciled old test usage are not release blockers for that check, but do
 not erase uncertain charges or relax the combined daily ceiling.
 
-**Why:** explicit owner direction on 2026-11-16 to ship the minimal Orb transport.
+**Why:** explicit owner direction on 2026-11-16 and clarification after accepting
+the minimal Orb handoff: preserve button confirmation and prevent the reported
+"plan has changed" on spoken yes.
 
-**How to apply:** do not expand the native handoff into card work or repeat paid
-tests; keep billing holds honest and distinguish server readiness from iPhone proof.
+**How to apply:** reuse existing card creation/review rather than introducing a
+second flow; do not expand the native handoff into voice authorization or repeat
+paid tests. Keep billing holds honest and distinguish server readiness from iPhone proof.
 
 Prebuilt Swift package deployment declarations are not binary compatibility proof.
 Inspect the XCFramework device Info.plist minimum OS before raising an iOS blocker.

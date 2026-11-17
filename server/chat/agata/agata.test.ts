@@ -137,13 +137,15 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     expect(approvalFromTranscript([{role:"user",content:"Да"}],0,"Катя позвонит")).toBe(false);
     expect(approvalFromTranscript([{role:"agent",content:"Катя позвонит."},{role:"user",content:"Да"}],0,"Катя позвонит")).toBe(true);
   });
-  it("arms native approval only for explicit yes AFTER complete provider readback; never executes it", async () => {
+  it("persists yes after complete readback without arming voice approval; buttons remain required", async () => {
     const f=fixture();
     await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Подготовь"}]});
     await pause();
     await f.bridge.event({interaction_type:"response_required",response_id:2,
       transcript:[{role:"user",content:"Подготовь"},{role:"agent",content:f.readback},{role:"user",content:"Да"}]});
-    expect(f.state.approvalReady).toBe(true); expect(f.chat.send).toHaveBeenCalledTimes(1);
+    await pause();
+    expect(f.state.approvalReady).toBe(false); expect(f.chat.send).toHaveBeenCalledTimes(2);
+    expect(f.chat.send.mock.calls[1][2]).toEqual(expect.objectContaining({ text: "Да", mode: "voice" }));
     expect(f.chat.confirmPlan).not.toHaveBeenCalled(); await f.bridge.finish("test_end");
   });
   it("an interrupted card cannot be approved even if a later transcript happens to contain its full text", async () => {
@@ -156,6 +158,20 @@ describe("Agata shares chat, languages, cards and interruption without telephone
       transcript:[{role:"user",content:"Подготовь"},{role:"agent",content:f.readback},{role:"user",content:"Да"}]});
     await pause(); expect(f.state.approvalReady).toBe(false);
     expect(f.chat.confirmPlan).not.toHaveBeenCalled(); await f.bridge.finish("test_end");
+  });
+  it("does not supersede a completed card when Retell keeps the same user-turn count for yes", async () => {
+    const f = fixture();
+    await f.bridge.event({ interaction_type: "response_required", response_id: 1,
+      transcript: [{ role: "user", content: "Подготовь" }] });
+    await pause();
+    await f.bridge.event({ interaction_type: "response_required", response_id: 2,
+      transcript: [{ role: "user", content: "Да" }] });
+    await pause();
+    expect(f.chat.repo.supersedeAgataTurn).not.toHaveBeenCalled();
+    expect(f.chat.send).toHaveBeenCalledTimes(2);
+    expect(f.state.approvalReady).toBe(false);
+    expect(f.chat.confirmPlan).not.toHaveBeenCalled();
+    await f.bridge.finish("test_end");
   });
   it("a repeated event or reconnect transcript never generates twice", async () => {
     const f=fixture(), event={interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Hello"}]};

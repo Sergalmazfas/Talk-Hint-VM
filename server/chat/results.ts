@@ -60,7 +60,9 @@ export class ChatResults {
       if (!action.result?.taskId) {
         const later = await c.query(`SELECT id FROM chat_messages
           WHERE user_id=$1 AND conversation_id=$2 AND role='user' AND sequence>$3
-          AND COALESCE(usage->>'voiceApprovalFor','')<>$4 LIMIT 1`,
+          AND COALESCE(usage->>'voiceApprovalFor','')<>$4
+          AND COALESCE(usage->>'agataSuperseded','false')<>'true'
+          AND COALESCE(usage->>'planAcknowledgementFor','')<>$4 LIMIT 1`,
           [owner, source.conversationId, row.sequence, source.messageId]);
         if (later.rowCount) throw new ChatError("PLAN_STALE");
         action.result = { ...action.result, taskId: task.id, status: "started" };

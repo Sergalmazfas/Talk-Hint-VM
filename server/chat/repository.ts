@@ -4,6 +4,7 @@ import { ChatError, hash, type MessageInput, type Message, type Attachment } fro
 import { proposedPlan, type ChatPlanAction } from "./plans";
 import { explicitVoiceApproval } from "./voicePlan";
 import { professionCardFromProfile } from "../../shared/taskIntake";
+import { isPlanAcknowledgement, planAcknowledgementReply } from "./planAcknowledgement";
 
 function camel(row: any): any {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [
@@ -114,15 +115,41 @@ export class ChatRepository {
           AND id=ANY($2::varchar[]) AND status='ready'`, [user, input.attachmentIds]);
         if (attachments.rowCount !== input.attachmentIds.length) throw new ChatError("ATTACHMENT_NOT_READY", 400);
       }
+      let acknowledgement: { id: string; action: ChatPlanAction } | undefined;
+      if (!input.attachmentIds.length && isPlanAcknowledgement(input.text)) {
+        const card = (await c.query(`SELECT id,sequence,action FROM chat_messages
+          WHERE user_id=$1 AND conversation_id=$2 AND role='assistant' AND status='complete'
+          AND action IS NOT NULL AND COALESCE(usage->>'agataSuperseded','false')<>'true'
+          AND COALESCE(usage->>'visibility','user')<>'admin'
+          ORDER BY sequence DESC LIMIT 1`, [user, conversation])).rows[0];
+        if (card && ["proposed", "confirmed"].includes(card.action.status) && !card.action.result?.taskId &&
+            (!card.action.result?.expiresAt || Date.parse(card.action.result.expiresAt) > Date.now())) {
+          const later = await c.query(`SELECT id FROM chat_messages WHERE user_id=$1
+            AND conversation_id=$2 AND sequence>$3 AND role='user'
+            AND COALESCE(usage->>'voiceApprovalFor','')<>$4
+            AND COALESCE(usage->>'agataSuperseded','false')<>'true'
+            AND COALESCE(usage->>'planAcknowledgementFor','')<>$4 LIMIT 1`,
+            [user, conversation, card.sequence, card.id]);
+          // Never resurrect a card after a correction, nor repair a mismatching hash.
+          if (!later.rowCount && proposedPlan(card.action.plan).planHash === card.action.planHash)
+            acknowledgement = card;
+        }
+      }
       const sequence = conv.rows[0].next_sequence;
       const result = await c.query(`INSERT INTO chat_messages
         (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,lease_until,usage)
         VALUES ($1,$2,$3,$4,$5,$6,'user',$7,'complete',$8::jsonb,NULL,$11::jsonb),
-        ($9,$2,$3,$10,$5,$6,'assistant','','queued','[]'::jsonb,now()+interval '120 seconds',NULL)
+         ($9,$2,$3,$10,$5,$6,'assistant',$12,$13,'[]'::jsonb,
+           CASE WHEN $13='queued' THEN now()+interval '120 seconds' ELSE NULL END,$14::jsonb)
         RETURNING *`, [randomUUID(), user, conversation, sequence, input.clientRequestId, fingerprint,
         input.text, JSON.stringify(input.attachmentIds), randomUUID(), sequence + 1,
         JSON.stringify({ language: input.language, ...(input.context ? { context: input.context } : {}),
-          ...(input.mode ? { mode: input.mode } : {}) })]);
+          ...(input.mode ? { mode: input.mode } : {}),
+          ...(acknowledgement ? { planAcknowledgementFor: acknowledgement.id } : {}) }),
+        acknowledgement ? planAcknowledgementReply(input.language, acknowledgement.action.plan.executor,
+          acknowledgement.action.status === "confirmed") : "",
+        acknowledgement ? "complete" : "queued",
+        acknowledgement ? JSON.stringify({ planAcknowledgementFor: acknowledgement.id, deterministic: "plan_acknowledgement" }) : null]);
       await c.query(`UPDATE chat_conversations SET next_sequence=next_sequence+2,updated_at=now(),
         title=CASE WHEN next_sequence=1 AND title='New chat' THEN $3 ELSE title END WHERE id=$1 AND user_id=$2`,
         [conversation, user, (input.text || "Attachment").replace(/\s+/g, " ").slice(0, 70)]);
@@ -163,7 +190,9 @@ export class ChatRepository {
         throw new ChatError("PLAN_CHANGED");
       const later = await c.query(`SELECT id FROM chat_messages WHERE user_id=$1
         AND conversation_id=$2 AND sequence>$3 AND role='user'
-        AND COALESCE(usage->>'voiceApprovalFor','')<>$4 LIMIT 1`, [user, conversation, row.sequence, message]);
+        AND COALESCE(usage->>'voiceApprovalFor','')<>$4
+        AND COALESCE(usage->>'agataSuperseded','false')<>'true'
+        AND COALESCE(usage->>'planAcknowledgementFor','')<>$4 LIMIT 1`, [user, conversation, row.sequence, message]);
       if (later.rowCount) throw new ChatError("PLAN_STALE");
       if (row.action.status !== "confirmed") {
         const result = await apply(checked);
