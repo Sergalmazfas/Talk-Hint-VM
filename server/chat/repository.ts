@@ -54,6 +54,7 @@ export class ChatRepository {
       AND status IN ('queued','generating') AND lease_until < now()`, [user, conversation]);
     const result = await this.pool.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
       AND ($3::integer IS NULL OR sequence < $3)
+      AND COALESCE(usage->>'agataSuperseded','false')<>'true'
       AND ($4::boolean OR COALESCE(usage->>'visibility','user')<>'admin')
       ORDER BY sequence DESC LIMIT 101`, [user, conversation, before || null, admin]);
     return { messages: result.rows.slice(0, 100).reverse().map(publicMessage), hasMore: result.rows.length > 100 };
@@ -62,8 +63,29 @@ export class ChatRepository {
     await this.messages(user, conversation);
     const r = await this.pool.query("SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2 AND id=$3",
       [user, conversation, id]);
-    if (!r.rowCount || (!admin && r.rows[0].usage?.visibility === "admin")) throw new ChatError("NOT_FOUND", 404);
+    if (!r.rowCount || r.rows[0].usage?.agataSuperseded === true ||
+      (!admin && r.rows[0].usage?.visibility === "admin")) throw new ChatError("NOT_FOUND", 404);
     return publicMessage(r.rows[0]);
+  }
+  /** Retell may extend the SAME user turn after requesting an early response.
+   * Keep the original capture for audit, but exclude the superseded pair from normal history/context.
+   * Caller must abort the old generation first. No unrelated or completed spoken turns are rewritten.
+   */
+  async supersedeAgataTurn(user: string, conversation: string, userMessage: string, reply: string) {
+    await this.transaction(async db => {
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,92731))", [user]);
+      const rows=await db.query(`SELECT id,role,status,usage FROM chat_messages
+        WHERE user_id=$1 AND conversation_id=$2 AND id=ANY($3::varchar[]) FOR UPDATE`,
+        [user,conversation,[userMessage,reply]]);
+      const input=rows.rows.find(r=>r.id===userMessage&&r.role==="user");
+      const output=rows.rows.find(r=>r.id===reply&&r.role==="assistant");
+      if(!input||!output||input.usage?.mode!=="voice"||["queued","generating"].includes(output.status))
+        throw new ChatError("AGATA_TURN_REVISION_REJECTED",409);
+      await db.query(`UPDATE chat_messages SET status='interrupted',
+        usage=coalesce(usage,'{}'::jsonb)||'{"visibility":"admin","agataSuperseded":true}'::jsonb
+        WHERE user_id=$1 AND conversation_id=$2 AND id=ANY($3::varchar[])`,
+        [user,conversation,[userMessage,reply]]);
+    });
   }
   async accept(user: string, conversation: string, input: MessageInput, available: boolean) {
     const fingerprint = hash([input.text, input.attachmentIds, input.language, ...(input.context ? [input.context] : []),

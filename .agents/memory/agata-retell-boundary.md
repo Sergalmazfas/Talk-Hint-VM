@@ -1,0 +1,58 @@
+---
+name: Agata Retell transport and admission pitfalls
+description: Owner's staged Retell voice-chat decision and provider behaviors verified during Dev admission
+---
+
+Agata replaces the Orb voice transport, not the chat brain. Keep a separate Retell
+Merritt agent per environment, same chat history/tools, and no changes to Katya.
+Server Dev/report comes first; the owner Publishes before one native iOS delta.
+iOS 15 remains required. The owner approved $5/user/day and a separate
+$1 total live-test allowance; never silently expand either.
+
+**Why:** explicit owner direction on 2026-11-16. Old installed clients still need
+the legacy endpoints until the separately approved native migration.
+
+**How to apply:** do not remove the old transport merely because server routes
+exist; do not declare native audio verified from server or protocol tests.
+
+Retell `basic_attributes_only` omitted metadata and dynamic variables in Get Call
+during Dev verification. Authenticate custom-LLM callbacks with the server-held
+ticket hash, persisted call ID, owning conversation/user, and separately checked
+agent/type. Do not depend on provider metadata surviving storage policy.
+
+**Why:** Get Call intentionally removed metadata, so mandatory metadata equality
+cannot authenticate legitimately scoped callbacks under this storage policy.
+
+**How to apply:** reject conflicting metadata if present, but use server bindings
+as the source of ownership.
+
+A 45-second web-call override was rejected; 60 seconds was admitted. Stopping a
+registered, unjoined web call returned HTTP 400. Such failures are not proof that
+a call was never created. Retell reported zero duration/cost only after that
+preflight ended. Get Call cost is cents and can contain per-call fees, not just
+the advertised voice-minute rate.
+
+**Why:** paid-admission verification exposed all three behaviors; one cancelled
+chat response lacked usage and could not honestly be priced at zero.
+
+**How to apply:** bound paid tests before admission, retain uncertain reservations,
+and distinguish provider-reported cost, conservative holds, and actual invoices.
+Do not repeat paid tests blindly when a request is interrupted or unaccounted for.
+
+A reported round does not prove an interrupted multi-round generation is fully
+priced: a later request may already be in flight without usage.
+
+**Why:** streaming continuations cancelled generations both before usage and after
+one reported round; coarse per-generation receipts did not establish the total.
+
+**How to apply:** retain per-request admission bounds and completion receipts.
+Never lower the preflight reserve merely to fit another test in the allowance.
+If the remaining bound cannot be proved, stop paid work and report unknown cost.
+
+Synthetic voice verifies transport, not named-entity recognition accuracy.
+
+**Why:** a synthetic city name was misrecognized while a technically valid card
+was still produced; successful card creation is not semantic acceptance.
+
+**How to apply:** compare card facts against intended input and require real-voice
+checks before claiming speech quality or complete intake success.

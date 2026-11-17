@@ -851,6 +851,11 @@ export function setupWebSocket(server: Server) {
   server.on("upgrade", (request, socket, head) => {
     const parsedUrl = new URL(request.url || "", `http://${request.headers.host}`);
     const pathname = parsedUrl.pathname;
+    if (pathname.startsWith("/chat-agata-engine/")) {
+      void import("./chat/agata/runtime").then(({ upgradeAgata }) => upgradeAgata(request, socket, head))
+        .catch(() => socket.destroy());
+      return;
+    }
     if (pathname.startsWith("/eleven-engine-audio/")) {
       void upgradeElevenAudio(request, socket, head, {
         server: elevenEngineWss, environment: process.env.NODE_ENV,

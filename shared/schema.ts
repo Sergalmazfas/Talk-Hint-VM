@@ -5,6 +5,7 @@ import { z } from "zod";
 export { callLabControls, callLabJobs, callLabOutbox } from "./callLabSchema";
 export { chatConversations, chatMessages, chatAttachments } from "./chatSchema";
 export { chatVoiceDays, chatVoiceRequests, chatVoiceLatency } from "./chatVoiceSchema";
+export { chatAgataAgents, chatAgataSessions } from "./chatAgataSchema";
 
 // Separate runtime journal; no edits to the production/new-country model.
 // New rows are explicitly initialized OFF / zero budget by owner readiness.

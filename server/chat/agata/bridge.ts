@@ -1,0 +1,187 @@
+import type WebSocket from "ws";
+import type { ChatService } from "../service";
+import type { AgataStore } from "./store";
+import { AgataProvider } from "./provider";
+import { approvalFromTranscript, digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
+export class AgataBridge {
+  private stopped = false;
+  private epoch = 0;
+  private reply?: string;
+  private responseId = 0;
+  private transcript: Turn[] = [];
+  private readback?: { text: string; start: number; interrupted: boolean };
+  private turnKey?: string;
+  private replyStart = 0;
+  private userMessageId?: string;
+  private userTurnCount?: number;
+  private idle: ReturnType<typeof setTimeout>;
+  private deadline: ReturnType<typeof setTimeout>;
+  private activityKey = "";
+  constructor(private socket: WebSocket, private row: any, private chat: ChatService,
+    private store: AgataStore, private provider: AgataProvider,
+    private release: () => void = () => {}) {
+    this.reply = row.evidence?.replyId;
+    this.turnKey = row.evidence?.turnKey;
+    this.userMessageId = row.evidence?.userMessageId;
+    this.userTurnCount = row.evidence?.userTurnCount;
+    this.idle = setTimeout(() => void this.finish("silence_30s"), 30_000);
+    const left = Math.max(0, row.max_seconds * 1000 - (Date.now() - new Date(row.created_at).getTime()));
+    this.deadline = setTimeout(() => void this.finish("session_limit"), left);
+    this.idle.unref(); this.deadline.unref();
+  }
+  start() {
+    this.send({ response_type: "config", config: { auto_reconnect: true, call_details: true } });
+    this.send({ response_type: "response", response_id: 0, content: "", content_complete: true });
+    // Serializes control decisions; model generation runs separately and is cancellable.
+    let serial = Promise.resolve();
+    this.socket.on("message", data => {
+      serial = serial.then(async () => {
+        try { await this.event(JSON.parse(data.toString())); }
+        catch { await this.finish("protocol_or_storage_error"); }
+      });
+    });
+    this.socket.on("close", () => void this.disconnect());
+    this.socket.on("error", () => void this.disconnect());
+  }
+  private send(event: any) { if (this.socket.readyState === 1) this.socket.send(JSON.stringify(event)); }
+  private activity(turns: Turn[]) {
+    const key = digest(JSON.stringify(turns.map(t => [t.role, t.content])));
+    if (key !== this.activityKey) {
+      this.activityKey = key;
+      clearTimeout(this.idle);
+      this.idle = setTimeout(() => void this.finish("silence_30s"), 30_000);
+      this.idle.unref();
+    }
+  }
+  private async cancel() {
+    this.epoch++;
+    if (this.reply) {
+      try { await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, this.reply, true); }
+      catch { /* Never retry generation or execute a tool after cancellation. */ }
+    }
+  }
+  async event(event: any) {
+    if (this.stopped) return;
+    if (event.interaction_type === "ping_pong") {
+      this.send({ response_type: "ping_pong", timestamp: event.timestamp }); return;
+    }
+    if (event.interaction_type === "call_details") return; // authorization is performed at socket admission
+    if (!["update_only", "response_required", "reminder_required"].includes(event.interaction_type)) return;
+    const turns = transcriptSchema.parse(event.transcript ?? []);
+    this.activity(turns);
+    this.transcript = turns;
+    await this.store.evidence(this.row.id, { providerTranscript: turns });
+    if (this.reply) await this.store.played(this.row.user_id, this.row.conversation_id, this.reply,
+      turns.slice(this.replyStart).filter(t => t.role === "agent").map(t => t.content).join("\n"),
+      !!this.readback && readbackSpoken(turns, this.readback.start, this.readback.text));
+    if (event.turntaking === "user_turn") {
+      if (this.readback && !readbackSpoken(turns, this.readback.start, this.readback.text))
+        this.readback.interrupted = true;
+      await this.store.evidence(this.row.id, { orbState: "listening", approvalReady: false });
+      await this.cancel();
+    }
+    if (event.turntaking === "agent_turn")
+      await this.store.evidence(this.row.id, { orbState: "speaking" });
+    if (event.interaction_type !== "response_required") return; // silence reminders never call the model
+    if (!Number.isSafeInteger(event.response_id) || event.response_id <= this.responseId) return;
+    this.responseId = event.response_id;
+    const last = turns.at(-1);
+    if (!last || last.role !== "user" || !last.content.trim()) {
+      this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
+    }
+    const session = await this.store.own(this.row.user_id, this.row.id);
+    if (!session.evidence?.joined) {
+      this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
+    }
+    const key = digest(JSON.stringify([turns.filter(t => t.role === "user").length, last.content]));
+    if (key === this.turnKey) {
+      // Reconnection/replayed Retell event must not add a duplicate user message or model request.
+      this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
+    }
+    if (this.readback && !this.readback.interrupted &&
+      approvalFromTranscript(turns, this.readback.start, this.readback.text)) {
+      await this.store.evidence(this.row.id, { approvalReady: true, approvalAt: Date.now(), orbState: "listening" });
+      // Native app polls the trusted session state and uses the existing explicit approval/review flow.
+      // Agata itself NEVER confirms, saves a Hint plan or starts Katya.
+      this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
+      return;
+    }
+    await this.cancel();
+    const userTurnCount = turns.filter(t => t.role === "user").length;
+    if (userTurnCount === this.userTurnCount && this.userMessageId && this.reply) {
+      await this.chat.repo.supersedeAgataTurn(this.row.user_id,this.row.conversation_id,this.userMessageId,this.reply);
+    }
+    this.turnKey = key;
+    this.readback = undefined;
+    this.replyStart = turns.length;
+    const epoch = this.epoch, response = this.responseId;
+    await this.store.evidence(this.row.id, { turnKey: key, approvalReady: false, orbState: "thinking" });
+    void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(() => {
+      if (epoch === this.epoch) return this.finish("chat_response_failed");
+    });
+  }
+  private async respond(text: string, transcriptStart: number, epoch: number, response: number, userTurnCount: number) {
+    const current = await this.store.own(this.row.user_id, this.row.id);
+    if (!current.evidence?.joined) throw Error("AGATA_CLIENT_NOT_JOINED");
+    const seed = digest(this.row.id + this.turnKey);
+    const request = `${seed.slice(0, 8)}-${seed.slice(8, 12)}-4${seed.slice(13, 16)}-a${seed.slice(17, 20)}-${seed.slice(20, 32)}`;
+    const sent = await this.chat.send(this.row.user_id, this.row.conversation_id, {
+      clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
+      ...(this.row.evidence?.context ? { context: this.row.evidence.context } : {}),
+    }, false, true);
+    const reply = sent.reply.id;
+    if (this.stopped || epoch !== this.epoch) {
+      await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;
+    }
+    this.reply = reply;
+    this.userMessageId = sent.message.id;
+    this.userTurnCount = userTurnCount;
+    await this.store.evidence(this.row.id, { replyId: this.reply, userMessageId:this.userMessageId,userTurnCount:this.userTurnCount });
+    let offset = 0;
+    while (!this.stopped && epoch === this.epoch) {
+      const message = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, reply);
+      if (message.text.length > offset) {
+        this.send({ response_type: "response", response_id: response, content: message.text.slice(offset), content_complete: false });
+        offset = message.text.length;
+      }
+      if (!["queued", "generating"].includes(message.status)) {
+        if (message.action?.voiceReadback && message.status === "complete") {
+          const { offset: start, length } = message.action.voiceReadback;
+          this.readback = { text: message.text.slice(start, start + length), start: transcriptStart, interrupted: false };
+          await this.store.evidence(this.row.id, { card: { messageId: message.id, planHash: message.action.planHash },
+            readback: this.readback.text, approvalReady: false });
+        }
+        this.send({ response_type: "response", response_id: response, content: "", content_complete: true });
+        return;
+      }
+      await wait(80);
+    }
+    await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true).catch(() => {});
+  }
+  private async disconnect() {
+    if (this.stopped) return;
+    // Retell reconnects the custom-LLM socket; release the process lock, keep reservation and transcript.
+    this.stopped = true; clearTimeout(this.idle); clearTimeout(this.deadline);
+    await this.cancel();
+    await this.store.evidence(this.row.id, { approvalReady: false, orbState: "reconnecting" }).catch(() => {});
+    this.release();
+  }
+  async finish(reason: string) {
+    if (this.stopped) return;
+    this.stopped = true; clearTimeout(this.idle); clearTimeout(this.deadline);
+    await this.cancel();
+    this.send({ response_type: "response", response_id: ++this.responseId, content: "", content_complete: true, end_call: true });
+    try {
+      await this.provider.stop(this.row.call_id);
+      const call = await this.provider.get(this.row.call_id);
+      if (!await this.store.settle(this.row, call)) await this.store.unknown(this.row.id, reason);
+    } catch { await this.store.unknown(this.row.id, reason).catch(() => {}); }
+    finally {
+      await this.store.evidence(this.row.id, { approvalReady: false, orbState: "ended" }).catch(() => {});
+      this.socket.close(); this.release();
+    }
+  }
+}

@@ -71,6 +71,7 @@ LAB_START_PAUSED = "true"
 [userenv.development]
 DISABLE_TWILIO_SIGNATURE_CHECK = "true"
 HINT_ACTION_RESULTS_ENABLED = "true"
+CHAT_AGATA_DAILY_USD = "5"
 
 [userenv.production]
 DISABLE_TWILIO_SIGNATURE_CHECK = "true"

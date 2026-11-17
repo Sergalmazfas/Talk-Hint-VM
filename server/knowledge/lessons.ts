@@ -6,6 +6,13 @@ export type KnowledgeLesson = {
 };
 /** Engineering records, not automatic changes to live prompts or employee skills. No personal transcripts. */
 export const recordedLessons: KnowledgeLesson[] = [
+  { id: "agata-chat-transport", section: "chat_intake", date: "2026-11-16", case: "Агата — голосовой чат Retell",
+    status: "proposed", happened: "Владелец выбрал Retell web call вместо отдельного STT/TTS голосового чата.",
+    cause: "Нужен единый разговор с текущим мозгом, инструментами, историей и контролем подтверждения.",
+    corrected: "Разрешена серверная реализация Dev: отдельный агент Merritt RU/ES/EN, без изменения Кати; iOS только после Publish владельцем.",
+    commit: null, check: "Права, один сеанс/пользователь, бюджет, 30 секунд тишины, перебивание, карточки и запрет подтверждения неозвученной карточки.",
+    sources: ["docs/chat-voice-journal.md", "docs/agata-retell-dev-report.md"],
+    note: "Dev WebRTC RU/ES/EN проверен на синтетической речи; карточки есть, но Dallas→Malice — ошибка сценария. Часть отменённых API без usage; полный бюджет не подтверждён. iPhone и Publish не приняты." },
   { id: "chat-plan-validation-evidence", section: "chat_intake", date: "2026-11-16", case: "1818 Park — карточка в чате",
     status: "proposed", happened: "Опрос завершался, но пять предложений плана отклонены INVALID_CALL_PLAN до карточки.",
     cause: "Серверная проверка предложения; конкретные поля исторических отказов не сохранены.",

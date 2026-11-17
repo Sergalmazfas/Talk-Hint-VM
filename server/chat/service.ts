@@ -12,14 +12,17 @@ import type { ChatResults } from "./results";
 import type { ChatSpeech } from "./speech";
 import { chatVoiceAvailable, requireChatVoiceOwner } from "./voiceAccess";
 import { voicePlanReadback } from "./voicePlan";
+import type { AgataRuntime } from "./agata/runtime";
 
 export class ChatService {
   results?: ChatResults;
   speech?: ChatSpeech;
+  agata?: AgataRuntime;
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
   async confirmPlan(user: string, conversation: string, messageId: string, planHash: string, approvalText?: string) {
+    if (approvalText !== undefined) await this.agata?.store.voiceApproval(user, conversation, messageId);
     const message = await this.repo.confirmPlan(user, conversation, messageId, planHash, async action => {
       return action.plan.executor === "hint"
         ? await this.planBackend.saveHint(user, messageId, action.plan)

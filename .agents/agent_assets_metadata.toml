@@ -5297,3 +5297,17 @@ mtime_ms = 1794862924075
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b029d96a-f017-4e88-9d5c-1e62fb836ca6/10bcd88d-cc5c-46e0-8f3b-26d82a6962e8"
 storage_version_token = "1794862991634755"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "3-s3RIy0cA7sTGbQXDl3G"
+uri = "file://docs/agata-retell-dev-report.md"
+type = "text"
+title = "Агата: серверная Dev-проверка"
+description = "Что реализовано, результаты RU/ES/EN, ошибки проверки и незакрытый учёт расходов. Не разрешение Publish."
+logical_id = "22f76087-61c8-4c94-9b42-f22a72b0a7df"
+content_hash = "sha256:dd189697589e9536e8ce4066666afbcb1f19164b19d1306b72537c232b7b5e31"
+size = 11035
+mtime_ms = 1794877058391
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/22f76087-61c8-4c94-9b42-f22a72b0a7df/2dd86293-2f0b-4676-b97e-6aafbf38c98d"
+storage_version_token = "1794877084049972"
+content_type = "text/markdown"

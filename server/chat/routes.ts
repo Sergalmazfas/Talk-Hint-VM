@@ -7,6 +7,7 @@ import { ChatResults } from "./results";
 import { ChatSpeech, isChatVoiceOwner, speechInput, latencyInput } from "./speech";
 import { requireChatVoiceOwner } from "./voiceAccess";
 import { explicitVoiceApproval } from "./voicePlan";
+import { AgataRuntime, configureAgataLoader } from "./agata/runtime";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -48,6 +49,34 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
   const voiceOwner = (req: Request) => {
     requireChatVoiceOwner(isChatVoiceOwner((req.user as any)?.email));
   };
+  r.post("/agata/setup", handle(async (req, svc, _user, res) => {
+    voiceOwner(req);
+    if (!isBenchmarkAdmin((req.user as any)?.email) || process.env.NODE_ENV !== "development")
+      throw new ChatError("NOT_FOUND", 404);
+    z.object({}).strict().parse(req.body);
+    if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
+    res.json(await svc.agata.provider.setup(svc.agata.store, `${req.protocol}://${req.get("host")}`));
+  }));
+  r.post("/conversations/:id/agata", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
+    res.status(201).json(await svc.agata.create(user, requestId.parse(req.params.id),
+      `${req.protocol}://${req.get("host")}`, req.body));
+  }));
+  r.get("/agata/:sessionId", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
+    res.json(await svc.agata.status(user, requestId.parse(req.params.sessionId)));
+  }));
+  for (const operation of ["joined", "stop", "reconcile"] as const) {
+    r.post(`/agata/:sessionId/${operation}`, handle(async (req, svc, user, res) => {
+      voiceOwner(req);
+      z.object({}).strict().parse(req.body);
+      if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
+      const result = await svc.agata[operation](user, requestId.parse(req.params.sessionId));
+      res.json(result ?? { saved: true });
+    }));
+  }
   r.get("/voice-budget", handle(async (req, svc, user, res) => {
     voiceOwner(req);
     if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
@@ -142,7 +171,10 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     const service = new ChatService(new ChatRepository(pool), new ResponsesChatProvider());
     service.results = new ChatResults(pool);
     service.speech = new ChatSpeech(pool);
+    service.agata = new AgataRuntime(pool, service);
     return service;
   };
-  app.use("/api/chat-v1", chatRouter(auth, () => runtime ??= load().catch(e => { runtime = undefined; throw e; })));
+  const get = () => runtime ??= load().catch(e => { runtime = undefined; throw e; });
+  configureAgataLoader(async () => (await get()).agata!);
+  app.use("/api/chat-v1", chatRouter(auth, get));
 }
