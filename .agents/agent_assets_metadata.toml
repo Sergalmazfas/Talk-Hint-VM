@@ -5325,3 +5325,17 @@ mtime_ms = 1794898615982
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/373d357a-c9f3-42a2-9d9b-e5b76b815cf0/272f3979-f8bf-4529-a081-510c64039bc6"
 storage_version_token = "1794898727204193"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "YmKKa20xgDH1R9w_9bORV"
+uri = "file://docs/confirmed-user-memory-dev-report.md"
+type = "text"
+title = "Память: Dev-отчёт, точный SQL и откат"
+description = "Серверный commit 0f2024a1. Проверки пройдены; до Publish нужно сверить итоговый список миграций. iOS — следующим этапом после Publish."
+logical_id = "37586836-b430-409f-b700-3f1ce4b58200"
+content_hash = "sha256:1539aa8912df6be10240dab91c7c3c6577360a8654915ac051bc6cdd62ec8b05"
+size = 11204
+mtime_ms = 1794947453306
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/37586836-b430-409f-b700-3f1ce4b58200/18b24fec-c57c-44c6-b7d0-daccf7e0eed3"
+storage_version_token = "1794947528759387"
+content_type = "text/markdown"
