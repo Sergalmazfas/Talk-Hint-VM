@@ -5311,3 +5311,17 @@ mtime_ms = 1794878563167
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/22f76087-61c8-4c94-9b42-f22a72b0a7df/3632d5f6-aa8a-42fe-8bfb-55d1f523a350"
 storage_version_token = "1794878630295947"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "k5ThyNyVskNFbvS1WrAIu"
+uri = "file://docs/agata-personal-history-dev.md"
+type = "text"
+title = "Агата: профиль и история — Dev-пакет"
+description = "Что доступно общему чату и Агате, ограничения, неплатные проверки и порядок Publish владельцем."
+logical_id = "373d357a-c9f3-42a2-9d9b-e5b76b815cf0"
+content_hash = "sha256:462608a5026049e475acbf7b00ca4a9dc8bf4f62cfe6f098f76e5029d938271a"
+size = 7889
+mtime_ms = 1794898615982
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/373d357a-c9f3-42a2-9d9b-e5b76b815cf0/272f3979-f8bf-4529-a081-510c64039bc6"
+storage_version_token = "1794898727204193"
+content_type = "text/markdown"
