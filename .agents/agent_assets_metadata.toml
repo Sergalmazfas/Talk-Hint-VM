@@ -5339,3 +5339,17 @@ mtime_ms = 1794947453306
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/37586836-b430-409f-b700-3f1ce4b58200/18b24fec-c57c-44c6-b7d0-daccf7e0eed3"
 storage_version_token = "1794947528759387"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "6e4-kwt-9VgT9EhL5H4F1"
+uri = "file://docs/claude-mac-chat-memory-handoff.md"
+type = "text"
+title = "Claude на Mac: карточка памяти — одно задание"
+description = "Ветка уже отправлена, HEAD 8a4c97ce. Целевые XCTest; одна сборка TalkHint и установка без удаления данных после подтверждения серверной схемы."
+logical_id = "8e7a32ab-0688-48a8-ab64-5537fb31351d"
+content_hash = "sha256:5e20b9528e8f5def504e74f30ae5f59b0258045b2ed5650e6a32b1f23f82f782"
+size = 9043
+mtime_ms = 1794948806178
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/8e7a32ab-0688-48a8-ab64-5537fb31351d/86fc9b21-f815-4620-bd03-c49341177185"
+storage_version_token = "1794949008576399"
+content_type = "text/markdown"
