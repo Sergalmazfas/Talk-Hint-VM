@@ -143,7 +143,7 @@ export function registerMobileSecretary(app:Express,store=new MobileStore(),live
   router.post("/logout",wrap(async(req,res)=>{await store.remove((req as any).mobileSession.id,owner(req));res.json({success:true});}));
   router.get("/cards",wrap(async(req,res)=>res.json({cards:await storage.listKnowledgeCards(owner(req))})));
   router.patch("/cards/:id",wrap(async(req,res)=>{
-    const fields=z.object({title:z.string().trim().min(1).max(120),body:z.string().max(12000),profileScope:z.enum(["personal","work"])}).strict().parse(req.body);
+    const fields=z.object({title:z.string().trim().min(1).max(120),body:z.string().trim().min(1).max(600),profileScope:z.enum(["personal","work"])}).strict().parse(req.body);
     const c=await storage.updateKnowledgeCardById(owner(req),req.params.id,fields);if(!c)throw failure(404,"Card not found");res.json({card:c});
   }));
   router.get("/profiles",wrap(async(req,res)=>{

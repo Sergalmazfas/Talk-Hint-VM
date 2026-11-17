@@ -51,7 +51,7 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("own historical context — r
       [savedHint, owner, randomUUID(), JSON.stringify({ ...plan, executor: "hint" }), "a".repeat(64)]);
     await pool.query(`INSERT INTO knowledge_cards(id,user_id,card_type,title,body,profile_scope)
       VALUES($1,$2,'about','My card','Saved home city, not GPS','personal'),
-        ($3,$2,'about','Work private','NEVER_WORK_CARD','work')`, [ownCard, owner, workCard]);
+        ($3,$2,'about','Work card','Own work fact','work')`, [ownCard, owner, workCard]);
     reader = new PersonalHistory(pool).forUser(owner, current);
     await pool.query(`INSERT INTO chat_messages(id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status)
       SELECT gen_random_uuid()::text,$1,$2,n,gen_random_uuid()::text,'fixture','user',
@@ -101,13 +101,13 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("own historical context — r
     await expect(stranger.read("read_user_profile", {}, new AbortController().signal)).rejects.toThrow("NOT_FOUND");
     const profile = await read("read_user_profile", {});
     expect(profile.selfDescription.homeCity).toBe("Saved Home");
-    expect(profile.cards).toHaveLength(1);
-    expect(profile.cards[0].source.id).toBe(ownCard);
+    expect(profile.cards).toHaveLength(2);
+    expect(profile.cards.map((c: any) => c.source.id)).toEqual(expect.arrayContaining([ownCard, workCard]));
     expect(JSON.stringify(profile)).not.toMatch(/NEVER_|PRIVATE_OTHER/);
     const card = await read("read_personal_history", { kind: "knowledge_card", id: ownCard });
     expect(card.title).toBe("My card");
     expect(card.text).toBe("Saved home city, not GPS");
-    await expect(read("read_personal_history", { kind: "knowledge_card", id: workCard })).rejects.toThrow("NOT_FOUND");
+    expect((await read("read_personal_history", { kind: "knowledge_card", id: workCard })).text).toBe("Own work fact");
   });
   it("returns a Hint transcript and saved plan without provider metadata or invented outcome", async () => {
     const hint = await read("read_personal_history", { kind: "hint_call", id: call });

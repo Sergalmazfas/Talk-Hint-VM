@@ -39,7 +39,9 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
       catch (e: any) {
         if (res.headersSent || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
         if (e?.name === "ZodError") return res.status(400).json({ error: "INVALID_REQUEST" });
-        if (e instanceof ChatError) return res.status(e.status).json({ error: e.code });
+        if (e instanceof ChatError) return res.status(e.status).json({ error: e.code,
+          ...(e.code === "MEMORY_EXPIRED" ? { message: "Срок предложения истёк. Подготовьте изменение заново." }
+            : e.code === "MEMORY_STALE" ? { message: "Память изменилась. Подготовьте новую карточку." } : {}) });
         console.error("[Chat1A] database/storage operation failed", { code: e?.code });
         return res.status(503).json({ error: "CHAT_STORAGE_UNAVAILABLE" });
       }
@@ -154,6 +156,13 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     res.json(await svc.confirmPlan(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId),
       body.planHash, body.approvalText));
   }));
+  for (const operation of ["save", "cancel"] as const) {
+    r.post(`/conversations/:id/messages/:messageId/memory/${operation}`, handle(async (req, svc, user, res) => {
+      const body = z.object({ memoryHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(req.body);
+      res.json(await svc.repo.decideMemory(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId),
+        body.memoryHash, operation));
+    }));
+  }
   r.post("/attachments", handle(async (req, svc, user, res) => res.json(await svc.upload(user, uploadAttachment.parse(req.body)))));
   r.get("/attachments/:id/info", handle(async (req, svc, user, res) => {
     res.json({ attachment: publicAttachment(await svc.repo.attachment(user, requestId.parse(req.params.id))) });

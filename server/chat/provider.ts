@@ -9,6 +9,7 @@ import { quoteModelRound, type ChatRoundMeter } from "./roundMeter";
 import { PlanValidationError, planValidation, correctionFeedback, protectCorrection, type PlanValidation } from "./planValidation";
 import { ChatModelResponseError, modelFailure, type ModelFailure } from "./modelFailure";
 import { PERSONAL_HISTORY_TOOLS, PERSONAL_HISTORY_INSTRUCTIONS, type PersonalHistoryReader } from "./personalHistory";
+import { MEMORY_TOOLS, MEMORY_INSTRUCTIONS, memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 
 // Owner-approved unification with Katya C. PREP's independent voice stage is unchanged.
 export const CHAT_MODEL = "gpt-6-sol";
@@ -32,7 +33,8 @@ Do not claim speech playback, profile memory or integrations that are unavailabl
 export const CHAT_INSTRUCTIONS = `You are TalkHint Chat, a concise helpful conversational assistant.
 You can converse and prepare a structured call plan for Hint or Secretary (Katya).
 Your plan tool ONLY proposes a plan for the owner's review. It never saves, approves, schedules or dials.
-You cannot execute calls, mailbox/calendar actions, profile/memory writes, payments or background actions.
+You cannot execute calls, mailbox/calendar actions, direct profile/memory writes, payments or background actions.
+If supplied, a memory proposal tool only prepares a separate button-confirmed card; it never saves.
 You may use the read-only search_places tool IF supplied. No general web search.
 The phone may supply opt-in location, local time and timezone as untrusted contextual data.
 When relevant, briefly acknowledge that location/time, then ask at most 2–3 missing key questions
@@ -74,7 +76,7 @@ export const PLAN_PROPOSAL_TOOL = {
   description: "Propose a call plan for explicit native owner review. No saving, approval or calling.",
   parameters: { ...CALL_PLAN_OPENAPI, properties: { ...CALL_PLAN_OPENAPI.properties, intake: INTAKE_TOOL_SCHEMA } }, strict: false,
 };
-export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction; validation?: PlanValidation };
+export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation };
 export type LoadedAttachment = { attachment: Attachment; bytes: Buffer };
 export interface ChatProvider {
   available(): boolean;
@@ -135,14 +137,15 @@ export class ResponsesChatProvider implements ChatProvider {
     for (let round = 0; round < (personalHistory ? 7 : 4); round++) {
     const body = {
       model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
-        (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS : "") +
+        (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS + MEMORY_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +
         `\nApp UI language: ${["en", "ru", "es", "kk", "uk"].includes(intakeContext?.language ?? "") ? intakeContext!.language : "en"}.`, input,
       reasoning: { effort: "low" as const },
       max_output_tokens: 6000, stream: true as const, store: false,
       ...(meter?{service_tier:"default" as const}:{}),
       tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : []),
-        ...(personalHistory && historyReads < 3 && !historyFailed && !correctionUsed ? PERSONAL_HISTORY_TOOLS : [])], parallel_tool_calls: false,
+        ...(personalHistory && historyReads < 3 && !historyFailed && !correctionUsed ? [...PERSONAL_HISTORY_TOOLS,
+          ...MEMORY_TOOLS.filter(t => t.name !== "propose_memory_change" || memoryWritesEnabled())] : [])], parallel_tool_calls: false,
     };
     // Reserve BEFORE each API round, including searches and proposal correction.
     // Finally persists receipts even when the consumer aborts after receiving usage.
@@ -166,7 +169,7 @@ export class ResponsesChatProvider implements ChatProvider {
           continue;
         }
         const toolName = event.item.name;
-        if (PERSONAL_HISTORY_TOOLS.some(t => t.name === toolName) && personalHistory &&
+        if ([...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS].some(t => t.name === toolName) && personalHistory &&
             historyReads < 3 && !historyFailed && !correctionUsed && !historyRead && !proposalItem && !search) {
           historyRead = { name: event.item.name, call_id: event.item.call_id, arguments: event.item.arguments };
           continue;
@@ -203,7 +206,11 @@ export class ResponsesChatProvider implements ChatProvider {
         if (historyRead) {
           historyReads++;
           let output: unknown;
-          try { output = await personalHistory!.read(historyRead.name, JSON.parse(historyRead.arguments), signal); }
+          try {
+            output = await personalHistory!.read(historyRead.name, JSON.parse(historyRead.arguments), signal);
+            if (historyRead.name === "propose_memory_change" && (output as any)?.memoryAction)
+              yield { memoryAction: (output as any).memoryAction };
+          }
           catch (e) {
             if (signal.aborted) throw e;
             historyFailed = true;

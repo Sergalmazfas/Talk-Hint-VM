@@ -3,6 +3,8 @@ import { z } from "zod";
 import { callPlanSchema } from "../../shared/callPlan";
 import { professionCardFromProfile } from "../../shared/taskIntake";
 import { ChatError } from "./contracts";
+import { UserMemory, professionInMemory } from "./memory/store";
+import { MEMORY_TOOLS } from "./memory/contracts";
 
 const kinds = ["chat_message", "secretary_task", "hint_call", "hint_plan"] as const;
 const readKinds = [...kinds, "knowledge_card"] as const;
@@ -20,7 +22,7 @@ export interface PersonalHistoryReader {
   read(name: string, args: unknown, signal: AbortSignal): Promise<unknown>;
 }
 export const PERSONAL_HISTORY_TOOLS = [
-  { name: "read_user_profile", description: "Read this user's saved personal/shared cards and self-description. Not current location; no writes.",
+  { name: "read_user_profile", description: "Read this user's active personal/work/shared cards and self-description. Not current location; no writes.",
     parameters: { type: "object", properties: {}, additionalProperties: false } },
   { name: "search_personal_history", description: "Search this user's older chat messages, Katya tasks, Hint calls and saved Hint plans. Empty query lists recent records. Literal query: use a distinctive name/number, e.g. 1818 Park. No calls or approvals.",
     parameters: { type: "object", properties: {
@@ -88,8 +90,21 @@ function source(kind: HistoryKind, row: any) {
 /** Bound by server identity, never model-provided userId. No new tables or writes. */
 export class PersonalHistory {
   constructor(private pool: Pool) {}
-  forUser(user: string, conversation: string): PersonalHistoryReader {
-    return { read: (name, args, signal) => this.read(user, conversation, name, args, signal) };
+  forUser(user: string, conversation: string, reply?: string, sourceMessage?: string): PersonalHistoryReader {
+    return { read: async (name, args, signal) => {
+      signal.throwIfAborted();
+      if (MEMORY_TOOLS.some(t => t.name === name)) {
+        const memory = new UserMemory(this.pool);
+        if (name === "list_user_memory") return memory.list(user, conversation, args);
+        if (name === "list_profession_templates") {
+          z.object({}).strict().parse(args);
+          return memory.templates();
+        }
+        if (!reply || !sourceMessage) throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
+        return memory.propose(user, conversation, reply, sourceMessage, args).then(memoryAction => ({ memoryAction }));
+      }
+      return this.read(user, conversation, name, args, signal);
+    } };
   }
   private async read(user: string, conversation: string, name: string, args: unknown, signal: AbortSignal) {
     // Parse before touching the database; strict schemas reject owner/scope/SQL overrides.
@@ -126,6 +141,7 @@ export class PersonalHistory {
     const r = await db.query("SELECT email,language,user_context FROM users WHERE id=$1", [user]);
     if (!r.rowCount) throw new ChatError("NOT_FOUND", 404);
     const row = r.rows[0];
+    const profession = await professionInMemory(db, user, row.user_context);
     let context: unknown = row.user_context;
     try {
       const raw = JSON.parse(row.user_context);
@@ -135,18 +151,19 @@ export class PersonalHistory {
     } catch { context = boundedText(context, 2400); }
     const available = await this.cardsAvailable(db);
     const cards = available ? await db.query(`SELECT id,title,left(body,501) AS body,profile_scope,updated_at FROM knowledge_cards
-      WHERE user_id=$1 AND COALESCE(profile_scope,'personal') IN ('personal','shared')
+      WHERE user_id=$1 AND COALESCE(profile_scope,'personal') IN ('personal','work','shared')
+      AND NOT EXISTS (SELECT 1 FROM user_memory_states s WHERE s.user_id=$1 AND s.kind='card'
+        AND s.record_id=knowledge_cards.id AND s.state->>'status' IN ('inactive','deleted'))
       ORDER BY sort_order,id LIMIT 6`, [user]) : null;
     return { source: "/api/user/context", accountEmail: boundedText(row.email, 320),
       language: boundedText(row.language, 12), selfDescription: context,
-      professionCard: JSON.stringify(professionCardFromProfile(row.user_context)).length <= 3000
-        ? professionCardFromProfile(row.user_context) : null,
+      professionCard: JSON.stringify(profession).length <= 3000 ? profession : null,
       cardsStatus: available ? "available" : "PROFILE_CARDS_STORAGE_UNAVAILABLE",
       cards: cards ? cards.rows.map(c => ({ source: { kind: "knowledge_card", id: c.id, date: date(c.updated_at), href: null },
         title: boundedText(c.title, 100), body: boundedText(c.body, 500),
         scope: c.profile_scope ?? "personal", updatedAt: date(c.updated_at),
         excerptOnly: typeof c.body === "string" && c.body.length > 500 })) : null,
-      note: "Saved user-provided facts, not live location or permission to disclose them to guests. Bounded profile excerpts; oversized profession card omitted. Up to 6 personal/shared card excerpts (read by source kind/id); Work cards excluded. If cardsStatus is unavailable, explicitly explain that card storage is unavailable, not empty; the self-description remains usable. No profile writes." };
+      note: "Saved facts, not live location or permission to disclose. Up to 6 active personal/work/shared excerpts; use list_user_memory for complete paginated memory with provenance and versions. On cardsStatus unavailable explain unavailable, not empty. No direct profile writes." };
   }
   private async search(db: PoolClient, user: string, input: z.infer<typeof searchInput>) {
     const params = [user, input.query, input.before ?? null];
@@ -206,7 +223,9 @@ export class PersonalHistory {
         AND NOT EXISTS(SELECT 1 FROM secretary_tasks s WHERE s.user_id=$1 AND s.call_sid=c.call_sid)`
       : kind === "hint_plan" ? `SELECT id,created_at,target_phone,status,plan,call_sid FROM hint_call_plans WHERE user_id=$1 AND id=$2`
       : `SELECT id,updated_at AS created_at,title,body AS text FROM knowledge_cards
-        WHERE user_id=$1 AND id=$2 AND COALESCE(profile_scope,'personal') IN ('personal','shared')`;
+         WHERE user_id=$1 AND id=$2 AND COALESCE(profile_scope,'personal') IN ('personal','work','shared')
+         AND NOT EXISTS (SELECT 1 FROM user_memory_states s WHERE s.user_id=$1 AND s.kind='card'
+           AND s.record_id=knowledge_cards.id AND s.state->>'status' IN ('inactive','deleted'))`;
     const row = (await db.query(sql, [user, id])).rows[0];
     if (!row) throw new ChatError("NOT_FOUND", 404);
     const text = ["chat_message", "knowledge_card"].includes(kind) ? row.text : row.transcript;

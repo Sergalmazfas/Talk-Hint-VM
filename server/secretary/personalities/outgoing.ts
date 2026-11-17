@@ -33,7 +33,8 @@ export function assertOutgoingRetryLine(value: unknown, requested: unknown) {
 async function eligible(owner: string, number: string) {
   const n = await ownedNumber(owner, number);
   const scope = n.type === "work" ? "work" : "personal";
-  const cards = (await storage.listKnowledgeCards(owner)).filter(c => c.userId === owner && c.profileScope === scope);
+  const cards = (await storage.listKnowledgeCards(owner)).filter(c => c.userId === owner &&
+    (c.profileScope === scope || c.profileScope === "shared"));
   return { n, scope: scope as "personal" | "work", cards };
 }
 export async function outgoingSettings(owner: string, number: string) {

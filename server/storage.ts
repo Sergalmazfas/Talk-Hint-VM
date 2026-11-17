@@ -10,6 +10,7 @@ import {
   type KnowledgeCard, type InsertKnowledgeCard,
   type AiratomaDelivery,
   type DialogueLibrary, type DialogueEntry,
+  userMemoryStates, userMemoryProposals, userMemoryVersions, professionTemplates,
   users, phoneNumbers, userPrompts, promptTemplates, calls, availableNumbers, sessions, contactMemory, knowledgeCards, airatomaDeliveries, dialogueLibraries,
   tutorSessions, tutorCallMemories, voiceLabClones, voiceLabRuns, secretaryTasks,
   secretaryCalendarGrants, secretaryCalendarAttempts, secretaryLabComparisons
@@ -19,6 +20,7 @@ import { eq, and, or, sql, gt, lte, desc, asc, getTableColumns } from "drizzle-o
 import { configureVoiceWebhook } from "./twilioService";
 import { resolveProductionBaseUrl } from "./baseUrl";
 import { stampCallMetadata } from "./codeVersion";
+import { UserMemory } from "./chat/memory/store";
 
 export const MAX_USER_CONTEXT_LENGTH = 4000;
 
@@ -155,6 +157,10 @@ export interface SchemaDriftReport {
 // Every app table the Drizzle schema declares, keyed by its live DB table name.
 // Drift on any of these can silently break writes, so all of them are checked.
 const APP_TABLES: Record<string, any> = {
+  user_memory_states: userMemoryStates,
+  user_memory_proposals: userMemoryProposals,
+  user_memory_versions: userMemoryVersions,
+  profession_templates: professionTemplates,
   users,
   phone_numbers: phoneNumbers,
   user_prompts: userPrompts,
@@ -527,9 +533,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async setUserContext(id: string, context: string): Promise<string> {
-    const trimmed = (context ?? "").slice(0, MAX_USER_CONTEXT_LENGTH);
-    const updated = await this.updateUser(id, { userContext: trimmed || null });
-    return updated?.userContext ?? "";
+    if (!pool || !isDatabaseAvailable()) throw new Error("MEMORY_STORAGE_UNAVAILABLE");
+    return new UserMemory(pool).editProfile(id, context ?? "");
   }
 
   async getUserCallSettings(id: string): Promise<{ liveHintsEnabled: boolean; translationEnabled: boolean }> {
@@ -1055,7 +1060,9 @@ export class DatabaseStorage implements IStorage {
     try {
       return await db.select()
         .from(knowledgeCards)
-        .where(eq(knowledgeCards.userId, userId))
+        .where(and(eq(knowledgeCards.userId, userId), sql`NOT EXISTS (
+          SELECT 1 FROM user_memory_states s WHERE s.user_id=${userId} AND s.kind='card'
+          AND s.record_id=${knowledgeCards.id} AND s.state->>'status' IN ('inactive','deleted'))`))
         .orderBy(knowledgeCards.sortOrder, desc(knowledgeCards.updatedAt));
     } catch (error) {
       console.error("[Storage] listKnowledgeCards error:", error);
@@ -1073,16 +1080,11 @@ export class DatabaseStorage implements IStorage {
   }): Promise<KnowledgeCard | undefined> {
     if (!isDatabaseAvailable()) return undefined;
     try {
-      const [row] = await db.insert(knowledgeCards)
-        .values({
-          userId: data.userId,
-          cardType: data.cardType,
-          title: data.title,
-          body: data.body,
-          sortOrder: data.sortOrder ?? 0,
-          profileScope: data.profileScope ?? "personal",
-        })
-        .returning();
+      if (!pool) throw new Error("MEMORY_STORAGE_UNAVAILABLE");
+      const row = await new UserMemory(pool).editCard(data.userId, undefined, {
+        cardType: data.cardType, title: data.title, body: data.body,
+        sortOrder: data.sortOrder ?? 0, profileScope: data.profileScope ?? "personal",
+      });
       recordWriteSuccess("knowledge_cards");
       return row;
     } catch (error) {
@@ -1100,16 +1102,8 @@ export class DatabaseStorage implements IStorage {
   }): Promise<KnowledgeCard | undefined> {
     if (!isDatabaseAvailable()) return undefined;
     try {
-      const set: Record<string, any> = { updatedAt: new Date() };
-      if (fields.cardType !== undefined) set.cardType = fields.cardType;
-      if (fields.profileScope !== undefined) set.profileScope = fields.profileScope;
-      if (fields.title !== undefined) set.title = fields.title;
-      if (fields.body !== undefined) set.body = fields.body;
-      if (fields.sortOrder !== undefined) set.sortOrder = fields.sortOrder;
-      const [row] = await db.update(knowledgeCards)
-        .set(set)
-        .where(and(eq(knowledgeCards.id, id), eq(knowledgeCards.userId, userId)))
-        .returning();
+      if (!pool) throw new Error("MEMORY_STORAGE_UNAVAILABLE");
+      const row = await new UserMemory(pool).editCard(userId, id, fields);
       recordWriteSuccess("knowledge_cards");
       return row;
     } catch (error) {
@@ -1121,11 +1115,10 @@ export class DatabaseStorage implements IStorage {
   async deleteKnowledgeCardById(userId: string, id: string): Promise<boolean> {
     if (!isDatabaseAvailable()) return false;
     try {
-      const rows = await db.delete(knowledgeCards)
-        .where(and(eq(knowledgeCards.id, id), eq(knowledgeCards.userId, userId)))
-        .returning();
+      if (!pool) throw new Error("MEMORY_STORAGE_UNAVAILABLE");
+      const row = await new UserMemory(pool).editCard(userId, id, {}, true);
       recordWriteSuccess("knowledge_cards");
-      return rows.length > 0;
+      return !!row;
     } catch (error) {
       recordWriteFailure("knowledge_cards", "deleteKnowledgeCardById", error);
       return false;

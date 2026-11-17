@@ -15,6 +15,7 @@ import { voicePlanReadback } from "./voicePlan";
 import type { AgataRuntime } from "./agata/runtime";
 import type { ChatRoundMeter } from "./roundMeter";
 import { ChatModelResponseError, modelFailure, recoverableVoiceFailure, voiceFailureNotice, type ModelFailure } from "./modelFailure";
+import { memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 
 export class ChatService {
   results?: ChatResults;
@@ -45,6 +46,7 @@ export class ChatService {
   }
   async capabilities(voiceOwner = false) {
     return { voiceRevision: 2, ai: { available: this.provider.available(), model: CHAT_MODEL },
+      memory: { revision: 1, proposalAvailable: memoryWritesEnabled(), buttonConfirmationRequired: true, ttlHours: 24 },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
       voiceMode: { available: chatVoiceAvailable(voiceOwner) && this.provider.available(),
@@ -119,7 +121,7 @@ export class ChatService {
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
-    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: PlanValidation[]; modelFailure?: ModelFailure } = { model: CHAT_MODEL };
+    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation[]; modelFailure?: ModelFailure } = { model: CHAT_MODEL };
     try {
       // Admin access to the separate crew screen is not permission to inject
       // internal reviews into ordinary chat/Agata model context.
@@ -129,7 +131,8 @@ export class ChatService {
       abort.signal.throwIfAborted();
       const professionCard = await this.repo.professionCard?.(user);
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
-        { language, professionCard, personalHistory: this.repo.personalHistory?.(user, conversation) }, meter)) {
+        { language, professionCard, personalHistory: this.repo.personalHistory?.(user, conversation, reply,
+          history.find(m => m.sequence === userSequence)?.id) }, meter)) {
         abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
         if (event.validation) {
@@ -150,6 +153,7 @@ export class ChatService {
           evidence.action = event.action;
           if (voice && meter && agataCards) evidence.action.voiceTransport = "agata";
         }
+        if (event.memoryAction) evidence.memoryAction = event.memoryAction;
         if (event.text) text += event.text;
         if (text.length > 20_000) throw new ChatError("MODEL_RESPONSE_TOO_LARGE", 502);
         if (event.complete) complete = true;
@@ -166,6 +170,12 @@ export class ChatService {
         text += "\n";
         evidence.action.voiceReadback = { offset: text.length, length: readback.length };
         text += readback;
+      }
+      if (evidence.memoryAction) {
+        // Deterministic safe instruction, including old clients which have no button renderer yet.
+        text += voice ? (language === "ru" ? "\nКарточка в чате, нажми Сохранить."
+          : language === "es" ? "\nLa tarjeta está en el chat. Pulsa Guardar." : "\nThe card is in chat. Tap Save.")
+          : "\nПамять: было → станет. Изменение ещё не сохранено. Используйте кнопки карточки; если их нет — требуется обновление приложения.";
       }
       await this.repo.save(user, reply, text, "complete", null, evidence);
     } catch (e: any) {

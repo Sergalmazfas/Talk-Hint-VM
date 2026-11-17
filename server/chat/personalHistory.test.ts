@@ -111,7 +111,7 @@ describe("personal history: bounded, owner-bound, read-only", () => {
   it.each([false, true])("service binds the same history tools in voice=%s and excludes internal reports", async voice => {
     const read = vi.fn();
     const repo = { claim: vi.fn(async () => true), save: vi.fn(async () => {}),
-      messages: vi.fn(async () => ({ messages: [{ role: "user", text: "1818 Park", sequence: 1, status: "complete" }] })),
+      messages: vi.fn(async () => ({ messages: [{ id: "user-message", role: "user", text: "1818 Park", sequence: 1, status: "complete" }] })),
       personalHistory: vi.fn(() => ({ read })),
     };
     const generate = vi.fn(async function* () { yield { text: "Saved records", complete: true }; });
@@ -119,7 +119,7 @@ describe("personal history: bounded, owner-bound, read-only", () => {
     const crewDetails = vi.fn(); svc.results = { crewDetails } as any;
     await (svc as any).run("trusted-owner", conversation, id, 1, [], undefined, true, voice);
     expect(repo.messages).toHaveBeenCalledWith("trusted-owner", conversation, undefined, false);
-    expect(repo.personalHistory).toHaveBeenCalledWith("trusted-owner", conversation);
+    expect(repo.personalHistory).toHaveBeenCalledWith("trusted-owner", conversation, id, "user-message");
     expect((generate.mock.calls as any)[0][6].personalHistory.read).toBe(read);
     expect((generate.mock.calls as any)[0][4]).toBeUndefined();
     expect(crewDetails).not.toHaveBeenCalled();

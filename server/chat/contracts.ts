@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ChatPlanAction } from "./plans";
 import { phoneContextSchema, type PhoneContext } from "./context";
 import type { ChatEvent } from "./results";
+import type { MemoryAction } from "./memory/contracts";
 
 export class ChatError extends Error {
   constructor(public code: string, public status = 409) { super(code); }
@@ -32,6 +33,7 @@ export type Message = {
   clientRequestId: string; role: string; text: string; status: string;
   attachmentIds: string[]; createdAt: string; errorCode?: string | null;
   action?: ChatPlanAction | null;
+  memoryAction?: MemoryAction;
   event?: ChatEvent;
   context?: PhoneContext;
 };

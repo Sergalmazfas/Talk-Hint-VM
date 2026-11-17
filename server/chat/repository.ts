@@ -6,6 +6,8 @@ import { explicitVoiceApproval } from "./voicePlan";
 import { professionCardFromProfile } from "../../shared/taskIntake";
 import { isPlanAcknowledgement, planAcknowledgementReply } from "./planAcknowledgement";
 import { PersonalHistory } from "./personalHistory";
+import { UserMemory, professionInMemory } from "./memory/store";
+import { memoryNotice, type MemoryAction } from "./memory/contracts";
 
 function camel(row: any): any {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [
@@ -14,17 +16,24 @@ function camel(row: any): any {
 }
 function publicMessage(row: any): Message {
   const { usage, input_hash, lease_until, provider_request_id, ...visible } = row;
+  const memoryAction = usage?.memoryAction as MemoryAction | undefined;
+  const status = memoryAction?.status === "proposed" && Date.parse(memoryAction.expiresAt) <= Date.now() ? "expired" : memoryAction?.status;
   return { ...camel(visible), ...(usage?.event ? { event: usage.event } : {}),
+    ...(memoryAction ? { memoryAction: { ...memoryAction, status: status!, notice: memoryNotice(status!) } } : {}),
     ...(usage?.context ? { context: usage.context } : {}) };
 }
 export class ChatRepository {
   constructor(private pool: Pool) {}
-  personalHistory(user: string, conversation: string) {
-    return new PersonalHistory(this.pool).forUser(user, conversation);
+  personalHistory(user: string, conversation: string, reply?: string, sourceMessage?: string) {
+    return new PersonalHistory(this.pool).forUser(user, conversation, reply, sourceMessage);
+  }
+  async decideMemory(user: string, conversation: string, message: string, memoryHash: string, operation: "save" | "cancel") {
+    await new UserMemory(this.pool).decide(user, conversation, message, memoryHash, operation);
+    return { message: await this.one(user, conversation, message), dialed: false };
   }
   async professionCard(user: string) {
     const r = await this.pool.query("SELECT user_context FROM users WHERE id=$1", [user]);
-    return professionCardFromProfile(r.rows[0]?.user_context);
+    return professionInMemory(this.pool as any, user, r.rows[0]?.user_context);
   }
   private async transaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     const c = await this.pool.connect();
@@ -166,13 +175,15 @@ export class ChatRepository {
     return !!r.rowCount;
   }
   async save(user: string, id: string, text: string, status: string, errorCode: string | null = null,
-    evidence: { model?: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: unknown[] } = {}) {
+    evidence: { model?: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: unknown[] } = {}) {
     const r = await this.pool.query(`UPDATE chat_messages SET text=$3,status=$4,error_code=$5,updated_at=now(),
       model=COALESCE($6,model),provider_request_id=COALESCE($7,provider_request_id),usage=COALESCE($8::jsonb,usage),
       action=COALESCE($9::jsonb,action)
       WHERE id=$1 AND user_id=$2 AND status IN ('queued','generating') AND lease_until>now() RETURNING id`,
       [id, user, text, status, errorCode, evidence.model || null, evidence.requestId || null,
-      evidence.validation?.length ? JSON.stringify({ ...(evidence.usage as object ?? {}), validation: evidence.validation })
+      evidence.memoryAction ? JSON.stringify({ ...(evidence.usage as object ?? {}), memoryAction: evidence.memoryAction,
+        ...(evidence.validation?.length ? { validation: evidence.validation } : {}) })
+        : evidence.validation?.length ? JSON.stringify({ ...(evidence.usage as object ?? {}), validation: evidence.validation })
         : evidence.usage ? JSON.stringify(evidence.usage) : null,
       evidence.action ? JSON.stringify(evidence.action) : null]);
     if (!r.rowCount) throw new ChatError("GENERATION_LEASE_LOST");

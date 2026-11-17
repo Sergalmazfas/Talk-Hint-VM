@@ -2343,6 +2343,8 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       if (context !== undefined && context !== null && typeof context !== "string") {
         return res.status(400).json({ error: "context must be a string" });
       }
+      if (typeof context === "string" && context.length > 4000)
+        return res.status(400).json({ error: "Описание себя — не более 4000 символов." });
       const saved = await storage.setUserContext(user.id, context ?? "");
       console.log(`[Context] User ${user.id} updated context (${saved.length} chars)`);
       res.json({ success: true, context: saved });
@@ -2462,6 +2464,8 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       if (typeof body !== "string" || !body.trim()) {
         return res.status(400).json({ error: "body is required" });
       }
+      if (title.trim().length > MAX_CARD_TITLE || body.trim().length > MAX_CARD_BODY)
+        return res.status(400).json({ error: "Название — до 120 символов, описание — до 600." });
       if (sortOrder !== undefined && !Number.isInteger(sortOrder)) {
         return res.status(400).json({ error: "sortOrder must be an integer" });
       }
@@ -2469,8 +2473,8 @@ USER'S NATIVE LANGUAGE: ${langName}`;
         profileScope,
         userId: user.id,
         cardType,
-        title: title.trim().slice(0, MAX_CARD_TITLE),
-        body: body.trim().slice(0, MAX_CARD_BODY),
+        title: title.trim(),
+        body: body.trim(),
         sortOrder: Number.isInteger(sortOrder) ? sortOrder : 0,
       });
       if (!created) {
@@ -2500,14 +2504,17 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       if (body !== undefined && (typeof body !== "string" || !body.trim())) {
         return res.status(400).json({ error: "body must be a non-empty string" });
       }
+      if (typeof title === "string" && title.trim().length > MAX_CARD_TITLE ||
+          typeof body === "string" && body.trim().length > MAX_CARD_BODY)
+        return res.status(400).json({ error: "Название — до 120 символов, описание — до 600." });
       if (sortOrder !== undefined && !Number.isInteger(sortOrder)) {
         return res.status(400).json({ error: "sortOrder must be an integer" });
       }
       const updated = await storage.updateKnowledgeCardById(user.id, id, {
         ...(req.body?.profileScope !== undefined ? { profileScope: req.body.profileScope } : {}),
         ...(cardType !== undefined ? { cardType } : {}),
-        ...(title !== undefined ? { title: title.trim().slice(0, MAX_CARD_TITLE) } : {}),
-        ...(body !== undefined ? { body: body.trim().slice(0, MAX_CARD_BODY) } : {}),
+        ...(title !== undefined ? { title: title.trim() } : {}),
+        ...(body !== undefined ? { body: body.trim() } : {}),
         ...(sortOrder !== undefined ? { sortOrder } : {}),
       });
       if (!updated) {
