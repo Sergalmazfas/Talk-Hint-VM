@@ -5353,3 +5353,17 @@ mtime_ms = 1794948806178
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/8e7a32ab-0688-48a8-ab64-5537fb31351d/86fc9b21-f815-4620-bd03-c49341177185"
 storage_version_token = "1794949008576399"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "wU6GPTG36Q1RmBiOtiLf6"
+uri = "file://generated-artifacts/talkhint-chat-characters-as-is.json"
+type = "unspecified"
+title = "Структура чата и персонажей TalkHint — как есть"
+description = "JSON по исходникам 7fd2f614: Агата, каталог Секретарей, инструменты, поток подтверждений, команды и отсутствующие функции. С путями к источникам; production отдельно не проверялся."
+logical_id = "fb7e4125-6438-41b6-81d3-b7f6fb255969"
+content_hash = "sha256:67b3725346aeab542a4b07ddbe194e6cb728d45acfe37b30e16e38008c525d0b"
+size = 24405
+mtime_ms = 1794957655754
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fb7e4125-6438-41b6-81d3-b7f6fb255969/c2732cce-ba59-401e-8e93-76c6d18845f2"
+storage_version_token = "1794957668529191"
+content_type = "application/octet-stream"
