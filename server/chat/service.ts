@@ -121,19 +121,15 @@ export class ChatService {
     let text = "", complete = false, lastSave = 0;
     const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: PlanValidation[]; modelFailure?: ModelFailure } = { model: CHAT_MODEL };
     try {
-      const history = (await this.repo.messages(user, conversation, undefined, admin)).messages.filter(m => m.sequence <= userSequence);
+      // Admin access to the separate crew screen is not permission to inject
+      // internal reviews into ordinary chat/Agata model context.
+      const history = (await this.repo.messages(user, conversation, undefined, false)).messages.filter(m => m.sequence <= userSequence);
       const loaded: LoadedAttachment[] = [];
       for (const id of ids) loaded.push(await this.download(user, id));
-      let savedReview: unknown;
-      const reviewEvent = admin ? [...history].reverse().find(m => m.event?.kind === "crew_result") : undefined;
-      if (reviewEvent?.event && this.results) {
-        const report = await this.results.crewDetails(user, conversation, reviewEvent.event.taskId);
-        savedReview = { summary: report.secretary_summary, review: report.secretaryReview };
-      }
       abort.signal.throwIfAborted();
       const professionCard = await this.repo.professionCard?.(user);
-      for await (const event of this.provider.generate(history, loaded, abort.signal, context, savedReview, voice,
-        { language, professionCard }, meter)) {
+      for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
+        { language, professionCard, personalHistory: this.repo.personalHistory?.(user, conversation) }, meter)) {
         abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
         if (event.validation) {

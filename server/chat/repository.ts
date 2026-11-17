@@ -5,6 +5,7 @@ import { proposedPlan, type ChatPlanAction } from "./plans";
 import { explicitVoiceApproval } from "./voicePlan";
 import { professionCardFromProfile } from "../../shared/taskIntake";
 import { isPlanAcknowledgement, planAcknowledgementReply } from "./planAcknowledgement";
+import { PersonalHistory } from "./personalHistory";
 
 function camel(row: any): any {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [
@@ -18,6 +19,9 @@ function publicMessage(row: any): Message {
 }
 export class ChatRepository {
   constructor(private pool: Pool) {}
+  personalHistory(user: string, conversation: string) {
+    return new PersonalHistory(this.pool).forUser(user, conversation);
+  }
   async professionCard(user: string) {
     const r = await this.pool.query("SELECT user_context FROM users WHERE id=$1", [user]);
     return professionCardFromProfile(r.rows[0]?.user_context);
