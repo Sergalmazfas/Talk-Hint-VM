@@ -7,11 +7,18 @@ import { GooglePlacesSearch, PLACES_TOOL, placesInput, type PlacesSearch } from 
 import { chatIntakeInstructions, chatProfessionData, INTAKE_TOOL_SCHEMA, intakeAssessmentSchema, intakeWarnings } from "./intake";
 import { quoteModelRound, type ChatRoundMeter } from "./roundMeter";
 import { PlanValidationError, planValidation, correctionFeedback, protectCorrection, type PlanValidation } from "./planValidation";
+import { ChatModelResponseError, modelFailure, type ModelFailure } from "./modelFailure";
 
 // Owner-approved unification with Katya C. PREP's independent voice stage is unchanged.
 export const CHAT_MODEL = "gpt-6-sol";
 export const CHAT_VOICE_INSTRUCTIONS = `
 VOICE MODE, same conversation and tools, not a new assistant:
+You are Agata in a live voice conversation. User messages in this mode are recognized
+speech delivered by the voice transport, not an ordinary text-only session. Respond
+naturally to the speaker; do not default to "I can only see text" or deny the voice mode.
+For "can you hear me?", acknowledge presence briefly (for example, "I'm here. How can I help?").
+Recognition is not proof of microphone quality or that the listener heard your playback;
+never claim to have checked either. Do not invent a greeting or a successful answer on failure.
 Reply in the language of the latest speaker. Be concise for a driver: normally 1–3 short
 sentences, no long spoken lists or "tap/click" instructions. Preserve all essential facts,
 conditions and restrictions in the structured plan; do not shorten the plan to shorten speech.
@@ -135,7 +142,7 @@ export class ResponsesChatProvider implements ChatProvider {
     // Reserve BEFORE each API round, including searches and proposal correction.
     // Finally persists receipts even when the consumer aborts after receiving usage.
     const reservation = meter ? await meter.reserve(quoteModelRound(body)) : undefined;
-    let receipt: {usage?:unknown;requestId?:string;responseState?:string}|undefined;
+    let receipt: {usage?:unknown;requestId?:string;responseState?:string;failure?:ModelFailure}|undefined;
     try {
     const { data: stream, request_id } = await client.responses.create(body, { signal, timeout: 80_000 }).withResponse();
     receipt={requestId:request_id??undefined};
@@ -143,9 +150,9 @@ export class ResponsesChatProvider implements ChatProvider {
     let proposal: ChatPlanAction | undefined, hasText = false, search: { call_id: string; arguments: string } | undefined;
     let invalid: PlanValidationError | undefined, proposalItem: any, continueRound = false;
     for await (const event of stream) {
-      if((event.type==="response.completed"||event.type==="response.incomplete"||event.type==="response.failed")&&
-        event.response?.usage)receipt={usage:event.response.usage,requestId:request_id??undefined,responseState:event.type};
-      if (event.type === "response.output_text.delta") { hasText = true; yield { text: event.delta }; }
+      if(event.type==="response.completed"||event.type==="response.incomplete"||event.type==="response.failed")
+        receipt={...receipt, ...(event.response?.usage ? {usage:event.response.usage} : {}),responseState:event.type};
+      if (event.type === "response.output_text.delta") { hasText ||= !!event.delta.trim(); yield { text: event.delta }; }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
         if (event.item.name === "search_places" && this.places.available() && searches < 2 && !searchFailed && !search && !proposalItem && !correctionUsed) {
           search = { call_id: event.item.call_id, arguments: event.item.arguments };
@@ -212,16 +219,22 @@ export class ResponsesChatProvider implements ChatProvider {
           if (!hasText) yield { text: proposal.plan.goal };
           yield { action: proposal };
         }
+        if (!hasText && !proposal) throw new ChatModelResponseError(modelFailure("completed_without_text"), request_id);
         yield { complete: true, usage: event.response.usage };
         return;
       }
       if (event.type === "response.incomplete" || event.type === "response.failed" || event.type === "error")
-        throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
+        throw new ChatModelResponseError(modelFailure(event.type, event), request_id);
     }
-    if (!continueRound) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
+    if (!continueRound) throw new ChatModelResponseError(modelFailure("stream_eof"), request_id);
     } catch(error:any) {
       if(!receipt&&typeof error?.request_id==="string")receipt={requestId:error.request_id};
-      throw error;
+      if (signal.aborted || error instanceof ChatError && !(error instanceof ChatModelResponseError)) throw error;
+      const failure = error instanceof ChatModelResponseError ? error
+        : new ChatModelResponseError(modelFailure("request_error", error), receipt?.requestId);
+      receipt = {...receipt, failure: failure.failure,
+        responseState: receipt?.responseState ?? failure.failure.kind};
+      throw failure;
     } finally {
       if(meter&&reservation)await meter.settle(reservation,receipt);
     }

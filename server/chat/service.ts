@@ -14,6 +14,7 @@ import { chatVoiceAvailable, requireChatVoiceOwner } from "./voiceAccess";
 import { voicePlanReadback } from "./voicePlan";
 import type { AgataRuntime } from "./agata/runtime";
 import type { ChatRoundMeter } from "./roundMeter";
+import { ChatModelResponseError, modelFailure, recoverableVoiceFailure, voiceFailureNotice, type ModelFailure } from "./modelFailure";
 
 export class ChatService {
   results?: ChatResults;
@@ -118,7 +119,7 @@ export class ChatService {
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
-    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: PlanValidation[] } = { model: CHAT_MODEL };
+    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; validation?: PlanValidation[]; modelFailure?: ModelFailure } = { model: CHAT_MODEL };
     try {
       const history = (await this.repo.messages(user, conversation, undefined, admin)).messages.filter(m => m.sequence <= userSequence);
       const loaded: LoadedAttachment[] = [];
@@ -162,7 +163,8 @@ export class ChatService {
         }
       }
       abort.signal.throwIfAborted();
-      if (!complete || !text.trim()) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
+      if (!complete || !text.trim()) throw new ChatModelResponseError(modelFailure(
+        complete ? "completed_without_text" : "stream_eof"));
       if (voice && evidence.action) {
         const readback = voicePlanReadback(evidence.action, language);
         text += "\n";
@@ -174,6 +176,10 @@ export class ChatService {
       const wasAborted = abort.signal.aborted;
       abort.abort();
       const code = e instanceof ChatError ? e.code : wasAborted ? "GENERATION_INTERRUPTED" : "MODEL_REQUEST_FAILED";
+      if (e instanceof ChatModelResponseError) {
+        evidence.modelFailure = e.failure;
+        if (e.request_id) evidence.requestId = e.request_id;
+      }
       if(code==="AGATA_DAILY_BUDGET_REACHED"){
         const notice=language==="ru"?"Достигнут дневной лимит голосового чата. Продолжайте текстом.":
           language==="es"?"Se alcanzó el límite diario del chat de voz. Puedes continuar por texto.":
@@ -183,6 +189,7 @@ export class ChatService {
       // No provider bodies, keys, private text or attachments in logs.
       console.warn("[Chat1A] response stopped", { code, status: typeof e?.status === "number" ? e.status : undefined,
         requestId: typeof e?.request_id === "string" ? e.request_id : evidence.requestId,
+        ...(evidence.modelFailure ? {modelFailure: evidence.modelFailure} : {}),
         ...(e instanceof PlanValidationError ? { messageId: reply, conversationId: conversation, validation: e.validation } : {}) });
       const rejectedPlan = e instanceof PlanValidationError ? e.validation : evidence.validation?.at(-1);
       if (rejectedPlan && !evidence.action) {
@@ -193,7 +200,10 @@ export class ChatService {
         await this.repo.save(user, reply, text, "failed", code, evidence);
         return;
       }
-      await this.repo.save(user, reply, text, text ? "interrupted" : "failed", code, evidence);
+      const status = text ? "interrupted" : "failed";
+      if (voice && !wasAborted && recoverableVoiceFailure(code))
+        text += `${text ? "\n\n" : ""}${voiceFailureNotice(language)}`;
+      await this.repo.save(user, reply, text, status, code, evidence);
     } finally { clearTimeout(deadline); }
   }
 }

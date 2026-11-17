@@ -4,6 +4,7 @@ import { ChatError } from "../contracts";
 import { AGATA_MAX_SECONDS, AGATA_RATE_MICRO_PER_MINUTE, AGATA_MODEL_HEADROOM_MICRO, AGATA_CALL_FEE_RESERVE_MICRO, dailyLimit, digest } from "./policy";
 import { meteredUsageMicro, validRoundQuote, type ChatRoundMeter } from "../roundMeter";
 import { explicitVoiceApproval } from "../voicePlan";
+import { safeModelFailure } from "../modelFailure";
 
 const modelTotal = (evidence:any) => Object.values(evidence?.modelRounds??{}).reduce<number>((n,r:any)=>n+r.committedMicro,0);
 const retellTotal = (row:any) => row.evidence?.retellReserveMicroUsd??row.reserve_micro_usd;
@@ -123,11 +124,13 @@ export class AgataStore {
         if(prior.requestId&&receipt?.requestId&&prior.requestId!==receipt.requestId)throw new ChatError("AGATA_RECEIPT_SCOPE_REJECTED",409);
         if(prior.state==="reported")return false; // idempotent; cannot replace a receipt/refund twice
         const known=meteredUsageMicro(receipt?.usage);
+        const failure=safeModelFailure(receipt?.failure);
         const modelRounds={...row.evidence.modelRounds,[key]:{...prior,
           state:known===null?"usage_unavailable":"reported",committedMicro:known===null?prior.committedMicro:Math.max(known,0),
           ...(known!==null?{usage:receipt!.usage}:{}),
           ...(receipt?.requestId&&/^req_[A-Za-z0-9_-]{1,160}$/.test(receipt.requestId)?{requestId:receipt.requestId}:{}),
           ...(receipt?.responseState?{responseState:receipt.responseState}:{}),
+          ...(failure?{failure}:{}),
           ...(known!==null&&known>prior.reserveMicro?{quoteExceeded:true}:{})}};
         await db.query("UPDATE chat_agata_sessions SET reserve_micro_usd=$2,evidence=evidence||$3::jsonb WHERE id=$1",
           [id,retellTotal(row)+modelTotal({modelRounds}),JSON.stringify({modelRounds})]);

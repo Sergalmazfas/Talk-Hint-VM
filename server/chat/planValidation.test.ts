@@ -112,7 +112,7 @@ describe("Chat proposal validation recovery — offline, no calls", () => {
   });
   it("does not convert a transport failure into a format retry", async () => {
     mock.create.mockReturnValue({ withResponse: async () => { throw Error("offline"); } });
-    await expect(run()).rejects.toThrow("offline");
+    await expect(run()).rejects.toMatchObject({code:"MODEL_REQUEST_FAILED",failure:{kind:"request_error"}});
     expect(mock.create).toHaveBeenCalledOnce();
   });
   it("forbids privileged tools during correction", async () => {

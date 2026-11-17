@@ -58,7 +58,8 @@ describe("Agata model round admission, no paid calls",()=>{
     const m=meter();stream([{type:"response.incomplete",response:{usage:receipt}}]);
     await expect(consume(m)).rejects.toThrow("MODEL_RESPONSE_INCOMPLETE");
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(m.settle).toHaveBeenCalledWith("request-reservation",{usage:receipt,requestId:"req_mock",responseState:"response.incomplete"});
+    expect(m.settle).toHaveBeenCalledWith("request-reservation",{usage:receipt,requestId:"req_mock",
+      responseState:"response.incomplete",failure:{kind:"response.incomplete"}});
   });
   it("each search/tool round requires another admission and receipt",async()=>{
     const m=meter(),search=vi.fn(async()=>({places:[]}));
@@ -81,8 +82,9 @@ describe("Agata model round admission, no paid calls",()=>{
   });
   it("network failure after admission keeps an unknown receipt and never retries",async()=>{
     const m=meter();api.create.mockImplementation(()=>({withResponse:async()=>{throw Error("network failure");}}));
-    await expect(consume(m)).rejects.toThrow("network failure");
-    expect(api.create).toHaveBeenCalledTimes(1);expect(m.settle).toHaveBeenCalledWith("request-reservation",undefined);
+    await expect(consume(m)).rejects.toMatchObject({code:"MODEL_REQUEST_FAILED",failure:{kind:"request_error"}});
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(m.settle).toHaveBeenCalledWith("request-reservation",{responseState:"request_error",failure:{kind:"request_error"}});
   });
   it("normal text/legacy consumers do not receive the new meter or budget gate",async()=>{
     stream([{type:"response.output_text.delta",delta:"Text works"},{type:"response.completed",response:{usage:receipt}}]);

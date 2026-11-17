@@ -1,4 +1,5 @@
 import { ChatError } from "./contracts";
+import type { ModelFailure } from "./modelFailure";
 
 // Frozen conservative pricing for the unchanged gpt-6-sol Standard model:
 // input/cache-write $2.50/M (cache discounts deliberately ignored), output $10/M.
@@ -7,7 +8,7 @@ export const MAX_METERED_BODY_BYTES = 120_000;
 export type RoundQuote = { reserveMicro: number; inputTokenBound: number; outputTokenBound: number; model: string };
 export interface ChatRoundMeter {
   reserve(quote: RoundQuote): Promise<string>;
-  settle(id: string, receipt?: { usage?: unknown; requestId?: string; responseState?: string }): Promise<void>;
+  settle(id: string, receipt?: { usage?: unknown; requestId?: string; responseState?: string; failure?: ModelFailure }): Promise<void>;
 }
 export function validRoundQuote(q:RoundQuote) {
   return q.model==="gpt-6-sol"&&Number.isSafeInteger(q.inputTokenBound)&&q.inputTokenBound>=4096&&

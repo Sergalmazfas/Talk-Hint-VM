@@ -7,6 +7,8 @@ import { ChatService } from "../service";
 import { proposedPlan } from "../plans";
 import { voicePlanReadback } from "../voicePlan";
 import { AgataRuntime } from "./runtime";
+import { ChatError } from "../contracts";
+import { voiceFailureNotice } from "../modelFailure";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 const pause = () => new Promise(resolve => setTimeout(resolve, 5));
@@ -101,6 +103,60 @@ describe("Agata isolated Retell configuration and paid admission", () => {
   });
 });
 describe("Agata shares chat, languages, cards and interruption without telephone authority", () => {
+  it.each(["ru","es","en"])("speaks a service notice for a failed model reply in %s without redial, retry or false approval", async language => {
+    const f=fixture(language);
+    f.chat.repo.one.mockResolvedValue({id:"reply",text:"",status:"failed",errorCode:"MODEL_RESPONSE_INCOMPLETE"});
+    await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Hello"}]});
+    await pause();
+    expect(f.events()).toContainEqual({response_type:"response",response_id:1,
+      content:voiceFailureNotice(language),content_complete:true});
+    expect(f.state.lastResponseError).toEqual({code:"MODEL_RESPONSE_INCOMPLETE",responseId:1});
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    expect(f.chat.confirmPlan).not.toHaveBeenCalled();
+    expect(f.events().some(e=>e.end_call===true)).toBe(false);
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    await f.bridge.finish("test_end");
+  });
+  it("allows the next explicit user turn after failure, never replays the failed event automatically", async () => {
+    const f=fixture();
+    f.chat.repo.one.mockResolvedValue({id:"reply",text:"Partial",status:"interrupted",errorCode:"MODEL_RESPONSE_INCOMPLETE"});
+    const first={interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Hello"}]};
+    await f.bridge.event(first); await pause();
+    expect(f.events().some(e=>e.content==="Partial")).toBe(false);
+    await f.bridge.event(first); await pause();
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    f.chat.repo.one.mockResolvedValue({id:"reply",text:"Now complete",status:"complete"});
+    await f.bridge.event({interaction_type:"response_required",response_id:2,transcript:[
+      {role:"user",content:"Hello"},{role:"agent",content:voiceFailureNotice("ru")},{role:"user",content:"Again"}]});
+    await pause();
+    expect(f.chat.send).toHaveBeenCalledTimes(2);
+    expect(f.state.lastResponseError).toBeNull();
+    expect(f.events().some(e=>e.content==="Now complete")).toBe(true);
+    await f.bridge.finish("test_end");
+  });
+  it("reports MODEL_UNAVAILABLE before a reply exists without creating a second request",async()=>{
+    const f=fixture();
+    f.chat.send.mockRejectedValue(new ChatError("MODEL_UNAVAILABLE",503));
+    await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Hello"}]});
+    await pause();
+    expect(f.events().some(e=>e.content===voiceFailureNotice("ru"))).toBe(true);
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    await f.bridge.finish("test_end");
+  });
+  it("does not send a late failure notice after the owner has closed the session",async()=>{
+    const f=fixture();
+    let release=()=>{};
+    f.store.evidence.mockImplementation(async(_id,patch)=>{
+      if(patch.lastResponseError)await new Promise<void>(resolve=>{release=resolve;});
+      return Object.assign(f.state,patch);
+    });
+    f.chat.repo.one.mockResolvedValue({id:"reply",text:"",status:"failed",errorCode:"MODEL_RESPONSE_INCOMPLETE"});
+    await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Hello"}]});
+    await pause();
+    await f.bridge.finish("user_closed");
+    release(); await pause();
+    expect(f.events().some(e=>e.content===voiceFailureNotice("ru"))).toBe(false);
+  });
   it("stops the voice transport on budget denial, clears approval and makes no extra chat request",async()=>{
     const f=fixture();
     f.chat.repo.one.mockResolvedValue({id:"reply",text:"Лимит. Продолжайте текстом.",status:"failed",errorCode:"AGATA_DAILY_BUDGET_REACHED"});

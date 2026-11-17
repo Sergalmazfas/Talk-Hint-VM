@@ -6,6 +6,8 @@ import { isPlanAcknowledgement } from "../planAcknowledgement";
 import { approvalFromTranscript, digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
 import { explicitVoiceApproval } from "../voicePlan";
 import { AgataWsTrace } from "./wsTrace";
+import { ChatError } from "../contracts";
+import { recoverableVoiceFailure, voiceFailureNotice } from "../modelFailure";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
@@ -143,11 +145,23 @@ export class AgataBridge {
     this.readback = undefined;
     this.replyStart = turns.length;
     const epoch = this.epoch, response = this.responseId;
-    await this.store.evidence(this.row.id, { turnKey: key, card: null, readbackComplete: false,
+    await this.store.evidence(this.row.id, { turnKey: key, card: null, readbackComplete: false, lastResponseError: null,
       approvalReady: false, orbState: "thinking" });
-    void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(() => {
-      if (epoch === this.epoch) return this.finish("chat_response_failed");
+    void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(error => {
+      if (this.stopped || epoch !== this.epoch) return;
+      if (error instanceof ChatError && recoverableVoiceFailure(error.code))
+        return this.responseFailed(response, epoch, error.code).catch(() => this.finish("chat_response_failed"));
+      return this.finish("chat_response_failed");
     });
+  }
+  private async responseFailed(response: number, epoch: number, code: string) {
+    if (this.stopped || epoch !== this.epoch) return;
+    this.trace?.event("chat_response_failed", { code, responseId: response });
+    await this.store.evidence(this.row.id, { lastResponseError: { code, responseId: response }, orbState: "listening" });
+    if (this.stopped || epoch !== this.epoch) return;
+    // A fixed service notice, not another model call, fabricated reply or automatic retry.
+    this.send({ response_type: "response", response_id: response,
+      content: voiceFailureNotice(this.row.evidence?.language ?? "en"), content_complete: true });
   }
   private async respond(text: string, transcriptStart: number, epoch: number, response: number, userTurnCount: number) {
     const current = await this.store.own(this.row.user_id, this.row.id);
@@ -174,6 +188,10 @@ export class AgataBridge {
         await this.store.evidence(this.row.id,{budgetExceeded:message.errorCode==="AGATA_DAILY_BUDGET_REACHED",
           voiceErrorCode:message.errorCode,approvalReady:false});
         await this.finish(message.errorCode==="AGATA_DAILY_BUDGET_REACHED"?"daily_budget_reached":"voice_budget_guard");
+        return;
+      }
+      if (!["queued", "generating"].includes(message.status) && recoverableVoiceFailure(message.errorCode)) {
+        await this.responseFailed(response, epoch, message.errorCode);
         return;
       }
       if (message.text.length > offset) {

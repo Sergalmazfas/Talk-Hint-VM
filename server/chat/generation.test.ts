@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { ChatService } from "./service";
 import { ChatError } from "./contracts";
 import { proposedPlan } from "./plans";
+import { ChatModelResponseError, voiceFailureNotice } from "./modelFailure";
 
 const repo = () => ({
   claim: vi.fn().mockResolvedValue(true),
@@ -12,6 +13,34 @@ const repo = () => ({
   save: vi.fn().mockResolvedValue(undefined),
 });
 describe("Chat 1A generation persistence", () => {
+  it.each(["ru","es","en"])("shows a failed voice reply notice in %s, retains cause and never marks it complete", async language => {
+    const r = repo();
+    const provider = {available:()=>true,generate:vi.fn(async function*(){
+      throw new ChatModelResponseError({kind:"response.failed",providerCode:"server_error"});
+    })};
+    const log = vi.spyOn(console,"warn").mockImplementation(()=>{});
+    try {
+      await (new ChatService(r as any,provider) as any).run("alice","chat","reply",1,[],
+        undefined,false,true,new AbortController(),language);
+      expect(r.save).toHaveBeenLastCalledWith("alice","reply",voiceFailureNotice(language),"failed",
+        "MODEL_RESPONSE_INCOMPLETE",expect.objectContaining({modelFailure:{kind:"response.failed",providerCode:"server_error"}}));
+      expect(log).toHaveBeenCalledWith("[Chat1A] response stopped",expect.objectContaining({
+        modelFailure:{kind:"response.failed",providerCode:"server_error"},
+      }));
+      expect(provider.generate).toHaveBeenCalledOnce();
+    } finally { log.mockRestore(); }
+  });
+  it("retains partial voice output as interrupted with an explicit notice, not a successful answer", async () => {
+    const r=repo();
+    const provider={available:()=>true,generate:async function*(){
+      yield {text:"Partial"};
+      throw new ChatModelResponseError({kind:"stream_eof"});
+    }};
+    await (new ChatService(r as any,provider) as any).run("alice","chat","reply",1,[],
+      undefined,false,true,new AbortController(),"en");
+    expect(r.save).toHaveBeenLastCalledWith("alice","reply",`Partial\n\n${voiceFailureNotice("en")}`,
+      "interrupted","MODEL_RESPONSE_INCOMPLETE",expect.any(Object));
+  });
   it("stores a proposal in the completed reply without saving Hint or issuing a Secretary token", async () => {
     const r = repo();
     const action = proposedPlan({ goal: "Ask price", ownerFacts: [], sayAsk: ["Ask price"],

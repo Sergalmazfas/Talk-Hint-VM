@@ -110,3 +110,14 @@ authenticated bridge and no native `joined` are different evidence from a failed
 with provider events, and distinguish the first error from cleanup. Do not
 claim the native root cause from provider reason alone. Historical Dev smoke
 marked joined before WebRTC, unlike iOS; that test order is not native startup proof.
+
+Preserve provider terminal/error evidence even when usage is unavailable.
+Diagnostic state and cost receipts are independent: missing usage must retain
+the conservative cost hold, not erase why the response failed.
+
+**Why:** a joined native session produced an empty failed reply, but the exact
+upstream cause could not be recovered because terminal evidence depended on usage.
+
+**How to apply:** retain bounded safe error categories/codes without raw provider
+messages or speech. Never call a service failure notice a successful model answer,
+and do not infer iPhone playback from a complete stored chat reply.
