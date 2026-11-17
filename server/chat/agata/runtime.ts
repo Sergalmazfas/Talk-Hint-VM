@@ -57,7 +57,9 @@ export class AgataRuntime {
       orbState: row.evidence?.orbState ?? "connecting", card: row.evidence?.card ?? null,
       approvalReady: row.evidence?.approvalReady === true && Date.now() - Number(row.evidence.approvalAt) < 60000,
       billedMilliseconds: row.billed_milliseconds, reserveMicroUsd: row.reserve_micro_usd,
-      providerCost: row.provider_cost, endReason: row.end_reason };
+      providerCost: row.provider_cost, endReason: row.end_reason,
+      budgetExceeded:row.evidence?.budgetExceeded===true,voiceErrorCode:row.evidence?.voiceErrorCode??null,
+      budget:await this.store.budget(user,row.day) };
   }
   async joined(user: string, id: string) {
     const row = await this.store.own(user, id);

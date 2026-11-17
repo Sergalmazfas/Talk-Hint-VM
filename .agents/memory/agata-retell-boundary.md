@@ -6,10 +6,12 @@ description: Owner's staged Retell voice-chat decision and provider behaviors ve
 Agata replaces the Orb voice transport, not the chat brain. Keep a separate Retell
 Merritt agent per environment, same chat history/tools, and no changes to Katya.
 Server Dev/report comes first; the owner Publishes before one native iOS delta.
-iOS 15 remains required. The owner approved $5/user/day and a separate
+iOS 15 remains required. The owner approved $5/user/day INCLUDING Retell and
+the chat model within Agata voice sessions; ordinary text chat must keep working
+when this limit closes voice. There is a separate
 $1 total live-test allowance; never silently expand either.
 
-**Why:** explicit owner direction on 2026-11-16. Old installed clients still need
+**Why:** explicit owner direction and combined-cost choice on 2026-11-16. Old installed clients still need
 the legacy endpoints until the separately approved native migration.
 
 **How to apply:** do not remove the old transport merely because server routes

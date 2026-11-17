@@ -131,7 +131,7 @@ export class AgataBridge {
     const sent = await this.chat.send(this.row.user_id, this.row.conversation_id, {
       clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
       ...(this.row.evidence?.context ? { context: this.row.evidence.context } : {}),
-    }, false, true);
+    }, false, true, this.store.modelMeter(this.row.user_id,this.row.conversation_id,this.row.id));
     const reply = sent.reply.id;
     if (this.stopped || epoch !== this.epoch) {
       await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;
@@ -143,6 +143,12 @@ export class AgataBridge {
     let offset = 0;
     while (!this.stopped && epoch === this.epoch) {
       const message = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, reply);
+      if(message.errorCode?.startsWith("AGATA_")){
+        await this.store.evidence(this.row.id,{budgetExceeded:message.errorCode==="AGATA_DAILY_BUDGET_REACHED",
+          voiceErrorCode:message.errorCode,approvalReady:false});
+        await this.finish(message.errorCode==="AGATA_DAILY_BUDGET_REACHED"?"daily_budget_reached":"voice_budget_guard");
+        return;
+      }
       if (message.text.length > offset) {
         this.send({ response_type: "response", response_id: response, content: message.text.slice(offset), content_complete: false });
         offset = message.text.length;

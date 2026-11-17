@@ -9,7 +9,7 @@ export const recordedLessons: KnowledgeLesson[] = [
   { id: "agata-chat-transport", section: "chat_intake", date: "2026-11-16", case: "Агата — голосовой чат Retell",
     status: "proposed", happened: "Владелец выбрал Retell web call вместо отдельного STT/TTS голосового чата.",
     cause: "Нужен единый разговор с текущим мозгом, инструментами, историей и контролем подтверждения.",
-    corrected: "Разрешена серверная реализация Dev: отдельный агент Merritt RU/ES/EN, без изменения Кати; iOS только после Publish владельцем.",
+    corrected: "Dev: отдельный Merritt RU/ES/EN, тот же чат. По решению владельца $5 совместно Retell+модель: резерв до каждого раунда, неизвестный расход не обнулять. Катю не менять; iOS после Publish.",
     commit: null, check: "Права, один сеанс/пользователь, бюджет, 30 секунд тишины, перебивание, карточки и запрет подтверждения неозвученной карточки.",
     sources: ["docs/chat-voice-journal.md", "docs/agata-retell-dev-report.md"],
     note: "Dev WebRTC RU/ES/EN проверен на синтетической речи; карточки есть, но Dallas→Malice — ошибка сценария. Часть отменённых API без usage; полный бюджет не подтверждён. iPhone и Publish не приняты." },

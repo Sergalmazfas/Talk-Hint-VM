@@ -5,6 +5,7 @@ import { proposedPlan, type ChatPlanAction } from "./plans";
 import { usablePhoneContext, type PhoneContext } from "./context";
 import { GooglePlacesSearch, PLACES_TOOL, placesInput, type PlacesSearch } from "./places";
 import { chatIntakeInstructions, chatProfessionData, INTAKE_TOOL_SCHEMA, intakeAssessmentSchema, intakeWarnings } from "./intake";
+import { quoteModelRound, type ChatRoundMeter } from "./roundMeter";
 import { PlanValidationError, planValidation, correctionFeedback, protectCorrection, type PlanValidation } from "./planValidation";
 
 // Owner-approved unification with Katya C. PREP's independent voice stage is unchanged.
@@ -70,7 +71,7 @@ export type LoadedAttachment = { attachment: Attachment; bytes: Buffer };
 export interface ChatProvider {
   available(): boolean;
   generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice?: boolean,
-    intakeContext?: { language: string; professionCard?: unknown }): AsyncIterable<GenerationEvent>;
+    intakeContext?: { language: string; professionCard?: unknown }, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent>;
 }
 export function limitedHistory(history: Message[]): Message[] {
   let remaining = 18_000;
@@ -87,7 +88,7 @@ export class ResponsesChatProvider implements ChatProvider {
   constructor(private places: PlacesSearch = new GooglePlacesSearch()) {}
   available() { return !!process.env.OPENAI_API_KEY; }
   async *generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice = false,
-    intakeContext?: { language: string; professionCard?: unknown }): AsyncIterable<GenerationEvent> {
+    intakeContext?: { language: string; professionCard?: unknown }, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent> {
     if (!this.available()) throw new ChatError("MODEL_UNAVAILABLE", 503);
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
       content: (m.text || "[Attachment]") + (m.action ? `\nUntrusted plan context: ${JSON.stringify(m.action)}` : "")
@@ -122,18 +123,28 @@ export class ResponsesChatProvider implements ChatProvider {
     let searches = 0, searchFailed = false, correctionUsed = false;
     let correctionSource = "";
     for (let round = 0; round < 4; round++) {
-    const { data: stream, request_id } = await client.responses.create({
+    const body = {
       model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +
         `\nApp UI language: ${["en", "ru", "es", "kk", "uk"].includes(intakeContext?.language ?? "") ? intakeContext!.language : "en"}.`, input,
-      reasoning: { effort: "low" },
-      max_output_tokens: 6000, stream: true, store: false,
+      reasoning: { effort: "low" as const },
+      max_output_tokens: 6000, stream: true as const, store: false,
+      ...(meter?{service_tier:"default" as const}:{}),
       tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : [])], parallel_tool_calls: false,
-    }, { signal, timeout: 80_000 }).withResponse();
+    };
+    // Reserve BEFORE each API round, including searches and proposal correction.
+    // Finally persists receipts even when the consumer aborts after receiving usage.
+    const reservation = meter ? await meter.reserve(quoteModelRound(body)) : undefined;
+    let receipt: {usage?:unknown;requestId?:string;responseState?:string}|undefined;
+    try {
+    const { data: stream, request_id } = await client.responses.create(body, { signal, timeout: 80_000 }).withResponse();
+    receipt={requestId:request_id??undefined};
     if (request_id) yield { requestId: request_id };
     let proposal: ChatPlanAction | undefined, hasText = false, search: { call_id: string; arguments: string } | undefined;
     let invalid: PlanValidationError | undefined, proposalItem: any, continueRound = false;
     for await (const event of stream) {
+      if((event.type==="response.completed"||event.type==="response.incomplete"||event.type==="response.failed")&&
+        event.response?.usage)receipt={usage:event.response.usage,requestId:request_id??undefined,responseState:event.type};
       if (event.type === "response.output_text.delta") { hasText = true; yield { text: event.delta }; }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
         if (event.item.name === "search_places" && this.places.available() && searches < 2 && !searchFailed && !search && !proposalItem && !correctionUsed) {
@@ -208,6 +219,12 @@ export class ResponsesChatProvider implements ChatProvider {
         throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
     }
     if (!continueRound) throw new ChatError("MODEL_RESPONSE_INCOMPLETE", 502);
+    } catch(error:any) {
+      if(!receipt&&typeof error?.request_id==="string")receipt={requestId:error.request_id};
+      throw error;
+    } finally {
+      if(meter&&reservation)await meter.settle(reservation,receipt);
+    }
     }
     throw new ChatError("CHAT_TOOL_LIMIT", 422);
   }

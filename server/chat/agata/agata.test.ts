@@ -22,7 +22,8 @@ const fixture = (language = "ru", goal = "Узнать о студии 700 в 18
   const state: any = { ...row.evidence };
   const store: any = { own: vi.fn(async () => ({ ...row, evidence: state })),
     evidence: vi.fn(async (_id, patch) => Object.assign(state, patch)), played: vi.fn(),
-    unknown: vi.fn(async () => {}), settle: vi.fn(async () => true) };
+    unknown: vi.fn(async () => {}), settle: vi.fn(async () => true),
+    modelMeter: vi.fn(()=>({reserve:vi.fn(async()=>"quoted"),settle:vi.fn(async()=>{})})) };
   const chat: any = { send: vi.fn(async () => ({ message:{id:"user-message"},reply: { id: "reply" } })),
     cancelVoice: vi.fn(async () => ({})),
     confirmPlan: vi.fn(), repo: {supersedeAgataTurn:vi.fn(async()=>{}),
@@ -82,13 +83,26 @@ describe("Agata isolated Retell configuration and paid admission", () => {
   });
 });
 describe("Agata shares chat, languages, cards and interruption without telephone authority", () => {
+  it("stops the voice transport on budget denial, clears approval and makes no extra chat request",async()=>{
+    const f=fixture();
+    f.chat.repo.one.mockResolvedValue({id:"reply",text:"Лимит. Продолжайте текстом.",status:"failed",errorCode:"AGATA_DAILY_BUDGET_REACHED"});
+    await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Продолжим"}]});
+    await pause();
+    expect(f.store.modelMeter).toHaveBeenCalledWith("owner","same-chat","session");
+    expect(f.state.budgetExceeded).toBe(true);expect(f.state.approvalReady).toBe(false);
+    expect(f.provider.stop).toHaveBeenCalledTimes(1);
+    expect(f.events().some(e=>e.end_call===true)).toBe(true);
+    expect(f.events().some(e=>e.content==="Лимит. Продолжайте текстом.")).toBe(false);
+    await f.bridge.event({interaction_type:"response_required",response_id:2,transcript:[{role:"user",content:"Алло"}]});
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+  });
   it.each(["ru","es","en"])("passes %s turns to the same conversation and existing voice provider, not STT/TTS", async language => {
     const f = fixture(language);
     const text = {ru:"Здравствуйте",es:"Hola",en:"Hello"}[language]!;
     await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:text}]});
     await pause();
     expect(f.chat.send).toHaveBeenCalledWith("owner","same-chat",
-      expect.objectContaining({text,mode:"voice",language,attachmentIds:[]}),false,true);
+      expect.objectContaining({text,mode:"voice",language,attachmentIds:[]}),false,true,expect.objectContaining({reserve:expect.any(Function),settle:expect.any(Function)}));
     expect(f.events().some(e=>e.content===f.readback)).toBe(true);
     expect(f.state.card).toEqual({messageId:"reply",planHash:f.action.planHash});
     expect(f.state.approvalReady).toBe(false);
@@ -141,7 +155,7 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     await pause();
     expect(f.chat.repo.supersedeAgataTurn).toHaveBeenCalledWith("owner","same-chat","user-message","reply");
     expect(f.chat.send).toHaveBeenLastCalledWith("owner","same-chat",
-      expect.objectContaining({text:"Hola. ¿Cómo está?"}),false,true);
+      expect.objectContaining({text:"Hola. ¿Cómo está?"}),false,true,expect.objectContaining({reserve:expect.any(Function)}));
     await f.bridge.finish("test_end");
   });
   it("does not supersede a previous real turn after the agent has spoken and a NEW user turn arrives",async()=>{

@@ -4,6 +4,8 @@ import { explicitVoiceApproval } from "../voicePlan";
 
 export const AGATA_RATE_MICRO_PER_MINUTE = 100_000; // reserve, NOT an invoice; voice infra + Merritt, no add-ons
 export const AGATA_MAX_SECONDS = 300;
+export const AGATA_MODEL_HEADROOM_MICRO = 400_000;
+export const AGATA_CALL_FEE_RESERVE_MICRO = 30_000;
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 export const sessionInput = z.object({ clientRequestId: z.string().uuid(), language: z.enum(["ru", "es", "en"]),
   context: z.unknown().optional() }).strict();

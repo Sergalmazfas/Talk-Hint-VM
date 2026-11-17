@@ -13,6 +13,7 @@ import type { ChatSpeech } from "./speech";
 import { chatVoiceAvailable, requireChatVoiceOwner } from "./voiceAccess";
 import { voicePlanReadback } from "./voicePlan";
 import type { AgataRuntime } from "./agata/runtime";
+import type { ChatRoundMeter } from "./roundMeter";
 
 export class ChatService {
   results?: ChatResults;
@@ -78,15 +79,16 @@ export class ChatService {
     if (!result.ok) throw new ChatError("ATTACHMENTS_UNAVAILABLE", 503);
     return { attachment, bytes: result.value[0] };
   }
-  async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false) {
+  async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false, meter?: ChatRoundMeter) {
     if (input.mode === "voice") requireChatVoiceOwner(voiceOwner);
+    if(meter&&input.mode!=="voice")throw new ChatError("AGATA_METER_SCOPE_REJECTED",403);
     const result = await this.repo.accept(user, conversation, input, this.provider.available());
     if (result.created) {
       // Independent of the HTTP socket: losing connection does NOT cancel or duplicate work.
       const abort = new AbortController();
       const key = `${user}:${conversation}:${result.reply.id}`;
       const done = this.run(user, conversation, result.reply.id, result.message.sequence,
-        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language)
+        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter)
         .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"))
         .finally(() => this.voiceRuns.delete(key));
       if (input.mode === "voice") this.voiceRuns.set(key, { abort, done });
@@ -107,7 +109,7 @@ export class ChatService {
     return { message: await this.repo.one(user, conversation, reply) };
   }
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
-    voice = false, abort = new AbortController(), language = "en") {
+    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter) {
     if (!await this.repo.claim(user, reply)) return;
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
@@ -126,7 +128,7 @@ export class ChatService {
       abort.signal.throwIfAborted();
       const professionCard = await this.repo.professionCard?.(user);
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, savedReview, voice,
-        { language, professionCard })) {
+        { language, professionCard }, meter)) {
         abort.signal.throwIfAborted();
         if (event.requestId) evidence.requestId = event.requestId;
         if (event.validation) {
@@ -165,6 +167,12 @@ export class ChatService {
       const wasAborted = abort.signal.aborted;
       abort.abort();
       const code = e instanceof ChatError ? e.code : wasAborted ? "GENERATION_INTERRUPTED" : "MODEL_REQUEST_FAILED";
+      if(code==="AGATA_DAILY_BUDGET_REACHED"){
+        const notice=language==="ru"?"Достигнут дневной лимит голосового чата. Продолжайте текстом.":
+          language==="es"?"Se alcanzó el límite diario del chat de voz. Puedes continuar por texto.":
+          "The daily voice-chat limit has been reached. You can continue by text.";
+        text+=`${text?"\n\n":""}${notice}`;
+      }
       // No provider bodies, keys, private text or attachments in logs.
       console.warn("[Chat1A] response stopped", { code, status: typeof e?.status === "number" ? e.status : undefined,
         requestId: typeof e?.request_id === "string" ? e.request_id : evidence.requestId,

@@ -16,6 +16,9 @@ import { sendMessage } from "../server/chat/contracts";
 import { smokeCost } from "./agata-smoke-cost";
 
 const directory = "generated-artifacts/agata";
+// Historical $1 tests have unreported interrupted requests. Re-enabling paid
+// diagnostics requires owner review/reconciliation, not deleting the local log.
+const paidDiagnosticsSuspended = true;
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function main() {
   if(process.argv.includes("--reprice-only")){
@@ -39,6 +42,7 @@ async function main() {
       held:r.unreportedRequests})),totalUpperUsd:results.reduce((n:number,r:any)=>n+(r.costUpperUsd??0),0)}));
     return;
   }
+  if(paidDiagnosticsSuspended)throw Error("PAID_TEST_BUDGET_UNRECONCILED");
   const language = process.argv[2];
   if (process.env.NODE_ENV !== "development" || !process.argv.includes("--paid-authorized") ||
       !["ru","es","en"].includes(language) || !process.env.REPLIT_DEV_DOMAIN) throw Error("EXPLICIT_DEV_PAID_OPT_IN_REQUIRED");
