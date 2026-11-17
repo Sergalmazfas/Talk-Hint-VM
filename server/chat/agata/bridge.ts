@@ -5,6 +5,7 @@ import { AgataProvider } from "./provider";
 import { isPlanAcknowledgement } from "../planAcknowledgement";
 import { approvalFromTranscript, digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
 import { explicitVoiceApproval } from "../voicePlan";
+import { AgataWsTrace } from "./wsTrace";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
@@ -24,7 +25,7 @@ export class AgataBridge {
   private activityKey = "";
   constructor(private socket: WebSocket, private row: any, private chat: ChatService,
     private store: AgataStore, private provider: AgataProvider,
-    private release: () => void = () => {}) {
+    private release: () => void = () => {}, private trace?: AgataWsTrace) {
     this.reply = row.evidence?.replyId;
     this.turnKey = row.evidence?.turnKey;
     this.userMessageId = row.evidence?.userMessageId;
@@ -48,7 +49,12 @@ export class AgataBridge {
     this.socket.on("close", () => void this.disconnect());
     this.socket.on("error", () => void this.disconnect());
   }
-  private send(event: any) { if (this.socket.readyState === 1) this.socket.send(JSON.stringify(event)); }
+  private send(event: any) {
+    if (this.socket.readyState === 1) {
+      this.socket.send(JSON.stringify(event));
+      this.trace?.sent(event);
+    }
+  }
   private activity(turns: Turn[]) {
     const key = digest(JSON.stringify(turns.map(t => [t.role, t.content])));
     if (key !== this.activityKey) {
@@ -104,6 +110,7 @@ export class AgataBridge {
     }
     const session = await this.store.own(this.row.user_id, this.row.id);
     if (!session.evidence?.joined) {
+      this.trace?.event("response_deferred", { reason: "native_not_joined", responseId: this.responseId });
       this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
     }
     const key = digest(JSON.stringify([turns.filter(t => t.role === "user").length, last.content]));
@@ -198,16 +205,24 @@ export class AgataBridge {
   async finish(reason: string) {
     if (this.stopped) return;
     this.stopped = true; clearTimeout(this.idle); clearTimeout(this.deadline);
+    this.trace?.event("finish", { reason });
     await this.cancel();
     this.send({ response_type: "response", response_id: ++this.responseId, content: "", content_complete: true, end_call: true });
     try {
       await this.provider.stop(this.row.call_id);
       const call = await this.provider.get(this.row.call_id);
       if (!await this.store.settle(this.row, call)) await this.store.unknown(this.row.id, reason);
-    } catch { await this.store.unknown(this.row.id, reason).catch(() => {}); }
+    } catch (error) {
+      this.trace?.failure("stop_or_receipt", error);
+      await this.store.unknown(this.row.id, reason).catch(() => {});
+    }
     finally {
       await this.store.evidence(this.row.id, { approvalReady: false, readbackComplete: false, card: null, orbState: "ended" }).catch(() => {});
-      this.socket.close(); this.release();
+      const normal = ["user_closed", "silence_30s", "session_limit", "daily_budget_reached"].includes(reason);
+      const code = normal ? 1000 : 1011;
+      if (this.trace) this.trace.close(this.socket, code, normal ? "Session ended" : "Session failed");
+      else this.socket.close(code, normal ? "Session ended" : "Session failed");
+      this.release();
     }
   }
 }

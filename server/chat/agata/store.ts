@@ -52,11 +52,15 @@ export class AgataStore {
       return { id, ticket, seconds };
     });
   }
-  async byTicket(ticket: string, call: string) {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(ticket) || !/^call_[A-Za-z0-9_-]{1,120}$/.test(call)) throw new ChatError("UNAUTHORIZED", 401);
+  async byTicket(ticket: string, call: string, check?: (name: string, passed: boolean) => void) {
+    const ticketOk = /^[A-Za-z0-9_-]{43}$/.test(ticket), callOk = /^call_[A-Za-z0-9_-]{1,120}$/.test(call);
+    check?.("ticket_format", ticketOk); check?.("call_id_format", callOk);
+    if (!ticketOk || !callOk) throw new ChatError("UNAUTHORIZED", 401);
     const row = (await this.pool.query(`SELECT * FROM chat_agata_sessions WHERE ticket_hash=$1
       AND state IN ('active','admitting') AND created_at>now()-interval '10 minutes'`, [digest(ticket)])).rows[0];
+    check?.("ticket_lookup", !!row);
     if (row?.state === "admitting" && row.call_id == null) throw new ChatError("AGATA_ADMITTING", 409);
+    check?.("call_id_binding", !!row && row.call_id === call);
     if (!row || row.call_id !== call) throw new ChatError("UNAUTHORIZED", 401);
     return row;
   }

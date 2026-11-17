@@ -853,7 +853,11 @@ export function setupWebSocket(server: Server) {
     const pathname = parsedUrl.pathname;
     if (pathname.startsWith("/chat-agata-engine/")) {
       void import("./chat/agata/runtime").then(({ upgradeAgata }) => upgradeAgata(request, socket, head))
-        .catch(() => socket.destroy());
+        .catch(error => {
+          console.error("[AgataWS]", JSON.stringify({ event: "module_load_failed",
+            errorClass: error instanceof Error ? error.name : "unknown" }));
+          socket.destroy();
+        });
       return;
     }
     if (pathname.startsWith("/eleven-engine-audio/")) {

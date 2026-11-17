@@ -97,3 +97,16 @@ Inspect the XCFramework device Info.plist minimum OS before raising an iOS block
 while both still supported this product's required iOS 15.
 
 **How to apply:** check the actual pinned binary; leave device/audio claims to Mac/iPhone tests.
+
+Retell's `error_llm_websocket_open` alone does not prove the initial upgrade
+failed. Retell also documents this reason for a server close without a status
+code (`1005`). An app's automatic error cleanup may appear as `user_closed`.
+
+**Why:** local real-socket reproduction confirmed that a bare close produces
+1005; the provider documents this misleading classification. A registered,
+authenticated bridge and no native `joined` are different evidence from a failed upgrade.
+
+**How to apply:** use explicit close codes, correlate local stop/close intent
+with provider events, and distinguish the first error from cleanup. Do not
+claim the native root cause from provider reason alone. Historical Dev smoke
+marked joined before WebRTC, unlike iOS; that test order is not native startup proof.

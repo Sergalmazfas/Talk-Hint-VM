@@ -11,6 +11,7 @@ import { AgataProvider } from "./provider";
 import { AgataBridge } from "./bridge";
 import { dailyLimit, sessionInput } from "./policy";
 import { RetellApiError, retellFailure } from "../../secretaryLab/retellApi";
+import { AgataWsTrace } from "./wsTrace";
 
 export class AgataRuntime {
   readonly store: AgataStore;
@@ -33,6 +34,7 @@ export class AgataRuntime {
         !Array.isArray(call.ice_servers) || (call.agent_id && call.agent_id !== agent))
         throw new ChatError("AGATA_PROVIDER_RESPONSE_INVALID", 502);
       await this.store.active(session.id, call.call_id);
+      console.info("[AgataWS]", JSON.stringify({ event: "created", sessionId: session.id, callId: call.call_id }));
       return { sessionId: session.id, conversationId: conversation, callId: call.call_id,
         accessToken: call.access_token, iceServers: call.ice_servers, expiresAt: call.expires_at,
         maxSeconds: session.seconds, persona: "Агата", transport: "retell-native-webrtc" };
@@ -68,11 +70,14 @@ export class AgataRuntime {
     const row = await this.store.own(user, id);
     if (row.state !== "active") throw new ChatError("AGATA_SESSION_NOT_ACTIVE", 409);
     await this.store.evidence(id, { joined: true, orbState: "listening" });
+    console.info("[AgataWS]", JSON.stringify({ event: "native_joined", sessionId: id, callId: row.call_id }));
   }
   async stop(user: string, id: string) {
     const row = await this.store.own(user, id);
     if (row.state === "ended") return this.status(user, id);
     const bridge = this.active.get(id);
+    console.info("[AgataWS]", JSON.stringify({ event: "native_stop", sessionId: id,
+      callId: row.call_id, activeBridge: !!bridge }));
     if (bridge) await bridge.finish("user_closed");
     else if (row.call_id) {
       try {
@@ -92,17 +97,19 @@ export class AgataRuntime {
     if (row.call_id && row.state !== "ended") await this.store.settle(row, await this.provider.get(row.call_id));
     return this.status(user, id);
   }
-  async attach(socket: WebSocket, ticket: string, callId: string) {
+  async attach(socket: WebSocket, ticket: string, callId: string,
+    trace = new AgataWsTrace(undefined, callId)) {
     let row: any;
     // Retell can open the socket before Create Web Call has returned.
     for (let i = 0; i < 16; i++) {
-      try { row = await this.store.byTicket(ticket, callId); break; }
+      try { row = await this.store.byTicket(ticket, callId, (name, passed) => trace.check(name, passed)); break; }
       catch (e) {
-        if (!(e instanceof ChatError) || e.code !== "AGATA_ADMITTING") break;
+        if (!(e instanceof ChatError) || e.code !== "AGATA_ADMITTING") { trace.failure("ticket", e); break; }
+        trace.event("admission_pending", { attempt: i + 1 });
         await new Promise(resolve => setTimeout(resolve, 200));
       }
     }
-    if (!row || socket.readyState !== 1) { socket.close(1008, "Unauthorized"); return; }
+    if (!row || socket.readyState !== 1) { trace.close(socket, 1008, "Unauthorized"); return; }
     const db = await this.store.pool.connect();
     let released = false;
     const release = () => {
@@ -113,8 +120,14 @@ export class AgataRuntime {
     };
     try {
       const locked = (await db.query("SELECT pg_try_advisory_lock(hashtextextended($1,66219)) AS ok", [row.id])).rows[0].ok;
-      if (!locked) { release(); socket.close(1008, "Session busy"); return; }
+      trace.check("session_lock", locked);
+      if (!locked) { release(); trace.close(socket, 1008, "Session busy"); return; }
       const call = await this.provider.get(callId);
+      trace.check("provider_call_id", call.call_id === callId);
+      trace.check("agent_id", call.agent_id === row.agent_id);
+      trace.check("web_call", call.call_type === "web_call");
+      trace.check("metadata_binding", call.metadata?.talkhint_agata_session === undefined ||
+        call.metadata.talkhint_agata_session === row.id);
       // basic_attributes_only can omit metadata from Get Call. Binding comes from the secret
       // ticket + server-persisted call_id/user/conversation, never client/provider metadata.
       if (call.call_id !== callId || call.agent_id !== row.agent_id || call.call_type !== "web_call" ||
@@ -122,9 +135,10 @@ export class AgataRuntime {
         throw new ChatError("AGATA_CALL_SCOPE_REJECTED", 403);
       // A process/socket reconnect has no in-memory playback evidence.
       await this.store.evidence(row.id, {card:null,readbackComplete:false,approvalReady:false,orbState:"listening"});
-      const bridge = new AgataBridge(socket, row, this.chat, this.store, this.provider, release);
+      const bridge = new AgataBridge(socket, row, this.chat, this.store, this.provider, release, trace);
+      trace.event("admitted", { sessionId: row.id, joined: row.evidence?.joined === true });
       this.active.set(row.id, bridge); bridge.start();
-    } catch { release(); socket.close(1008, "Session rejected"); }
+    } catch (error) { trace.failure("admission", error); release(); trace.close(socket, 1008, "Session rejected"); }
   }
 }
 let loader: (() => Promise<AgataRuntime>) | undefined;
@@ -132,11 +146,22 @@ export function configureAgataLoader(load: () => Promise<AgataRuntime>) { loader
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 export async function upgradeAgata(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const match = /^\/chat-agata-engine\/([A-Za-z0-9_-]{43})\/(call_[A-Za-z0-9_-]{1,120})$/.exec(req.url ?? "");
-  if (!match || !loader) { socket.destroy(); return; }
+  const trace = new AgataWsTrace(req.url, match?.[2]); trace.requested();
+  let upgraded = false;
+  socket.once("close", () => {
+    if (!upgraded) trace.event("transport_closed_before_upgrade", { initiator: "unknown_or_preupgrade_rejection" });
+  });
+  socket.once("error", error => trace.failure("transport", error));
+  trace.check("route", !!match); trace.check("loader", !!loader);
+  if (!match || !loader) { trace.event("transport_destroyed", { initiator: "server", reason: !match ? "route_mismatch" : "loader_missing" }); socket.destroy(); return; }
   try {
     const runtime = await loader();
     sockets.handleUpgrade(req, socket, head, ws => {
-      void runtime.attach(ws, match[1], match[2]).catch(() => ws.close(1011, "Unavailable"));
+      upgraded = true;
+      trace.event("upgraded", { status: 101 }); trace.observe(ws);
+      void runtime.attach(ws, match[1], match[2], trace).catch(error => {
+        trace.failure("attach", error); trace.close(ws, 1011, "Unavailable");
+      });
     });
-  } catch { socket.destroy(); }
+  } catch (error) { trace.failure("upgrade", error); trace.event("transport_destroyed", { initiator: "server" }); socket.destroy(); }
 }
