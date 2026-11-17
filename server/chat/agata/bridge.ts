@@ -3,7 +3,8 @@ import type { ChatService } from "../service";
 import type { AgataStore } from "./store";
 import { AgataProvider } from "./provider";
 import { isPlanAcknowledgement } from "../planAcknowledgement";
-import { digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
+import { approvalFromTranscript, digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
+import { explicitVoiceApproval } from "../voicePlan";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
@@ -74,10 +75,18 @@ export class AgataBridge {
     const turns = transcriptSchema.parse(event.transcript ?? []);
     this.activity(turns);
     this.transcript = turns;
-    await this.store.evidence(this.row.id, { providerTranscript: turns });
+    const complete = !!this.readback && !this.readback.interrupted &&
+      readbackSpoken(turns, this.readback.start, this.readback.text);
+    const following = this.readback ? turns.slice(this.readback.start).filter(t => t.role === "user") : [];
+    if (this.readback && following.length &&
+      (!complete || following.some(t => !explicitVoiceApproval(t.content)))) this.readback.interrupted = true;
+    // Persist transcript and its revocation together; confirmation locks this same row.
+    await this.store.evidence(this.row.id, { providerTranscript: turns,
+      readbackComplete: complete && !this.readback?.interrupted,
+      ...(!complete || this.readback?.interrupted ? { approvalReady: false } : {}) });
     if (this.reply) await this.store.played(this.row.user_id, this.row.conversation_id, this.reply,
       turns.slice(this.replyStart).filter(t => t.role === "agent").map(t => t.content).join("\n"),
-      !!this.readback && readbackSpoken(turns, this.readback.start, this.readback.text));
+      complete && !this.readback?.interrupted);
     if (event.turntaking === "user_turn") {
       if (this.readback && !readbackSpoken(turns, this.readback.start, this.readback.text))
         this.readback.interrupted = true;
@@ -102,8 +111,18 @@ export class AgataBridge {
       // Reconnection/replayed Retell event must not add a duplicate user message or model request.
       this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
     }
-    // This release uses card button + Start only. A spoken "yes" is persisted
-    // as a neutral acknowledgement by ChatRepository, never armed as authority.
+    // Installed minimal-Orb clients retain neutral acknowledgements + card/Start.
+    // Only a client explicitly opting into this separate card stage can arm consent.
+    if (this.row.evidence?.cardConfirmationVersion === 1 && this.readback && !this.readback.interrupted &&
+      approvalFromTranscript(turns, this.readback.start, this.readback.text)) {
+      this.turnKey = key;
+      await this.store.evidence(this.row.id, { turnKey: key, approvalReady: true, approvalAt: Date.now(),
+        approvalText: last.content, orbState: "listening" });
+      // Native app polls the trusted session state and uses the existing explicit approval/review flow.
+      // Agata itself NEVER confirms, saves a Hint plan or starts Katya.
+      this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
+      return;
+    }
     await this.cancel();
     const userTurnCount = turns.filter(t => t.role === "user").length;
     if (userTurnCount === this.userTurnCount && this.userMessageId && this.reply) {
@@ -117,7 +136,8 @@ export class AgataBridge {
     this.readback = undefined;
     this.replyStart = turns.length;
     const epoch = this.epoch, response = this.responseId;
-    await this.store.evidence(this.row.id, { turnKey: key, approvalReady: false, orbState: "thinking" });
+    await this.store.evidence(this.row.id, { turnKey: key, card: null, readbackComplete: false,
+      approvalReady: false, orbState: "thinking" });
     void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(() => {
       if (epoch === this.epoch) return this.finish("chat_response_failed");
     });
@@ -130,7 +150,8 @@ export class AgataBridge {
     const sent = await this.chat.send(this.row.user_id, this.row.conversation_id, {
       clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
       ...(this.row.evidence?.context ? { context: this.row.evidence.context } : {}),
-    }, false, true, this.store.modelMeter(this.row.user_id,this.row.conversation_id,this.row.id));
+    }, false, true, this.store.modelMeter(this.row.user_id,this.row.conversation_id,this.row.id),
+    this.row.evidence?.cardConfirmationVersion === 1);
     const reply = sent.reply.id;
     if (this.stopped || epoch !== this.epoch) {
       await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;
@@ -157,7 +178,7 @@ export class AgataBridge {
           const { offset: start, length } = message.action.voiceReadback;
           this.readback = { text: message.text.slice(start, start + length), start: transcriptStart, interrupted: false };
           await this.store.evidence(this.row.id, { card: { messageId: message.id, planHash: message.action.planHash },
-            readback: this.readback.text, approvalReady: false });
+            readback: this.readback.text, readbackComplete: false, approvalReady: false });
         }
         this.send({ response_type: "response", response_id: response, content: "", content_complete: true });
         return;
@@ -171,7 +192,7 @@ export class AgataBridge {
     // Retell reconnects the custom-LLM socket; release the process lock, keep reservation and transcript.
     this.stopped = true; clearTimeout(this.idle); clearTimeout(this.deadline);
     await this.cancel();
-    await this.store.evidence(this.row.id, { approvalReady: false, orbState: "reconnecting" }).catch(() => {});
+    await this.store.evidence(this.row.id, { approvalReady: false, readbackComplete: false, card: null, orbState: "reconnecting" }).catch(() => {});
     this.release();
   }
   async finish(reason: string) {
@@ -185,7 +206,7 @@ export class AgataBridge {
       if (!await this.store.settle(this.row, call)) await this.store.unknown(this.row.id, reason);
     } catch { await this.store.unknown(this.row.id, reason).catch(() => {}); }
     finally {
-      await this.store.evidence(this.row.id, { approvalReady: false, orbState: "ended" }).catch(() => {});
+      await this.store.evidence(this.row.id, { approvalReady: false, readbackComplete: false, card: null, orbState: "ended" }).catch(() => {});
       this.socket.close(); this.release();
     }
   }

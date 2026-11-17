@@ -22,13 +22,16 @@ export class ChatService {
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
-  async confirmPlan(user: string, conversation: string, messageId: string, planHash: string, approvalText?: string) {
+  async confirmPlan(user: string, conversation: string, messageId: string, planHash: string, approvalText?: string,
+    agata?: { sessionId: string; mode: "voice" | "tap" }) {
+    if (agata && !this.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
     if (approvalText !== undefined) await this.agata?.store.voiceApproval(user, conversation, messageId);
     const message = await this.repo.confirmPlan(user, conversation, messageId, planHash, async action => {
       return action.plan.executor === "hint"
         ? await this.planBackend.saveHint(user, messageId, action.plan)
         : { status: "ready_for_review" };
-    }, approvalText);
+    }, approvalText, agata ? (db, action) => this.agata!.store.authorizeCard(
+      db, user, conversation, agata.sessionId, messageId, action.planHash, agata.mode) : undefined);
     const action = message.action!;
     // Capability is generated only for this explicit click; never stored in messages/history.
     const review = action.plan.executor === "secretary"
@@ -79,7 +82,8 @@ export class ChatService {
     if (!result.ok) throw new ChatError("ATTACHMENTS_UNAVAILABLE", 503);
     return { attachment, bytes: result.value[0] };
   }
-  async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false, meter?: ChatRoundMeter) {
+  async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false, meter?: ChatRoundMeter,
+    agataCards = false) {
     if (input.mode === "voice") requireChatVoiceOwner(voiceOwner);
     if(meter&&input.mode!=="voice")throw new ChatError("AGATA_METER_SCOPE_REJECTED",403);
     const result = await this.repo.accept(user, conversation, input, this.provider.available());
@@ -88,7 +92,7 @@ export class ChatService {
       const abort = new AbortController();
       const key = `${user}:${conversation}:${result.reply.id}`;
       const done = this.run(user, conversation, result.reply.id, result.message.sequence,
-        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter)
+        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter, agataCards)
         .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"))
         .finally(() => this.voiceRuns.delete(key));
       if (input.mode === "voice") this.voiceRuns.set(key, { abort, done });
@@ -109,7 +113,7 @@ export class ChatService {
     return { message: await this.repo.one(user, conversation, reply) };
   }
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
-    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter) {
+    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false) {
     if (!await this.repo.claim(user, reply)) return;
     const deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
@@ -145,7 +149,10 @@ export class ChatService {
           totals.rounds.push({ requestId: evidence.requestId, usage });
           evidence.usage = totals;
         }
-        if (event.action) evidence.action = event.action;
+        if (event.action) {
+          evidence.action = event.action;
+          if (voice && meter && agataCards) evidence.action.voiceTransport = "agata";
+        }
         if (event.text) text += event.text;
         if (text.length > 20_000) throw new ChatError("MODEL_RESPONSE_TOO_LARGE", 502);
         if (event.complete) complete = true;

@@ -45,7 +45,7 @@ describe("Owner voice uses the existing chat without automatic action privileges
     const started = new Promise<void>(r => { markStarted = r; });
     let status = "generating";
     const repo = {
-      accept: vi.fn().mockResolvedValue({ created: true, message: { sequence: 1 }, reply: { id: "reply" } }),
+      accept: vi.fn().mockResolvedValue({ created: true, message: { sequence: 1 }, reply: { id: "reply", status: "queued" } }),
       claim: vi.fn().mockResolvedValue(true),
       messages: vi.fn().mockResolvedValue({ messages: [{ sequence: 1, text: "Hello", role: "user", status: "complete" }] }),
       one: vi.fn(async () => ({ id: "reply", status })),

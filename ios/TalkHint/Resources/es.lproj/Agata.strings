@@ -4,3 +4,7 @@
 "budget" = "Límite diario de voz alcanzado. El chat de texto sigue disponible.";
 "ended" = "Conversación de voz finalizada";
 "stop" = "Detener conversación";
+"cardReading" = "Escucha la tarjeta completa antes de confirmar. Una interrupción cancela el consentimiento por voz.";
+"cardReady" = "Tarjeta leída completa. Di sí o confirma abajo.";
+"cardSaved" = "Plan de Hint guardado. No se inició ninguna llamada.";
+"cardStarted" = "Solicitud de llamada aceptada.";

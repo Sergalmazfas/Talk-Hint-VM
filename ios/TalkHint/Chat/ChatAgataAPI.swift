@@ -23,16 +23,33 @@ struct ChatAgataTicket: Decodable {
 }
 
 struct ChatAgataStatus: Decodable {
+    struct Card: Decodable, Equatable {
+        let messageId: String
+        let planHash: String
+    }
     let state: String
     let orbState: String
     let budgetExceeded: Bool?
     let voiceErrorCode: String?
+    let card: Card?
+    let readbackComplete: Bool?
+    let approvalReady: Bool?
+}
+
+/// A poll is a locator, never authority to launch; the server rechecks it under lock.
+enum ChatAgataCardPolicy {
+    static func matches(_ message: ChatMessage, card: ChatAgataStatus.Card, conversationId: String) -> Bool {
+        message.conversationId == conversationId && message.id == card.messageId &&
+        message.role == "assistant" && message.status == "complete" &&
+        message.action?.planHash == card.planHash && message.action?.status == "proposed"
+    }
 }
 
 extension APIClient {
     func createChatAgata(conversationId: String, requestId: UUID, language: String) async throws -> ChatAgataTicket {
         let data = try await request("/api/chat-v1/conversations/\(conversationId)/agata", method: "POST",
             json: ["clientRequestId": requestId.uuidString.lowercased(),
+                   "cardConfirmationVersion": 1,
                    "language": ["ru", "es", "en"].contains(language) ? language : "en"], authenticated: true)
         let ticket = try JSONDecoder().decode(ChatAgataTicket.self, from: data)
         guard ticket.conversationId == conversationId, !ticket.accessToken.isEmpty,
@@ -47,6 +64,14 @@ extension APIClient {
         guard Self.validAgataComponent(id) else { throw APIError.decoding }
         return try JSONDecoder().decode(ChatAgataStatus.self, from: await request(
             "/api/chat-v1/agata/\(id)", method: "GET", json: nil, authenticated: true))
+    }
+    func confirmChatAgata(sessionId: String, conversationId: String, card: ChatAgataStatus.Card,
+                          mode: String) async throws -> ChatPlanConfirmation {
+        guard Self.validAgataComponent(sessionId), ["voice", "tap"].contains(mode) else { throw APIError.decoding }
+        let data = try await request("/api/chat-v1/agata/\(sessionId)/confirm", method: "POST",
+            json: ["conversationId": conversationId, "messageId": card.messageId,
+                   "planHash": card.planHash, "mode": mode], authenticated: true)
+        return try JSONDecoder().decode(ChatPlanConfirmation.self, from: data)
     }
     func chatAgataOperation(_ operation: String, sessionId: String) async throws {
         guard ["joined", "stop"].contains(operation), Self.validAgataComponent(sessionId) else {

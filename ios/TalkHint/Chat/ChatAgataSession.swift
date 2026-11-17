@@ -33,6 +33,9 @@ final class ChatAgataSession {
     private var closed = false
     private var audioState = ChatAgataAudioState()
     private var serverPhase = "listening"
+    private var currentCard: ChatAgataStatus.Card?
+    private var readbackComplete = false
+    private var confirming = false
     private lazy var network: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
@@ -43,6 +46,7 @@ final class ChatAgataSession {
     var onText: ((String) -> Void)?
     var onError: (() -> Void)?
     var onEnded: ((Bool) -> Void)?
+    var onCard: ((ChatMessage?, Bool, Bool) -> Void)?
 
     init(api: APIClient, conversationId: String, validOwner: @escaping () -> Bool) {
         self.api = api; self.conversationId = conversationId; self.validOwner = validOwner
@@ -107,17 +111,40 @@ final class ChatAgataSession {
         var misses = 0, tick = 0
         while !Task.isCancelled, !closed, let ticket {
             guard validOwner() else { stop(); return }
+            if confirming {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                continue
+            }
             do {
                 // Observe a normal remote hangup and its receipt without starting a new call.
                 if tick > 0 && tick % 5 == 0 { _ = try await api.reconcileChatAgata(ticket.sessionId) }
                 let state = try await api.chatAgataStatus(ticket.sessionId)
                 guard !closed, validOwner(), !Task.isCancelled else { return }
+                if confirming { continue }
                 misses = 0; serverPhase = state.orbState
                 if state.budgetExceeded == true { stop(); onEnded?(true); return }
                 if state.voiceErrorCode != nil { failed(); return }
                 if state.state == "ended" { stop(); onEnded?(false); return }
                 if state.state != "active" { failed(); return }
+                currentCard = state.card
+                readbackComplete = state.readbackComplete == true
+                if state.card == nil { onCard?(nil, false, false) }
+                if let card = state.card {
+                    // Fetch the actual stored card, never infer it from the last transcript line.
+                    let history = try await api.chatMessages(conversationId: conversationId)
+                    guard !closed, validOwner(), !Task.isCancelled else { return }
+                    if confirming { continue }
+                    if let message = history.messages.first(where: {
+                        ChatAgataCardPolicy.matches($0, card: card, conversationId: conversationId)
+                    }) {
+                        onCard?(message, readbackComplete, state.approvalReady == true)
+                    } else {
+                        currentCard = nil; readbackComplete = false; onCard?(nil, false, false)
+                    }
+                }
             } catch {
+                if confirming { continue }
+                currentCard = nil; readbackComplete = false; onCard?(nil, false, false)
                 misses += 1
                 if misses >= 3 { failed(); return } // bounded, no new paid session
             }
@@ -131,10 +158,33 @@ final class ChatAgataSession {
         }
     }
     private func failed() { guard !closed else { return }; stop(); onError?() }
+    func confirm(_ message: ChatMessage, mode: String) async throws -> ChatPlanConfirmation {
+        guard !closed, !confirming, validOwner(), readbackComplete, let ticket, let card = currentCard,
+              ChatAgataCardPolicy.matches(message, card: card, conversationId: conversationId) else {
+            throw APIError.decoding
+        }
+        confirming = true
+        defer { confirming = false }
+        peer.microphone(false)
+        do {
+            let result = try await api.confirmChatAgata(sessionId: ticket.sessionId,
+                conversationId: conversationId, card: card, mode: mode)
+            guard !closed, validOwner(), !Task.isCancelled, currentCard == card,
+                  result.dialed == false, result.message.id == message.id,
+                  result.message.conversationId == conversationId,
+                  result.message.action?.planHash == card.planHash,
+                  result.message.action?.status == "confirmed" else { throw APIError.decoding }
+            return result
+        } catch {
+            if !closed, validOwner() { peer.microphone(true) }
+            throw error
+        }
+    }
     func stop() {
         guard !closed else { return }
         closed = true
         peer.close() // Immediate local microphone/playback stop, BEFORE HTTP cleanup.
+        currentCard = nil; readbackComplete = false; onCard?(nil, false, false)
         monitor?.cancel(); meter?.cancel(); deadline?.cancel()
         monitor = nil; meter = nil; deadline = nil
         if let ticket { cleanRemote(ticket, signal: signalId) }

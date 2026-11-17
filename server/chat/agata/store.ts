@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { ChatError } from "../contracts";
 import { AGATA_MAX_SECONDS, AGATA_RATE_MICRO_PER_MINUTE, AGATA_MODEL_HEADROOM_MICRO, AGATA_CALL_FEE_RESERVE_MICRO, dailyLimit, digest } from "./policy";
 import { meteredUsageMicro, validRoundQuote, type ChatRoundMeter } from "../roundMeter";
+import { explicitVoiceApproval } from "../voicePlan";
 
 const modelTotal = (evidence:any) => Object.values(evidence?.modelRounds??{}).reduce<number>((n,r:any)=>n+r.committedMicro,0);
 const retellTotal = (row:any) => row.evidence?.retellReserveMicroUsd??row.reserve_micro_usd;
@@ -19,7 +20,7 @@ export class AgataStore {
     if (!row) throw new ChatError("NOT_FOUND", 404);
     return row;
   }
-  async admit(user: string, conversation: string, request: string, agent: string, language: string) {
+  async admit(user: string, conversation: string, request: string, agent: string, language: string, cardConfirmationVersion?: 1) {
     const limit = dailyLimit();
     if (!limit) throw new ChatError("AGATA_BUDGET_NOT_CONFIGURED", 503);
     return this.transaction(async db => {
@@ -45,7 +46,7 @@ export class AgataStore {
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
         VALUES($1,$2,$3,$4,$5,$6,'admitting',$7,$8,$9,$10::jsonb)`,
       [id, user, conversation, request, digest(ticket), day, agent, seconds,
-        retellReserve, JSON.stringify({ language,modelBudgetRevision:2,retellReserveMicroUsd:retellReserve,modelRounds:{}, tariff: { reserveMicroPerMinute: AGATA_RATE_MICRO_PER_MINUTE,
+        retellReserve, JSON.stringify({ language,cardConfirmationVersion,modelBudgetRevision:2,retellReserveMicroUsd:retellReserve,modelRounds:{}, tariff: { reserveMicroPerMinute: AGATA_RATE_MICRO_PER_MINUTE,
           callFeeReserveMicro:AGATA_CALL_FEE_RESERVE_MICRO,includes:"Retell plus gpt-6-sol in Agata voice sessions",
           modelInputMicroPerToken:2.5,modelOutputMicroPerToken:10,kind: "conservative_reserve_not_invoice" } })]);
       return { id, ticket, seconds };
@@ -154,6 +155,20 @@ export class AgataStore {
     const approval = rows[0].evidence;
     if (approval.approvalReady !== true || Date.now() - Number(approval.approvalAt) > 60000)
       throw new ChatError("AGATA_READBACK_NOT_CONFIRMED", 409);
+  }
+  async authorizeCard(db: PoolClient, user: string, conversation: string, session: string,
+    message: string, planHash: string, mode: "voice" | "tap") {
+    const row = (await db.query(`SELECT state,evidence FROM chat_agata_sessions
+      WHERE user_id=$1 AND conversation_id=$2 AND id=$3 FOR UPDATE`, [user, conversation, session])).rows[0];
+    const e = row?.evidence;
+    const age = Date.now() - Number(e?.approvalAt);
+    if (row?.state !== "active" || e?.cardConfirmationVersion !== 1 || e?.joined !== true || e?.readbackComplete !== true ||
+      e?.card?.messageId !== message || e?.card?.planHash !== planHash || e?.replyId !== message ||
+      !["listening", "speaking"].includes(e?.orbState) ||
+      (mode === "voice" && (e?.approvalReady !== true || !Number.isFinite(age) || age < 0 ||
+        age >= 60000 || typeof e?.approvalText !== "string" || !explicitVoiceApproval(e.approvalText))))
+      throw new ChatError("AGATA_READBACK_NOT_CONFIRMED", 409);
+    return mode === "voice" ? e.approvalText as string : undefined;
   }
   async played(user: string, conversation: string, reply: string, spoken: string, complete: boolean) {
     await this.pool.query(`UPDATE chat_messages SET usage=coalesce(usage,'{}'::jsonb)||$4::jsonb

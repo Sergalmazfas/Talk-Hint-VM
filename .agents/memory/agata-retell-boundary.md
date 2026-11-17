@@ -78,6 +78,18 @@ the minimal Orb handoff: preserve button confirmation and prevent the reported
 second flow; do not expand the native handoff into voice authorization or repeat
 paid tests. Keep billing holds honest and distinguish server readiness from iPhone proof.
 
+The separately assigned card-confirmation stage permits offline implementation,
+not new paid sessions or Publish. Place names must remain the owner's stored
+facts; spelling a contact identifier cannot repair a misrecognized city.
+This stage's spoken consent is a separately negotiated client capability, not
+a change to the minimal installed Orb's neutral-yes/button-only contract.
+
+**Why:** the card stage was separated from minimal conversation acceptance, and
+the owner kept paid checks and release under separate permission.
+
+**How to apply:** require an explicit new allowance before real-voice checks;
+report native compilation and pronunciation as unverified without Mac/iPhone evidence.
+
 Prebuilt Swift package deployment declarations are not binary compatibility proof.
 Inspect the XCFramework device Info.plist minimum OS before raising an iOS blocker.
 

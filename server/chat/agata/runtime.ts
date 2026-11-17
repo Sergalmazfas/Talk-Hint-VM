@@ -25,7 +25,7 @@ export class AgataRuntime {
     await this.chat.repo.messages(user, conversation);
     if (!dailyLimit()) throw new ChatError("AGATA_BUDGET_NOT_CONFIGURED", 503);
     const agent = await this.provider.configured(this.store, origin);
-    const session = await this.store.admit(user, conversation, input.clientRequestId, agent, input.language);
+    const session = await this.store.admit(user, conversation, input.clientRequestId, agent, input.language, input.cardConfirmationVersion);
     if (input.context) await this.store.evidence(session.id, { context: input.context });
     try {
       const call = await this.provider.create(agent, session);
@@ -55,7 +55,10 @@ export class AgataRuntime {
     const row = await this.store.own(user, id);
     return { sessionId: row.id, conversationId: row.conversation_id, state: row.state,
       orbState: row.evidence?.orbState ?? "connecting", card: row.evidence?.card ?? null,
-      approvalReady: row.evidence?.approvalReady === true && Date.now() - Number(row.evidence.approvalAt) < 60000,
+      readbackComplete: row.state === "active" && row.evidence?.cardConfirmationVersion === 1 && row.evidence?.readbackComplete === true,
+      approvalReady: row.state === "active" && row.evidence?.cardConfirmationVersion === 1 && row.evidence?.readbackComplete === true &&
+        row.evidence?.approvalReady === true && Number.isFinite(Number(row.evidence.approvalAt)) &&
+        Date.now() >= Number(row.evidence.approvalAt) && Date.now() - Number(row.evidence.approvalAt) < 60000,
       billedMilliseconds: row.billed_milliseconds, reserveMicroUsd: row.reserve_micro_usd,
       providerCost: row.provider_cost, endReason: row.end_reason,
       budgetExceeded:row.evidence?.budgetExceeded===true,voiceErrorCode:row.evidence?.voiceErrorCode??null,
@@ -117,6 +120,8 @@ export class AgataRuntime {
       if (call.call_id !== callId || call.agent_id !== row.agent_id || call.call_type !== "web_call" ||
           (call.metadata?.talkhint_agata_session !== undefined && call.metadata.talkhint_agata_session !== row.id))
         throw new ChatError("AGATA_CALL_SCOPE_REJECTED", 403);
+      // A process/socket reconnect has no in-memory playback evidence.
+      await this.store.evidence(row.id, {card:null,readbackComplete:false,approvalReady:false,orbState:"listening"});
       const bridge = new AgataBridge(socket, row, this.chat, this.store, this.provider, release);
       this.active.set(row.id, bridge); bridge.start();
     } catch { release(); socket.close(1008, "Session rejected"); }

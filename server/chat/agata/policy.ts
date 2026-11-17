@@ -8,7 +8,7 @@ export const AGATA_MODEL_HEADROOM_MICRO = 400_000;
 export const AGATA_CALL_FEE_RESERVE_MICRO = 30_000;
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 export const sessionInput = z.object({ clientRequestId: z.string().uuid(), language: z.enum(["ru", "es", "en"]),
-  context: z.unknown().optional() }).strict();
+  context: z.unknown().optional(), cardConfirmationVersion: z.literal(1).optional() }).strict();
 export const transcriptSchema = z.array(z.object({
   role: z.enum(["agent", "user"]), content: z.string().max(20000),
   words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() }).passthrough()).optional(),
@@ -43,11 +43,21 @@ const normalize = (text: string) => text.toLowerCase().replace(/[^\w\u00C0-\u024
 /** Only provider transcript AFTER generated response is eligible; generated text is not playback evidence. */
 export function readbackSpoken(turns: Turn[], start: number, text: string) {
   const expected = normalize(text);
-  const heard = normalize(turns.slice(start).filter(t => t.role === "agent").map(t => t.content).join(" "));
+  // Never join two partial readings across an interruption/user correction.
+  const eligible = turns.slice(start);
+  const user = eligible.findIndex(t => t.role === "user");
+  const agents = eligible.slice(0, user < 0 ? undefined : user);
+  // Retell word timestamps, when supplied, also reject assent overlapping the tail.
+  const finalWords = agents.at(-1)?.words;
+  const userWords = user >= 0 ? eligible[user].words : undefined;
+  if (finalWords?.length && userWords?.length &&
+    Math.min(...userWords.map(w => w.start)) < Math.max(...finalWords.map(w => w.end))) return false;
+  const heard = normalize(agents.map(t => t.content).join(" "));
   return expected.length > 0 && heard.includes(expected);
 }
 export function approvalFromTranscript(turns: Turn[], start: number, readback: string) {
   const last = turns.at(-1);
   if (!last || last.role !== "user" || !explicitVoiceApproval(last.content)) return false;
-  return readbackSpoken(turns.slice(0, -1), start, readback);
+  if (turns.slice(start).filter(t => t.role === "user").length !== 1) return false;
+  return readbackSpoken(turns, start, readback);
 }

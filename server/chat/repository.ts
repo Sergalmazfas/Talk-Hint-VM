@@ -174,7 +174,8 @@ export class ChatRepository {
     if (!r.rowCount) throw new ChatError("GENERATION_LEASE_LOST");
   }
   async confirmPlan(user: string, conversation: string, message: string, expectedHash: string,
-    apply: (action: ChatPlanAction) => Promise<ChatPlanAction["result"]>, approvalText?: string) {
+    apply: (action: ChatPlanAction) => Promise<ChatPlanAction["result"]>, approvalText?: string,
+    authorize?: (db: PoolClient, action: ChatPlanAction) => Promise<string | undefined>) {
     if (approvalText !== undefined && !explicitVoiceApproval(approvalText))
       throw new ChatError("EXPLICIT_APPROVAL_REQUIRED", 400);
     return this.transaction(async c => {
@@ -185,6 +186,9 @@ export class ChatRepository {
       if (!row) throw new ChatError("NOT_FOUND", 404);
       if (row.role !== "assistant" || row.status !== "complete" || !row.action)
         throw new ChatError("PLAN_NOT_READY");
+      // Agata cards cannot bypass playback by calling the ordinary text/tap route.
+      if (row.action.voiceTransport === "agata" && !authorize)
+        throw new ChatError("AGATA_CARD_SESSION_REQUIRED", 409);
       const checked = proposedPlan(row.action.plan);
       if (checked.planHash !== expectedHash || row.action.planHash !== expectedHash)
         throw new ChatError("PLAN_CHANGED");
@@ -194,9 +198,13 @@ export class ChatRepository {
         AND COALESCE(usage->>'agataSuperseded','false')<>'true'
         AND COALESCE(usage->>'planAcknowledgementFor','')<>$4 LIMIT 1`, [user, conversation, row.sequence, message]);
       if (later.rowCount) throw new ChatError("PLAN_STALE");
+      // Keep the session row locked through plan mutation: corrections/stop cannot
+      // race between an out-of-transaction readback check and authorization.
+      if (authorize) approvalText = await authorize(c, checked);
       if (row.action.status !== "confirmed") {
         const result = await apply(checked);
-        row.action = { ...checked, intake: row.action.intake, warnings: row.action.warnings, status: "confirmed", result };
+        row.action = { ...checked, intake: row.action.intake, warnings: row.action.warnings,
+          ...(row.action.voiceTransport === "agata" ? {voiceTransport:"agata"} : {}), status: "confirmed", result };
         await c.query("UPDATE chat_messages SET action=$3::jsonb,updated_at=now() WHERE user_id=$1 AND id=$2",
           [user, message, JSON.stringify(row.action)]);
         if (approvalText !== undefined) {

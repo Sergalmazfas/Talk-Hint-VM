@@ -12,6 +12,8 @@ export type ChatPlanAction = {
   intake?: IntakeAssessment;
   warnings?: IntakeWarning[];
   voiceReadback?: { offset: number; length: number };
+  /** Server-stamped transport boundary; never part of the model's plan or its hash. */
+  voiceTransport?: "agata";
   result?: { id?: string; status?: string; expiresAt?: string; taskId?: string };
 };
 export function proposedPlan(raw: unknown): ChatPlanAction {

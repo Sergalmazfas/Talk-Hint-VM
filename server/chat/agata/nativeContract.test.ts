@@ -21,13 +21,19 @@ describe("Agata native delta source contracts (not an iOS runtime)", () => {
     expect(ui).toContain("view.safeAreaLayoutGuide");
     expect(ui.indexOf("view.addSubview(stack)")).toBeLessThan(ui.indexOf("host.view.heightAnchor.constraint"));
   });
-  it("uses scoped authenticated create/joined/stop, never Secretary launch/confirmation", () => {
+  it("uses scoped authentication and the gated card endpoint, never a model launch", () => {
     const api = read(chat + "ChatAgataAPI.swift");
     expect(api).toContain("/api/chat-v1/conversations/\\(conversationId)/agata");
     expect(api).toContain('["joined", "stop"]');
     expect(api).toContain("ticket.conversationId == conversationId");
     const all = readdirSync(chat).filter(f => f.startsWith("ChatAgata")).map(f => read(chat + f)).join("\n");
+    expect(api).toContain("/api/chat-v1/agata/\\(sessionId)/confirm");
     expect(all).not.toMatch(/confirmChatPlan|startSecretary|sendChatMessage|prepareTranscribe|chatSpeech/);
+    const ui = read(chat + "ChatAgataViewController.swift");
+    expect(ui).toContain("planCard.show(message)");
+    expect(ui).toContain('voice.confirm(message, mode: mode)');
+    expect(ui.indexOf("voice.stop() // Release Orb audio")).toBeLessThan(ui.indexOf("planRunner.start"));
+    expect(ui).toContain("self?.approval?.cancel()");
   });
   it("keeps ephemeral credentials in memory and rejects signaling redirects", () => {
     const session = read(chat + "ChatAgataSession.swift");
@@ -61,7 +67,7 @@ describe("Agata native delta source contracts (not an iOS runtime)", () => {
     const keys = (locale: string) => [...read(`ios/TalkHint/Resources/${locale}.lproj/Agata.strings`)
       .matchAll(/^"([^"]+)" = /gm)].map(m => m[1]).sort();
     const english = keys("en");
-    expect(english).toHaveLength(6);
+    expect(english).toHaveLength(10);
     for (const locale of ["ru", "es", "uk", "kk"]) expect(keys(locale)).toEqual(english);
   });
 });

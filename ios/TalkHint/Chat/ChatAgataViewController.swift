@@ -10,6 +10,16 @@ final class ChatAgataViewController: UIViewController {
     private let validOwner: () -> Bool
     private let status = UILabel()
     private let lastLine = UILabel()
+    private let planCard = ChatAgataPlanCard()
+    private let confirmButton = UIButton(type: .system)
+    private let cardStatus = UILabel()
+    private var planMessage: ChatMessage?
+    private var canConfirm = false
+    private var approving = false
+    private var closed = false
+    private var attemptedVoice = Set<String>()
+    private var approval: Task<Void, Never>?
+    private lazy var planRunner = ChatVoicePlanRunner(api: api)
     private var orb: UIHostingController<ChatVoiceOrbView>?
     private var operation: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -53,6 +63,14 @@ final class ChatAgataViewController: UIViewController {
         lastLine.adjustsFontForContentSizeCategory = true
         lastLine.numberOfLines = 2; lastLine.textAlignment = .center
         lastLine.lineBreakMode = .byTruncatingTail; lastLine.textColor = .secondaryLabel
+        cardStatus.font = .preferredFont(forTextStyle: .footnote)
+        cardStatus.adjustsFontForContentSizeCategory = true
+        cardStatus.numberOfLines = 0; cardStatus.textAlignment = .center; cardStatus.isHidden = true
+        confirmButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        confirmButton.titleLabel?.numberOfLines = 0
+        confirmButton.accessibilityIdentifier = "chat-agata-plan-confirm"
+        confirmButton.isHidden = true; confirmButton.isEnabled = false
+        confirmButton.addTarget(self, action: #selector(confirmByTap), for: .touchUpInside)
         let notice = UILabel()
         notice.text = NSLocalizedString("chat.voiceMode.saved", comment: "")
         notice.font = .preferredFont(forTextStyle: .footnote)
@@ -67,7 +85,8 @@ final class ChatAgataViewController: UIViewController {
         let controls = UIStackView(arrangedSubviews: [left, stop, right])
         left.widthAnchor.constraint(equalTo: right.widthAnchor).isActive = true
         let spacer = UIView()
-        let stack = UIStackView(arrangedSubviews: [header, host.view, status, lastLine, spacer, notice, controls])
+        let stack = UIStackView(arrangedSubviews: [header, host.view, status, lastLine, planCard,
+            cardStatus, confirmButton, spacer, notice, controls])
         stack.axis = .vertical; stack.spacing = 12
         view.addSubview(stack); stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -75,10 +94,12 @@ final class ChatAgataViewController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
             stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
             stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-            host.view.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.32),
+            host.view.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.24),
             stop.widthAnchor.constraint(equalToConstant: 56),
             stop.heightAnchor.constraint(equalToConstant: 56)
         ])
+        let cardHeight = planCard.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.24)
+        cardHeight.priority = .defaultHigh; cardHeight.isActive = true
         host.didMove(toParent: self)
         voice.onState = { [weak self] phase, level in
             guard let self else { return }
@@ -87,12 +108,17 @@ final class ChatAgataViewController: UIViewController {
             self.status.text = NSLocalizedString("chat.voiceMode." + key, comment: "")
         }
         voice.onText = { [weak self] in self?.lastLine.text = $0 }
+        voice.onCard = { [weak self] message, complete, ready in
+            self?.updateCard(message, complete: complete, ready: ready)
+        }
         voice.onError = { [weak self] in self?.showEnd("error") }
         voice.onEnded = { [weak self] budget in self?.showEnd(budget ? "budget" : "ended") }
         for name in [UIApplication.didEnterBackgroundNotification, AVAudioSession.interruptionNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    self?.operation?.cancel(); self?.voice.stop(); self?.showEnd("ended")
+                    self?.closed = true
+                    self?.operation?.cancel(); self?.approval?.cancel()
+                    self?.voice.stop(); self?.showEnd("ended")
                 }
             })
         }
@@ -130,16 +156,73 @@ final class ChatAgataViewController: UIViewController {
         }
     }
     private func showEnd(_ key: String) {
+        canConfirm = false; confirmButton.isEnabled = false
         status.text = text(key)
         orb?.rootView = ChatVoiceOrbView(phase: .unavailable)
     }
+    private func updateCard(_ message: ChatMessage?, complete: Bool, ready: Bool) {
+        guard !approving, !closed else { return }
+        planMessage = message; canConfirm = complete && message != nil
+        planCard.show(message)
+        cardStatus.isHidden = message == nil; confirmButton.isHidden = message == nil
+        cardStatus.text = text(complete ? "cardReady" : "cardReading")
+        confirmButton.isEnabled = canConfirm
+        if let message, let action = message.action {
+            confirmButton.setTitle(NSLocalizedString(action.plan.executor == "hint" ? "chat.plan.saveHint" : "secretary.start_call", comment: ""), for: .normal)
+            let key = message.id + ":" + action.planHash
+            if ready, complete, !attemptedVoice.contains(key) {
+                attemptedVoice.insert(key) // Never auto-retry an ambiguous confirmation/launch.
+                approval = Task { [weak self] in await self?.confirm(message, mode: "voice") }
+            }
+        }
+    }
+    @objc private func confirmByTap() {
+        guard canConfirm, !approving, let message = planMessage else { return }
+        let alert = UIAlertController(title: NSLocalizedString("chat.plan.confirm.title", comment: ""),
+            message: "\(message.action?.plan.targetPhone ?? "")\n\(message.action?.plan.goal ?? "")", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("chat.plan.confirm.action", comment: ""), style: .default) { [weak self] _ in
+            guard let self, self.canConfirm, self.planMessage == message, !self.approving else { return }
+            self.approval = Task { [weak self] in await self?.confirm(message, mode: "tap") }
+        })
+        present(alert, animated: true)
+    }
+    private func confirm(_ message: ChatMessage, mode: String) async {
+        guard !closed, validOwner(), !approving, canConfirm, let action = message.action else { return }
+        approving = true; confirmButton.isEnabled = false
+        defer { approving = false }
+        do {
+            let result = try await voice.confirm(message, mode: mode)
+            guard !closed, validOwner(), !Task.isCancelled else { return }
+            voice.stop() // Release Orb audio before the ordinary approved Secretary flow.
+            canConfirm = false
+            if result.message.action?.result?.taskId != nil { planRunner.reconcileCreatedTask() }
+            if action.plan.executor == "secretary", result.message.action?.result?.taskId == nil {
+                guard let review = result.review, review.phoneNumber == action.plan.targetPhone else { throw APIError.decoding }
+                let task = try await planRunner.start(review, valid: { [weak self] in
+                    guard let self else { return false }
+                    return !self.closed && self.validOwner() && !Task.isCancelled
+                })
+                guard task.status != "failed" else { throw APIError.decoding }
+            }
+            guard !closed, validOwner(), !Task.isCancelled else { return }
+            cardStatus.text = text(action.plan.executor == "hint" ? "cardSaved" : "cardStarted")
+            confirmButton.isHidden = true
+            showEnd("ended")
+        } catch {
+            guard !closed, validOwner(), !Task.isCancelled else { return }
+            canConfirm = false; confirmButton.isEnabled = false
+            cardStatus.text = NSLocalizedString("chat.plan.requestFailed", comment: "")
+        }
+    }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        voice.stop(); operation?.cancel()
+        closed = true; voice.stop(); operation?.cancel(); approval?.cancel()
     }
-    @objc private func close() { voice.stop(); operation?.cancel(); dismiss(animated: true) }
+    @objc private func close() { closed = true; voice.stop(); operation?.cancel(); approval?.cancel(); dismiss(animated: true) }
     deinit {
         operation?.cancel()
+        approval?.cancel()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 }

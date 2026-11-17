@@ -18,7 +18,8 @@ const fixture = (language = "ru", goal = "Узнать о студии 700 в 18
   action.voiceReadback = { offset: 0, length: readback.length };
   const socket = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() });
   const row = { id: "session", user_id: "owner", conversation_id: "same-chat", call_id: "call_agata",
-    agent_id: "agent_agata", created_at: new Date(), max_seconds: 300, evidence: { joined: true, language } };
+    agent_id: "agent_agata", created_at: new Date(), max_seconds: 300,
+    evidence: { joined: true, language, cardConfirmationVersion: 1 } };
   const state: any = { ...row.evidence };
   const store: any = { own: vi.fn(async () => ({ ...row, evidence: state })),
     evidence: vi.fn(async (_id, patch) => Object.assign(state, patch)), played: vi.fn(),
@@ -119,7 +120,7 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:text}]});
     await pause();
     expect(f.chat.send).toHaveBeenCalledWith("owner","same-chat",
-      expect.objectContaining({text,mode:"voice",language,attachmentIds:[]}),false,true,expect.objectContaining({reserve:expect.any(Function),settle:expect.any(Function)}));
+      expect.objectContaining({text,mode:"voice",language,attachmentIds:[]}),false,true,expect.objectContaining({reserve:expect.any(Function),settle:expect.any(Function)}),true);
     expect(f.events().some(e=>e.content===f.readback)).toBe(true);
     expect(f.state.card).toEqual({messageId:"reply",planHash:f.action.planHash});
     expect(f.state.approvalReady).toBe(false);
@@ -137,16 +138,58 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     expect(approvalFromTranscript([{role:"user",content:"Да"}],0,"Катя позвонит")).toBe(false);
     expect(approvalFromTranscript([{role:"agent",content:"Катя позвонит."},{role:"user",content:"Да"}],0,"Катя позвонит")).toBe(true);
   });
-  it("persists yes after complete readback without arming voice approval; buttons remain required", async () => {
+  it("never stitches two partial readings around a user interruption", () => {
+    const turns = [{role:"agent" as const, content:"Full"}, {role:"user" as const, content:"Wait"},
+      {role:"agent" as const,content:"card."}, {role:"user" as const,content:"Yes"}];
+    expect(readbackSpoken(turns,0,"Full card.")).toBe(false);
+    expect(approvalFromTranscript(turns,0,"Full card.")).toBe(false);
+    expect(approvalFromTranscript([{role:"agent",content:"Full card."},{role:"user",content:"Change city"},
+      {role:"user",content:"Yes"}],0,"Full card.")).toBe(false);
+  });
+  it("rejects yes overlapping the final audible word even if the whole text is present", () => {
+    const turns = [{role:"agent" as const,content:"Full card.",words:[{word:"card",start:1,end:2}]},
+      {role:"user" as const,content:"Yes",words:[{word:"Yes",start:1.5,end:2.5}]}];
+    expect(readbackSpoken(turns,0,"Full card.")).toBe(false);
+    expect(approvalFromTranscript(turns,0,"Full card.")).toBe(false);
+    turns[1].words[0].start = 2;
+    expect(approvalFromTranscript(turns,0,"Full card.")).toBe(true);
+  });
+  it("invalidates a fully read card as soon as a correction arrives, before a new model response", async () => {
+    const f = fixture();
+    const first = {role:"user",content:"Подготовь"};
+    await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[first]});
+    await pause();
+    const read = [first,{role:"agent",content:f.readback}];
+    await f.bridge.event({interaction_type:"update_only",turntaking:"user_turn",transcript:read});
+    expect(f.state.readbackComplete).toBe(true);
+    await f.bridge.event({interaction_type:"update_only",transcript:[...read,{role:"user",content:"Другой город"}]});
+    expect(f.state.readbackComplete).toBe(false);
+    expect(f.state.approvalReady).toBe(false);
+    await f.bridge.finish("test_end");
+  });
+  it("arms explicit yes only after complete readback for the opted-in card stage", async () => {
     const f=fixture();
     await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Подготовь"}]});
     await pause();
     await f.bridge.event({interaction_type:"response_required",response_id:2,
       transcript:[{role:"user",content:"Подготовь"},{role:"agent",content:f.readback},{role:"user",content:"Да"}]});
+    expect(f.state.approvalReady).toBe(true); expect(f.state.readbackComplete).toBe(true);
+    expect(f.state.approvalText).toBe("Да"); expect(f.chat.send).toHaveBeenCalledTimes(1);
+    expect(f.chat.confirmPlan).not.toHaveBeenCalled(); await f.bridge.finish("test_end");
+  });
+  it("keeps spoken yes neutral for installed minimal-Orb clients, even after full readback", async () => {
+    const f = fixture();
+    delete (f.row.evidence as any).cardConfirmationVersion;
+    await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:"Подготовь"}]});
+    await pause();
+    await f.bridge.event({interaction_type:"response_required",response_id:2,transcript:[
+      {role:"user",content:"Подготовь"},{role:"agent",content:f.readback},{role:"user",content:"Да"}]});
     await pause();
     expect(f.state.approvalReady).toBe(false); expect(f.chat.send).toHaveBeenCalledTimes(2);
-    expect(f.chat.send.mock.calls[1][2]).toEqual(expect.objectContaining({ text: "Да", mode: "voice" }));
-    expect(f.chat.confirmPlan).not.toHaveBeenCalled(); await f.bridge.finish("test_end");
+    expect(f.chat.send.mock.calls[1][2]).toEqual(expect.objectContaining({text:"Да",mode:"voice"}));
+    expect(f.chat.send.mock.calls[1][6]).toBe(false);
+    expect(f.chat.confirmPlan).not.toHaveBeenCalled();
+    await f.bridge.finish("test_end");
   });
   it("an interrupted card cannot be approved even if a later transcript happens to contain its full text", async () => {
     const f=fixture();
@@ -188,7 +231,7 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     await pause();
     expect(f.chat.repo.supersedeAgataTurn).toHaveBeenCalledWith("owner","same-chat","user-message","reply");
     expect(f.chat.send).toHaveBeenLastCalledWith("owner","same-chat",
-      expect.objectContaining({text:"Hola. ¿Cómo está?"}),false,true,expect.objectContaining({reserve:expect.any(Function)}));
+      expect.objectContaining({text:"Hola. ¿Cómo está?"}),false,true,expect.objectContaining({reserve:expect.any(Function)}),true);
     await f.bridge.finish("test_end");
   });
   it("does not supersede a previous real turn after the agent has spoken and a NEW user turn arrives",async()=>{

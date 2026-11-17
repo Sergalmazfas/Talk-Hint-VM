@@ -17,6 +17,7 @@ function fixture(email: string | null = owner) {
     send: vi.fn().mockResolvedValue({ created: true, message: {}, reply: {} }),
     cancelVoice: vi.fn().mockResolvedValue({ message: {} }),
     confirmPlan: vi.fn().mockResolvedValue({ message: {}, dialed: false }),
+    agata: {},
     repo: { one: vi.fn().mockResolvedValue({ id: message }) },
     speech: {
       stream: vi.fn(async (_u, _e, _c, _m, _b, res) => { res.status(204).end(); }),
@@ -37,6 +38,24 @@ function post(app: express.Express, path: string, body = {}) {
 }
 
 describe("Published owner-only voice pilot; all transports are fakes", () => {
+  it("binds Agata consent to its session/card and rejects forged consent fields or non-owners", async () => {
+    const {app,svc} = fixture();
+    const path = `/api/chat-v1/agata/${message}/confirm`;
+    const body = {conversationId:conversation,messageId:message,planHash:"a".repeat(64),mode:"voice"};
+    expect((await post(app,path,body)).status).toBe(200);
+    expect(svc.confirmPlan).toHaveBeenCalledWith("authenticated-user",conversation,message,body.planHash,
+      undefined,{sessionId:message,mode:"voice"});
+    svc.confirmPlan.mockClear();
+    for (const invalid of [{...body,approvalText:"yes"},{...body,mode:"automatic"},{...body,planHash:"old"}])
+      expect((await post(app,path,invalid)).status).toBe(400);
+    expect(svc.confirmPlan).not.toHaveBeenCalled();
+    const other = fixture("other@example.invalid");
+    expect((await post(other.app,path,body)).status).toBe(403);
+    expect(other.svc.confirmPlan).not.toHaveBeenCalled();
+    const anonymous = fixture(null);
+    expect((await post(anonymous.app,path,body)).status).toBe(401);
+    expect(anonymous.svc.confirmPlan).not.toHaveBeenCalled();
+  });
   it("voice approval is owner-only, exact, and still only prepares the existing signed review", async () => {
     const body = { planHash: "a".repeat(64), approvalText: "да" };
     const { app, svc } = fixture();

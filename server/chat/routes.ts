@@ -68,6 +68,14 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
     res.json(await svc.agata.status(user, requestId.parse(req.params.sessionId)));
   }));
+  r.post("/agata/:sessionId/confirm", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
+    const body = z.object({ conversationId: requestId, messageId: requestId,
+      planHash: z.string().regex(/^[a-f0-9]{64}$/), mode: z.enum(["voice", "tap"]) }).strict().parse(req.body);
+    res.json(await svc.confirmPlan(user, body.conversationId, body.messageId, body.planHash, undefined,
+      { sessionId: requestId.parse(req.params.sessionId), mode: body.mode }));
+  }));
   for (const operation of ["joined", "stop", "reconcile"] as const) {
     r.post(`/agata/:sessionId/${operation}`, handle(async (req, svc, user, res) => {
       voiceOwner(req);
