@@ -6,7 +6,8 @@ import WebSocket from "ws";
 import { AgataRuntime, configureAgataLoader, upgradeAgata } from "./runtime";
 import { digest } from "./policy";
 import { RetellApiError } from "../../secretaryLab/retellApi";
-import { AgataWsTrace, maskedAgataPath } from "./wsTrace";
+import { AgataWsTrace, maskedAgataPath, safeAgataFailure } from "./wsTrace";
+import { agataRetryNotice } from "./instructions";
 
 const clients: WebSocket[] = [], servers: Server[] = [];
 const transports: Duplex[] = [];
@@ -60,7 +61,194 @@ async function fixture() {
   };
   return { ticket, row, call, runtime, provider, chat, open };
 }
+async function roundFixture() {
+  const f = await fixture();
+  f.row.evidence.joined = true; f.row.evidence.language = "ru";
+  const replies = new Map<string, any>();
+  f.chat.send.mockImplementation(async (_user: string, _conversation: string, input: any) => {
+    const id = `reply-${replies.size + 1}`;
+    replies.set(id, { id, text: "", status: "generating" });
+    return { message: { id: `user-${replies.size}` }, reply: { id }, input };
+  });
+  f.chat.cancelVoice.mockImplementation(async (_user: string, _conversation: string, id: string) => {
+    const reply = replies.get(id);
+    if (reply?.status === "generating") Object.assign(reply, { status: "interrupted", errorCode: "GENERATION_INTERRUPTED" });
+  });
+  f.chat.repo = { one: vi.fn(async (_user, _conversation, id) => replies.get(id)),
+    supersedeAgataTurn: vi.fn(async () => {}) };
+  vi.spyOn(f.runtime.store, "played").mockResolvedValue();
+  const opened = f.open();
+  await until(() => opened.messages.length === 2);
+  const turn = (id: number, text: string, extra: any = {}) => opened.ws.send(JSON.stringify({
+    interaction_type: "response_required", response_id: id,
+    transcript: [{ role: "user", content: text }], ...extra,
+  }));
+  return { ...f, ...opened, replies, turn };
+}
 describe("Agata WS trace and handshake: real local sockets, no provider/model calls", () => {
+  it("replaces an interrupted fragment with the FULL cards question without replaying its farewell", async () => {
+    const f = await roundFixture();
+    f.turn(21, "Хорошо, я к тебе вернусь тогда сначала.");
+    await until(() => f.replies.size === 1);
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: "Возвращайся, когда будешь готов." });
+    await until(() => f.messages.some(m => m.content?.includes("Возвращайся")));
+    const full = "Хорошо, я к тебе вернусь тогда. Сначала заполним карточки. Можешь сейчас?";
+    f.turn(22, full);
+    await until(() => f.replies.size === 2);
+    expect(f.chat.send.mock.calls[1][2].text).toBe(full);
+    Object.assign(f.replies.get("reply-2"), { status: "complete", text: "Да, предложу изменение карточки." });
+    await until(() => f.messages.some(m => m.content?.includes("предложу")));
+    expect(f.messages.filter(m => m.content?.includes("Возвращайся"))).toHaveLength(1);
+    expect(f.chat.repo.supersedeAgataTurn).toHaveBeenCalledTimes(1);
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    expect(f.messages.some(m => m.end_call)).toBe(false);
+  });
+  it("ignores a repeated response id before it can cancel or invalidate the current reply", async () => {
+    const f = await roundFixture();
+    f.turn(1, "Заполним карточки");
+    await until(() => f.replies.size === 1);
+    const cancellations = f.chat.cancelVoice.mock.calls.length;
+    f.turn(1, "Заполним карточки", { turntaking: "user_turn" });
+    f.ws.send(JSON.stringify({ interaction_type: "ping_pong", timestamp: 99 }));
+    await until(() => f.messages.some(m => m.timestamp === 99));
+    expect(f.chat.cancelVoice).toHaveBeenCalledTimes(cancellations);
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: "Продолжаем." });
+    await until(() => f.messages.some(m => m.content === "Продолжаем."));
+  });
+  it("moves an active duplicate to the latest response id without replaying already queued text", async () => {
+    const f = await roundFixture();
+    f.turn(1, "Продолжим");
+    await until(() => f.replies.size === 1);
+    f.replies.get("reply-1").text = "Первая фраза.";
+    await until(() => f.messages.some(m => m.content === "Первая фраза."));
+    f.turn(2, "Продолжим", { turntaking: "user_turn" });
+    await until(() => output.some(e => e.event === "turn_replay_suppressed" && e.active));
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: "Первая фраза. Вторая." });
+    await until(() => f.messages.some(m => m.response_id === 2 && m.content === " Вторая."));
+    expect(f.messages.filter(m => m.content === "Первая фраза.")).toHaveLength(1);
+    expect(f.chat.send).toHaveBeenCalledTimes(1);
+  });
+  it("survives an ordinary interruption and continues on the revised turn", async () => {
+    const f = await roundFixture();
+    f.turn(1, "Начало");
+    await until(() => f.replies.size === 1);
+    f.ws.send(JSON.stringify({ interaction_type: "update_only", turntaking: "user_turn",
+      transcript: [{ role: "user", content: "Начало и продолжение" }] }));
+    await until(() => f.replies.get("reply-1").status === "interrupted");
+    f.turn(2, "Начало и продолжение");
+    await until(() => f.replies.size === 2);
+    Object.assign(f.replies.get("reply-2"), { status: "complete", text: "Ответ на всю фразу." });
+    await until(() => f.messages.some(m => m.content === "Ответ на всю фразу."));
+    expect(f.provider.stop).not.toHaveBeenCalled();
+  });
+  it("does not complete an active new answer when an OLD revision is replayed with a new id", async () => {
+    const f = await roundFixture();
+    f.turn(1, "Первая версия");
+    await until(() => f.replies.size === 1);
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: "Старый ответ." });
+    await until(() => f.messages.some(m => m.response_id === 1 && m.content_complete));
+    f.turn(2, "Первая версия с продолжением");
+    await until(() => f.replies.size === 2);
+    f.turn(3, "Первая версия");
+    await until(() => output.some(e => e.event === "turn_replay_suppressed" && e.responseId === 3));
+    expect(f.messages.some(m => m.response_id === 3 && m.content_complete)).toBe(false);
+    Object.assign(f.replies.get("reply-2"), { status: "complete", text: "Ответ на полную фразу." });
+    await until(() => f.messages.some(m => m.response_id === 3 && m.content === "Ответ на полную фразу."));
+    expect(f.chat.send).toHaveBeenCalledTimes(2);
+    expect(f.messages.filter(m => m.content === "Старый ответ.")).toHaveLength(1);
+  });
+  it("keeps the socket after an unexpected round error, gives ONE short notice, accepts a new user turn", async () => {
+    const f = await roundFixture();
+    f.chat.send.mockRejectedValueOnce(new Error("PRIVATE SQL / token=PRIVATE_ACCESS"));
+    f.turn(1, "Первый вопрос");
+    await until(() => f.messages.some(m => m.content === agataRetryNotice("ru")));
+    f.turn(2, "Второй вопрос");
+    await until(() => f.replies.size === 1);
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: "Теперь отвечаю." });
+    await until(() => f.messages.some(m => m.content === "Теперь отвечаю."));
+    expect(f.messages.filter(m => m.content === agataRetryNotice("ru"))).toHaveLength(1);
+    expect(f.provider.stop).not.toHaveBeenCalled();
+    expect(JSON.stringify(output)).not.toMatch(/PRIVATE SQL|PRIVATE_ACCESS/);
+    expect(output).toContainEqual(expect.objectContaining({ event: "failure", stage: "chat_response", responseId: 1 }));
+  });
+  it("does not replay the last or an older revision after reconnect with a new response id", async () => {
+    const f = await roundFixture();
+    f.turn(1, "Карточки");
+    await until(() => f.replies.size === 1);
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: "Один раз." });
+    await until(() => f.messages.some(m => m.content === "Один раз."));
+    f.turn(2, "Карточки пользователя");
+    await until(() => f.replies.size === 2);
+    Object.assign(f.replies.get("reply-2"), { status: "complete", text: "Полный ответ." });
+    await until(() => f.messages.some(m => m.content === "Полный ответ."));
+    f.ws.close(1000); await once(f.ws, "close");
+    await until(() => f.row.evidence.orbState === "reconnecting");
+    // Older sessions lack a playback cursor. Never attach the entire past
+    // transcript to their last reply after reconnect.
+    delete f.row.evidence.replyTranscriptStart;
+    vi.mocked(f.runtime.store.played).mockClear();
+    const next = f.open();
+    await until(() => next.messages.length === 2);
+    next.ws.send(JSON.stringify({ interaction_type: "update_only", transcript: [
+      { role: "user", content: "Карточки" }, { role: "agent", content: "Старый ответ" },
+      { role: "user", content: "Карточки пользователя" },
+    ] }));
+    for (const [id, text] of [[20, "Карточки"], [21, "Карточки пользователя"]] as const)
+      next.ws.send(JSON.stringify({ interaction_type: "response_required", response_id: id,
+        transcript: [{ role: "user", content: text }] }));
+    await until(() => next.messages.some(m => m.response_id === 21));
+    expect(f.chat.send).toHaveBeenCalledTimes(2);
+    expect(next.messages.some(m => m.content)).toBe(false);
+    expect(f.runtime.store.played).not.toHaveBeenCalled();
+  });
+  it("speaks a structured plan readback once, not the goal prefix plus the same readback", async () => {
+    const f = await roundFixture();
+    f.turn(1, "Подготовь план");
+    await until(() => f.replies.size === 1);
+    const prefix = "Позвонить в поддержку.\n", readback = "Куда: поддержка. Цель: позвонить в поддержку.";
+    Object.assign(f.replies.get("reply-1"), { status: "complete", text: prefix + readback,
+      action: { planHash: "hash", voiceReadback: { offset: prefix.length, length: readback.length } } });
+    await until(() => f.messages.some(m => m.content === readback));
+    expect(f.messages.some(m => m.content === prefix + readback)).toBe(false);
+  });
+  it("logs safe stack locations only, never an exception message or arbitrary stack payload", () => {
+    const error = new Error("PRIVATE SPEECH token=PRIVATE_ACCESS");
+    error.stack = "Error: PRIVATE SPEECH\n at run (/home/private/server/chat/agata/bridge.ts:100:2)\n PRIVATE_ACCESS";
+    expect(safeAgataFailure(error)).toEqual({ code: "AGATA_ROUND_FAILED", errorClass: "Error",
+      stack: [{ file: "bridge.ts", line: 100, column: 2 }] });
+  });
+  it.each(["GENERATION_INTERRUPTED", "MODEL_REQUEST_FAILED", "UNEXPECTED_ROUND_ERROR", null])(
+    "keeps the authenticated session after terminal reply %s without replaying failed text", async code => {
+      const f = await roundFixture();
+      f.turn(1, "Вопрос");
+      await until(() => f.replies.size === 1);
+      Object.assign(f.replies.get("reply-1"), { status: "failed", text: "Не озвучивать", errorCode: code });
+      await until(() => f.messages.some(m => m.response_id === 1 && m.content_complete));
+      expect(f.messages.some(m => m.content === "Не озвучивать")).toBe(false);
+      expect(f.messages.some(m => m.end_call)).toBe(false);
+      expect(f.provider.stop).not.toHaveBeenCalled();
+      f.turn(2, "Полный новый вопрос");
+      await until(() => f.replies.size === 2);
+    });
+  it("records the primary failure and response id BEFORE stop cleanup, even when cleanup fails", async () => {
+    const f = await roundFixture();
+    f.turn(7, "Вопрос");
+    await until(() => f.replies.size === 1);
+    f.provider.stop.mockImplementation(async () => {
+      expect(f.row.evidence.closeIntent).toMatchObject({
+        reason: "protocol_or_storage_error", stage: "control_event", responseId: 7,
+        failure: { errorClass: "SyntaxError" },
+      });
+      expect(output.some(e => e.event === "finish" && e.reason === "protocol_or_storage_error")).toBe(true);
+      throw new Error("PRIVATE CLEANUP");
+    });
+    f.ws.send("PRIVATE BAD JSON");
+    await once(f.ws, "close");
+    expect(f.row.evidence.closeIntent.reason).toBe("protocol_or_storage_error");
+    expect(output).toContainEqual(expect.objectContaining({ event: "close_requested", code: 1011 }));
+    expect(JSON.stringify(output)).not.toMatch(/PRIVATE CLEANUP|PRIVATE BAD JSON/);
+  });
   it("sends config and response 0 and answers ping BEFORE native joined: no handshake deadlock", async () => {
     const f = await fixture(), { ws, messages } = f.open();
     await until(() => messages.length === 2);
@@ -173,7 +361,8 @@ describe("Agata WS trace and handshake: real local sockets, no provider/model ca
     output = []; vi.spyOn(console, "info").mockImplementation((_p, data) => output.push(JSON.parse(String(data))));
     const trace = new AgataWsTrace();
     trace.sent({ response_type: "response", response_id: 1, content: "PRIVATE SPEECH", content_complete: true });
-    expect(output[0]).toMatchObject({ responseType: "response", contentLength: 14, emptyContent: false });
+    expect(output.find(e => e.event === "first_outbound")).toMatchObject({
+      responseType: "response", contentLength: 14, emptyContent: false });
     expect(JSON.stringify(output)).not.toContain("PRIVATE SPEECH");
   });
   it("does not echo a misplaced ticket or query parameters in an invalid route", () => {

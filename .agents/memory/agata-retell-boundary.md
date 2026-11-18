@@ -107,7 +107,8 @@ code (`1005`). An app's automatic error cleanup may appear as `user_closed`.
 authenticated bridge and no native `joined` are different evidence from a failed upgrade.
 
 **How to apply:** use explicit close codes, correlate local stop/close intent
-with provider events, and distinguish the first error from cleanup. Do not
+with provider events, and persist the primary server close intent before cleanup.
+manual_stopped is a provider result, not proof of the owner's stop action. Do not
 claim the native root cause from provider reason alone. Historical Dev smoke
 marked joined before WebRTC, unlike iOS; that test order is not native startup proof.
 
@@ -134,6 +135,17 @@ the next acceptance to hit CHAT_BUSY and close the session.
 last known reply. Drain/cancel late admission before accepting the revision, but
 do not wait for a complete model answer or disable interruption. Preserve unknown
 usage holds; cancelled work is not proof of zero cost.
+
+Treat a corrected transcript and a replayed transcript differently: a revision
+must reach the brain in full, but a provider reconnect must not repeat a paid
+generation, a tool proposal, or an already spoken answer.
+
+**Why:** Retell can reuse a phrase under a new response id. Frame serialization
+alone does not prevent cancellation/replay, and completing a duplicate while the
+real answer is still streaming can produce output after content_complete.
+
+**How to apply:** deduplicate before cancellation; retain bounded per-session
+identity evidence across reconnects and preserve the active output cursor.
 
 An AVAudioSession speaker preference set before WebRTC's factory is not enough:
 the pinned M156 audio device reapplies its own global RTC configuration on start.

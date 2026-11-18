@@ -5577,3 +5577,31 @@ mtime_ms = 1795024255961
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/46f58301-46d9-46f0-8563-d3e03ae66247/7db10473-ef81-4bdc-980a-5a094cab949e"
 storage_version_token = "1795024256995185"
 content_type = "text/plain"
+
+[[outputs]]
+id = "ket8AOGO24wT_oGhMYlWz"
+uri = "file://docs/agata-turn-recovery-dev.md"
+type = "text"
+title = "Агата — отчёт Dev и следующая iOS-дельта"
+description = "195 проверок, изменения, риски, откат и три будущие iOS-правки. Publish не выполнен."
+logical_id = "3b384480-1ef1-4e90-bfb2-ff27cc361c65"
+content_hash = "sha256:c65aa6c563e24e4e74270e28aa5a6ea9c9711e511cd64077f0ab563f29392811"
+size = 19214
+mtime_ms = 1795028420617
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3b384480-1ef1-4e90-bfb2-ff27cc361c65/1cd201a6-4c2b-4729-baa9-296ec4cc0b0b"
+storage_version_token = "1795028438493035"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "a6-LTO3pxm2YDwQ-fTPNt"
+uri = "file://.local/tasks/chat-lab-plan.md"
+type = "text"
+title = "План лаборатории чата"
+description = "Переиспользование стенда, эталоны, модели, изоляция, QA, стоимость, CREATE-only миграции и откат. Без реализации."
+logical_id = "d3c0a1bd-3ea3-43f8-ada1-6709b7069e10"
+content_hash = "sha256:e739297d2bf4b73e080e09c37944bb784bef68627dab9361b3cceb3a32cdcf0c"
+size = 24268
+mtime_ms = 1795028881593
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d3c0a1bd-3ea3-43f8-ada1-6709b7069e10/52daef71-14a2-483a-a6b7-852bccc5f8aa"
+storage_version_token = "1795028931747292"
+content_type = "text/markdown"

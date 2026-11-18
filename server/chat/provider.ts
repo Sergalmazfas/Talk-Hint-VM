@@ -17,6 +17,7 @@ import { TABLE_MIMES } from "../tables/contracts";
 import { documentRecognitionEnabled } from "../documents/contracts";
 import { UNIVERSAL_CHAT_INSTRUCTIONS } from "./universalInstructions";
 import { readableAnswersEnabled } from "./answerPresentation";
+import { AGATA_CHAT_INSTRUCTIONS } from "./agata/instructions";
 
 const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
 const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name),
@@ -167,7 +168,7 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
       (!meter || !DOCUMENT_PAID_TOOLS.has(name)) && (memoryWritesEnabled() || name === "forget_user_document");
     diagnose({ phase: "availability", historyReads, memoryProposals, ...availability });
     const body = {
-      model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (readableAnswersEnabled() ? UNIVERSAL_CHAT_INSTRUCTIONS : "") + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
+      model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (readableAnswersEnabled() ? UNIVERSAL_CHAT_INSTRUCTIONS : "") + (voice ? CHAT_VOICE_INSTRUCTIONS : "") + (voice && meter ? AGATA_CHAT_INSTRUCTIONS : "") +
         (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS + MEMORY_INSTRUCTIONS + DOCUMENT_INSTRUCTIONS : "") +
         (personalHistory && intakeContext?.tableTools ? TABLE_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +

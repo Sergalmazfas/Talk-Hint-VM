@@ -7,12 +7,32 @@ vi.mock("openai", () => ({ default: class {
 import { ResponsesChatProvider, CHAT_MODEL, CHAT_VOICE_INSTRUCTIONS, CHAT_INSTRUCTIONS } from "./provider";
 import { chatIntakeInstructions } from "./intake";
 import { UNIVERSAL_CHAT_INSTRUCTIONS } from "./universalInstructions";
+import { AGATA_CHAT_INSTRUCTIONS } from "./agata/instructions";
 const planFixture = { goal: "Ask price", ownerFacts: [], sayAsk: ["Ask price"],
   expectedQuestions: [], unknowns: [], disclosurePolicy: { allowed: [], forbidden: ["Do not pay"] },
   language: "en", executor: "hint" };
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 beforeEach(() => { vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", ""); vi.stubEnv("GOOGLE_MAPS_API_KEY", ""); });
 describe("Chat 1A real transport contract (network mocked)", () => {
+  it("adds approved turn/capability rules ONLY for metered Agata, without changing model or tools", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
+    mocks.create.mockImplementation(() => ({ withResponse: async () => ({
+      data: (async function* () {
+        yield { type: "response.output_text.delta", delta: "Ответ" };
+        yield { type: "response.completed", response: {} };
+      })(),
+    }) }));
+    for (const mode of ["text", "legacy-voice", "agata"]) {
+      const meter = mode === "agata" ? { reserve: vi.fn(async () => "reservation"), settle: vi.fn() } : undefined;
+      for await (const _ of new ResponsesChatProvider().generate(
+        [{ role: "user", text: "Можешь заполнить карточки?", status: "complete" }] as any, [],
+        new AbortController().signal, undefined, undefined, mode !== "text", undefined, meter)) {}
+      const body = mocks.create.mock.calls.at(-1)![0];
+      expect(body.instructions.includes(AGATA_CHAT_INSTRUCTIONS)).toBe(mode === "agata");
+      expect(body.model).toBe(CHAT_MODEL);
+      expect(body.tools.map((t: any) => t.name)).toEqual(["propose_call_plan"]);
+    }
+  });
   it("voice reuses history, model and proposal tool, changing only the style instructions", async () => {
     vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
     mocks.create.mockReturnValue({ withResponse: async () => ({ data: (async function* () {

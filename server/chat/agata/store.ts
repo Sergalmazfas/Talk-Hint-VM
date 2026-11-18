@@ -69,7 +69,9 @@ export class AgataStore {
     await this.pool.query("UPDATE chat_agata_sessions SET state='active',call_id=$2 WHERE id=$1 AND state='admitting'", [id, call]);
   }
   async unknown(id: string, reason: string) {
-    await this.pool.query("UPDATE chat_agata_sessions SET state='unknown',end_reason=$2 WHERE id=$1 AND state<>'ended'", [id, reason]);
+    await this.pool.query(`UPDATE chat_agata_sessions SET state='unknown',
+      end_reason=coalesce(evidence->'closeIntent'->>'reason',end_reason,$2)
+      WHERE id=$1 AND state<>'ended'`, [id, reason]);
   }
   async evidence(id: string, patch: any) {
     await this.pool.query("UPDATE chat_agata_sessions SET evidence=evidence||$2::jsonb WHERE id=$1", [id, JSON.stringify(patch)]);
@@ -90,10 +92,11 @@ export class AgataStore {
       const hasCost=typeof cost==="number"&&Number.isFinite(cost)&&cost>=0;
       const retell=hasCost?Math.max(providerMicro,Math.ceil(ms/60000*AGATA_RATE_MICRO_PER_MINUTE)):retellTotal(latest);
       await db.query(`UPDATE chat_agata_sessions SET state='ended',ended_at=now(),billed_milliseconds=$2,
-        provider_cost=$3::jsonb,end_reason=coalesce(end_reason,$4),reserve_micro_usd=$5,
+        provider_cost=$3::jsonb,end_reason=coalesce(evidence->'closeIntent'->>'reason',end_reason,$4),reserve_micro_usd=$5,
         evidence=evidence||$6::jsonb WHERE id=$1`,
       [row.id,ms,JSON.stringify(call.call_cost??null),call.disconnection_reason??"provider_ended",
-        retell+modelTotal(latest.evidence),JSON.stringify({retellReserveMicroUsd:retell,retellCostUnreported:!hasCost})]);
+        retell+modelTotal(latest.evidence),JSON.stringify({retellReserveMicroUsd:retell,retellCostUnreported:!hasCost,
+          providerDisconnectReason:call.disconnection_reason??"provider_ended"})]);
     });
     return true;
   }

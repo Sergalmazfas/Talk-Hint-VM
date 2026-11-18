@@ -56,13 +56,14 @@ export class AgataRuntime {
   async status(user: string, id: string) {
     const row = await this.store.own(user, id);
     return { sessionId: row.id, conversationId: row.conversation_id, state: row.state,
+      replyId: row.evidence?.replyId ?? null,
       orbState: row.evidence?.orbState ?? "connecting", card: row.evidence?.card ?? null,
       readbackComplete: row.state === "active" && row.evidence?.cardConfirmationVersion === 1 && row.evidence?.readbackComplete === true,
       approvalReady: row.state === "active" && row.evidence?.cardConfirmationVersion === 1 && row.evidence?.readbackComplete === true &&
         row.evidence?.approvalReady === true && Number.isFinite(Number(row.evidence.approvalAt)) &&
         Date.now() >= Number(row.evidence.approvalAt) && Date.now() - Number(row.evidence.approvalAt) < 60000,
       billedMilliseconds: row.billed_milliseconds, reserveMicroUsd: row.reserve_micro_usd,
-      providerCost: row.provider_cost, endReason: row.end_reason,
+      providerCost: row.provider_cost, endReason: row.evidence?.closeIntent?.reason ?? row.end_reason,
       budgetExceeded:row.evidence?.budgetExceeded===true,voiceErrorCode:row.evidence?.voiceErrorCode??null,
       budget:await this.store.budget(user,row.day) };
   }

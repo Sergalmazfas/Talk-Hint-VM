@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type WebSocket from "ws";
-import { ChatError } from "../contracts";
 import { RetellApiError, retellFailure } from "../../secretaryLab/retellApi";
 
 const safeId = (value: unknown, prefix: "call" | "agent") =>
@@ -23,6 +22,17 @@ function closeReason(value: unknown) {
     .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]+/g, "[REDACTED_EMAIL]")
     .replace(/\+?\d[\d ()-]{7,}\d/g, "[REDACTED_NUMBER]").slice(0, 160);
 }
+/** Omit Error.message and arbitrary stack text: retain source locations, not speech/secrets. */
+export function safeAgataFailure(error: unknown) {
+  const nativeCode = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const code = typeof nativeCode === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(nativeCode)
+    ? nativeCode : "AGATA_ROUND_FAILED";
+  const stack = error instanceof Error ? (error.stack ?? "").split("\n").slice(1, 9).flatMap(frame => {
+    const match = /(?:\/|\\)([A-Za-z0-9_.-]+\.(?:[cm]?js|tsx?)):(\d+):(\d+)\)?$/.exec(frame);
+    return match ? [{ file: match[1], line: Number(match[2]), column: Number(match[3]) }] : [];
+  }) : [];
+  return { code, errorClass: error instanceof Error && /^[A-Za-z]+Error$/.test(error.name) ? error.name : "Error", stack };
+}
 /** No raw URLs, headers, tickets, transcript content, tokens or API error bodies. */
 export class AgataWsTrace {
   private readonly started = Date.now();
@@ -37,12 +47,10 @@ export class AgataWsTrace {
   }
   requested() { this.event("upgrade_requested", maskedAgataPath(this.path)); }
   check(check: string, passed: boolean) { this.event("check", { check, passed }); }
-  failure(stage: string, error: unknown) {
-    const nativeCode = error && typeof error === "object" && "code" in error ? error.code : undefined;
-    this.event("failure", { stage, code: error instanceof ChatError ? error.code :
-      typeof nativeCode === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(nativeCode) ? nativeCode : undefined,
+  failure(stage: string, error: unknown, responseId?: number) {
+    this.event("failure", { stage, responseId, ...safeAgataFailure(error),
       status: error instanceof RetellApiError ? error.status : undefined,
-      provider: retellFailure(error), errorClass: error instanceof Error ? error.name : "unknown" });
+      provider: retellFailure(error) });
   }
   observe(socket: WebSocket) {
     // Observe before async ticket/provider checks: even an early frame is visible.
@@ -69,6 +77,9 @@ export class AgataWsTrace {
     socket.on("error", error => this.failure("socket", error));
   }
   sent(e: any) {
+    if (e.response_type === "response" && e.content_complete === true)
+      this.event("response_complete", { responseId: e.response_id, endCall: e.end_call === true,
+        contentLength: typeof e.content === "string" ? e.content.length : 0 });
     if (!["config","response"].includes(e.response_type) || this.outbound.has(e.response_type)) return;
     this.outbound.add(e.response_type);
     this.event("first_outbound", { write: "queued_not_delivery_ack", ...(e.response_type === "config"

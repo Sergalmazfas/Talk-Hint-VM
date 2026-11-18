@@ -155,4 +155,18 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Agata Dev PostgreSQL reserva
     const snapshot=await store.budget(user,(await store.own(user,session.id)).day);
     expect(snapshot.unreconciledModelSpend).toBe(true);expect(snapshot.availableUsd).toBe(0);
   });
+  it("preserves the primary close reason through unknown cleanup and later manual_stopped receipt", async () => {
+    await pool.query("UPDATE chat_agata_sessions SET state='active',end_reason=NULL WHERE id=$1", [metered.id]);
+    await store.evidence(metered.id, { closeIntent: { reason: "silence_30s", stage: "session", responseId: 22 } });
+    await store.unknown(metered.id, "stop_not_reconciled");
+    expect((await store.own(user, metered.id)).end_reason).toBe("silence_30s");
+    const before = await store.own(user, metered.id);
+    await store.settle(before, { call_id: "call_metered", agent_id: "agent_agata", call_type: "web_call",
+      call_status: "ended", duration_ms: 10000, call_cost: { combined_cost: 3 }, disconnection_reason: "manual_stopped" });
+    await store.unknown(metered.id, "stop_not_reconciled");
+    const after = await store.own(user, metered.id);
+    expect(after.end_reason).toBe("silence_30s");
+    expect(after.evidence.providerDisconnectReason).toBe("manual_stopped");
+    expect(after.reserve_micro_usd).toBe(before.reserve_micro_usd);
+  });
 });

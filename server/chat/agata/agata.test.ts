@@ -8,7 +8,7 @@ import { proposedPlan } from "../plans";
 import { voicePlanReadback } from "../voicePlan";
 import { AgataRuntime } from "./runtime";
 import { ChatError } from "../contracts";
-import { voiceFailureNotice } from "../modelFailure";
+import { agataRetryNotice as voiceFailureNotice } from "./instructions";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 const pause = () => new Promise(resolve => setTimeout(resolve, 5));
@@ -37,6 +37,18 @@ const fixture = (language = "ru", goal = "Узнать о студии 700 в 18
   return { action, readback, socket, row, store, chat, provider, bridge, state, events };
 };
 describe("Agata isolated Retell configuration and paid admission", () => {
+  it("exposes only the current session reply and preserves the primary close reason for future iOS", async () => {
+    const runtime = new AgataRuntime({} as any, {} as any, {} as any);
+    const row: any = { id: "session", conversation_id: "own-chat", state: "ended", end_reason: "stop_not_reconciled",
+      evidence: { replyId: "current-reply", closeIntent: { reason: "silence_30s" } } };
+    const own = vi.spyOn(runtime.store, "own").mockResolvedValue(row);
+    vi.spyOn(runtime.store, "budget").mockResolvedValue({} as any);
+    expect(await runtime.status("owner", "session")).toMatchObject({
+      sessionId: "session", replyId: "current-reply", endReason: "silence_30s" });
+    expect(own).toHaveBeenCalledWith("owner", "session");
+    row.evidence = {};
+    expect((await runtime.status("owner", "session")).replyId).toBeNull();
+  });
   it("has a distinct agent and callback, Merritt, RU/ES/EN, no numbers, 30s silence and no Retell memory", () => {
     const c = agataConfiguration("https://example.replit.dev");
     expect(c.agent_name).toContain("Агата");

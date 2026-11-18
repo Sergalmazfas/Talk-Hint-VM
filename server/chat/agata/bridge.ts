@@ -5,9 +5,10 @@ import { AgataProvider } from "./provider";
 import { isPlanAcknowledgement } from "../planAcknowledgement";
 import { approvalFromTranscript, digest, readbackSpoken, transcriptSchema, type Turn } from "./policy";
 import { explicitVoiceApproval } from "../voicePlan";
-import { AgataWsTrace } from "./wsTrace";
+import { AgataWsTrace, safeAgataFailure } from "./wsTrace";
 import { ChatError } from "../contracts";
-import { recoverableVoiceFailure, voiceFailureNotice } from "../modelFailure";
+import { agataRetryNotice } from "./instructions";
+import { AgataTurnLedger } from "./turns";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
@@ -19,9 +20,11 @@ export class AgataBridge {
   private transcript: Turn[] = [];
   private readback?: { text: string; start: number; interrupted: boolean };
   private turnKey?: string;
-  private replyStart = 0;
+  private replyStart?: number;
   private userMessageId?: string;
   private userTurnCount?: number;
+  private readonly turns: AgataTurnLedger;
+  private generatingEpoch?: number;
   // Chat admission can commit after Retell revises the turn. Drain it (and cancel
   // its late reply) before admitting another turn, not the whole model response.
   private admission: Promise<void> = Promise.resolve();
@@ -35,6 +38,9 @@ export class AgataBridge {
     this.turnKey = row.evidence?.turnKey;
     this.userMessageId = row.evidence?.userMessageId;
     this.userTurnCount = row.evidence?.userTurnCount;
+    if (Number.isSafeInteger(row.evidence?.replyTranscriptStart) && row.evidence.replyTranscriptStart >= 0)
+      this.replyStart = row.evidence.replyTranscriptStart;
+    this.turns = new AgataTurnLedger(row.evidence);
     this.idle = setTimeout(() => void this.finish("silence_30s"), 30_000);
     const left = Math.max(0, row.max_seconds * 1000 - (Date.now() - new Date(row.created_at).getTime()));
     this.deadline = setTimeout(() => void this.finish("session_limit"), left);
@@ -49,8 +55,10 @@ export class AgataBridge {
       serial = serial.then(async () => {
         try { await this.event(JSON.parse(data.toString())); }
         catch (error) {
-          this.trace?.failure("control_event", error);
-          await this.finish("protocol_or_storage_error");
+          this.trace?.failure("control_event", error, this.responseId);
+          if (error instanceof SyntaxError || (error instanceof Error && error.name === "ZodError"))
+            await this.finish("protocol_or_storage_error", error, "control_event");
+          else await this.roundFailed(error, this.epoch, "control_event");
         }
       });
     });
@@ -87,7 +95,25 @@ export class AgataBridge {
     }
     if (event.interaction_type === "call_details") return; // authorization is performed at socket admission
     if (!["update_only", "response_required", "reminder_required"].includes(event.interaction_type)) return;
+    if (event.interaction_type === "response_required" &&
+      (!Number.isSafeInteger(event.response_id) || event.response_id <= this.responseId)) return;
     const turns = transcriptSchema.parse(event.transcript ?? []);
+    if (event.interaction_type === "response_required") {
+      this.responseId = event.response_id;
+      const last = turns.at(-1);
+      if (last?.role === "user") {
+        const key = this.turns.key(turns.filter(t => t.role === "user").length, last.content);
+        if (this.turns.has(key)) {
+          this.trace?.event("turn_replay_suppressed", { responseId: this.responseId,
+            active: this.generatingEpoch === this.epoch, currentTurn: key === this.turnKey });
+          // An in-flight identical request uses the new response id, but never restarts
+          // generation or resets its output cursor. Completed/reconnected replies stay silent.
+          if (this.generatingEpoch !== this.epoch)
+            this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
+          return;
+        }
+      }
+    }
     this.activity(turns);
     this.transcript = turns;
     const complete = !!this.readback && !this.readback.interrupted &&
@@ -99,7 +125,7 @@ export class AgataBridge {
     await this.store.evidence(this.row.id, { providerTranscript: turns,
       readbackComplete: complete && !this.readback?.interrupted,
       ...(!complete || this.readback?.interrupted ? { approvalReady: false } : {}) });
-    if (this.reply) await this.store.played(this.row.user_id, this.row.conversation_id, this.reply,
+    if (this.reply && this.replyStart !== undefined) await this.store.played(this.row.user_id, this.row.conversation_id, this.reply,
       turns.slice(this.replyStart).filter(t => t.role === "agent").map(t => t.content).join("\n"),
       complete && !this.readback?.interrupted);
     if (event.turntaking === "user_turn") {
@@ -111,8 +137,6 @@ export class AgataBridge {
     if (event.turntaking === "agent_turn")
       await this.store.evidence(this.row.id, { orbState: "speaking" });
     if (event.interaction_type !== "response_required") return; // silence reminders never call the model
-    if (!Number.isSafeInteger(event.response_id) || event.response_id <= this.responseId) return;
-    this.responseId = event.response_id;
     this.trace?.event("response_requested", { responseId: this.responseId,
       userTurns: turns.filter(t => t.role === "user").length,
       characters: turns.at(-1)?.content.length ?? 0 });
@@ -125,7 +149,7 @@ export class AgataBridge {
       this.trace?.event("response_deferred", { reason: "native_not_joined", responseId: this.responseId });
       this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
     }
-    const key = digest(JSON.stringify([turns.filter(t => t.role === "user").length, last.content]));
+    const key = this.turns.key(turns.filter(t => t.role === "user").length, last.content);
     if (key === this.turnKey) {
       // Reconnection/replayed Retell event must not add a duplicate user message or model request.
       this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true }); return;
@@ -135,7 +159,7 @@ export class AgataBridge {
     if (this.row.evidence?.cardConfirmationVersion === 1 && this.readback && !this.readback.interrupted &&
       approvalFromTranscript(turns, this.readback.start, this.readback.text)) {
       this.turnKey = key;
-      await this.store.evidence(this.row.id, { turnKey: key, approvalReady: true, approvalAt: Date.now(),
+      await this.store.evidence(this.row.id, { turnKey: key, handledTurnKeys: this.turns.remember(key), approvalReady: true, approvalAt: Date.now(),
         approvalText: last.content, orbState: "listening" });
       // Native app polls the trusted session state and uses the existing explicit approval/review flow.
       // Agata itself NEVER confirms, saves a Hint plan or starts Katya.
@@ -155,25 +179,45 @@ export class AgataBridge {
     this.readback = undefined;
     this.replyStart = turns.length;
     const epoch = this.epoch, response = this.responseId;
-    await this.store.evidence(this.row.id, { turnKey: key, card: null, readbackComplete: false, lastResponseError: null,
+    await this.store.evidence(this.row.id, { turnKey: key, handledTurnKeys: this.turns.remember(key), card: null, readbackComplete: false, lastResponseError: null,
       approvalReady: false, orbState: "thinking" });
+    this.generatingEpoch = epoch;
     void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(error => {
       if (this.stopped || epoch !== this.epoch) return;
-      this.trace?.failure("chat_response", error);
-      if (error instanceof ChatError && (recoverableVoiceFailure(error.code) ||
-        ["CHAT_BUSY", "CHAT_RATE_LIMIT"].includes(error.code)))
-        return this.responseFailed(response, epoch, error.code).catch(() => this.finish("chat_response_failed"));
-      return this.finish("chat_response_failed");
+      return this.roundFailed(error, epoch, "chat_response");
+    }).finally(() => {
+      if (this.generatingEpoch === epoch) this.generatingEpoch = undefined;
     });
+  }
+  private async roundFailed(error: unknown, epoch: number, stage: string) {
+    if (this.stopped || epoch !== this.epoch) return;
+    this.trace?.failure(stage, error, this.responseId);
+    // Losing ownership/admission is not a retryable model round. Budgets remain fail-closed.
+    if (error instanceof ChatError && ["UNAUTHORIZED", "NOT_FOUND", "AGATA_SESSION_NOT_ACTIVE",
+      "AGATA_CALL_SCOPE_REJECTED"].includes(error.code))
+      return this.finish("session_unavailable", error, stage);
+    try { await this.responseFailed(this.responseId, epoch, safeAgataFailure(error).code); }
+    catch (noticeError) {
+      this.trace?.failure("round_notice", noticeError, this.responseId);
+      // No automatic model retry. If durable evidence is temporarily unavailable, keep
+      // the authenticated transport alive but do not perform another paid/tool operation.
+      if (!this.stopped && epoch === this.epoch && this.socket.readyState === 1) {
+        try { this.send({ response_type: "response", response_id: this.responseId,
+          content: agataRetryNotice(this.row.evidence?.language ?? "en"), content_complete: true }); }
+        catch (transportError) { await this.finish("transport_unavailable", transportError, "round_notice"); }
+      }
+    }
   }
   private async responseFailed(response: number, epoch: number, code: string) {
     if (this.stopped || epoch !== this.epoch) return;
+    this.readback = undefined;
     this.trace?.event("chat_response_failed", { code, responseId: response });
-    await this.store.evidence(this.row.id, { lastResponseError: { code, responseId: response }, orbState: "listening" });
+    await this.store.evidence(this.row.id, { lastResponseError: { code, responseId: response },
+      card: null, approvalReady: false, readbackComplete: false, orbState: "listening" });
     if (this.stopped || epoch !== this.epoch) return;
     // A fixed service notice, not another model call, fabricated reply or automatic retry.
-    this.send({ response_type: "response", response_id: response,
-      content: voiceFailureNotice(this.row.evidence?.language ?? "en"), content_complete: true });
+    this.send({ response_type: "response", response_id: this.responseId,
+      content: agataRetryNotice(this.row.evidence?.language ?? "en"), content_complete: true });
   }
   private async respond(text: string, transcriptStart: number, epoch: number, response: number, userTurnCount: number) {
     const current = await this.store.own(this.row.user_id, this.row.id);
@@ -194,7 +238,8 @@ export class AgataBridge {
       this.reply = reply;
       this.userMessageId = sent.message.id;
       this.userTurnCount = userTurnCount;
-      await this.store.evidence(this.row.id, { replyId: this.reply, userMessageId:this.userMessageId,userTurnCount:this.userTurnCount });
+      await this.store.evidence(this.row.id, { replyId: this.reply, replyTranscriptStart: transcriptStart,
+        userMessageId:this.userMessageId,userTurnCount:this.userTurnCount });
       return sent;
     })();
     // Keep control cancellation awaitable even if admission rejects. The original
@@ -204,22 +249,35 @@ export class AgataBridge {
     if (!sent) return;
     const reply = sent.reply.id;
     let offset = 0;
+    let readingCard = false;
     while (!this.stopped && epoch === this.epoch) {
       const message = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, reply);
       if (this.stopped || epoch !== this.epoch) break;
       if(message.errorCode?.startsWith("AGATA_")){
         await this.store.evidence(this.row.id,{budgetExceeded:message.errorCode==="AGATA_DAILY_BUDGET_REACHED",
           voiceErrorCode:message.errorCode,approvalReady:false});
-        await this.finish(message.errorCode==="AGATA_DAILY_BUDGET_REACHED"?"daily_budget_reached":"voice_budget_guard");
+        await this.finish(message.errorCode==="AGATA_DAILY_BUDGET_REACHED"?"daily_budget_reached":"voice_budget_guard",
+          new ChatError(message.errorCode, 503), "budget");
         return;
       }
-      if (!["queued", "generating"].includes(message.status) && recoverableVoiceFailure(message.errorCode)) {
-        await this.responseFailed(response, epoch, message.errorCode);
+      if (message.errorCode === "GENERATION_INTERRUPTED") {
+        this.trace?.event("round_interrupted", { responseId: this.responseId });
+        this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
         return;
       }
-      if (message.text.length > offset) {
-        this.send({ response_type: "response", response_id: response, content: message.text.slice(offset), content_complete: false });
-        offset = message.text.length;
+      if (!["queued", "generating", "complete"].includes(message.status)) {
+        await this.responseFailed(response, epoch, message.errorCode ?? "AGATA_ROUND_FAILED");
+        return;
+      }
+      // A plan's regular text can contain its goal, followed by the deterministic
+      // readback containing the same goal. Speak the readback ONCE, not both copies.
+      const range = message.action?.voiceReadback;
+      if (range && !readingCard) { readingCard = true; offset = 0; }
+      const spoken = range ? message.text.slice(range.offset, range.offset + range.length)
+        : message.action ? "" : message.text;
+      if (spoken.length > offset) {
+        this.send({ response_type: "response", response_id: this.responseId, content: spoken.slice(offset), content_complete: false });
+        offset = spoken.length;
       }
       if (!["queued", "generating"].includes(message.status)) {
         if (message.action?.voiceReadback && message.status === "complete") {
@@ -228,7 +286,7 @@ export class AgataBridge {
           await this.store.evidence(this.row.id, { card: { messageId: message.id, planHash: message.action.planHash },
             readback: this.readback.text, readbackComplete: false, approvalReady: false });
         }
-        this.send({ response_type: "response", response_id: response, content: "", content_complete: true });
+        this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
         return;
       }
       await wait(80);
@@ -243,12 +301,19 @@ export class AgataBridge {
     await this.store.evidence(this.row.id, { approvalReady: false, readbackComplete: false, card: null, orbState: "reconnecting" }).catch(() => {});
     this.release();
   }
-  async finish(reason: string) {
+  async finish(reason: string, error?: unknown, stage = "session") {
     if (this.stopped) return;
     this.stopped = true; clearTimeout(this.idle); clearTimeout(this.deadline);
-    this.trace?.event("finish", { reason });
+    const closeIntent = { reason, stage, responseId: this.responseId, at: new Date().toISOString(),
+      ...(error ? { failure: safeAgataFailure(error) } : {}) };
+    // Log and persist BEFORE cancellation/provider cleanup can erase the original cause.
+    this.trace?.event("finish", closeIntent);
+    await this.store.evidence(this.row.id, { closeIntent }).catch(persistError =>
+      this.trace?.failure("close_intent_persistence", persistError, this.responseId));
     await this.cancel();
-    this.send({ response_type: "response", response_id: ++this.responseId, content: "", content_complete: true, end_call: true });
+    try {
+      this.send({ response_type: "response", response_id: ++this.responseId, content: "", content_complete: true, end_call: true });
+    } catch (sendError) { this.trace?.failure("end_call_send", sendError, this.responseId); }
     try {
       await this.provider.stop(this.row.call_id);
       const call = await this.provider.get(this.row.call_id);
