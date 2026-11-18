@@ -5367,3 +5367,31 @@ mtime_ms = 1794957655754
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fb7e4125-6438-41b6-81d3-b7f6fb255969/c2732cce-ba59-401e-8e93-76c6d18845f2"
 storage_version_token = "1794957668529191"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "-NUt6u0Z2aOMT_DEKvSWd"
+uri = "file://generated-artifacts/TalkHint_Document_Specialist_Claude_9973c7d7.zip"
+type = "unspecified"
+title = "Документовед — полный ZIP для Claude"
+description = "Полный отчёт, 42 изменённых исходных файла, раздельные дельты сервера и iOS, SQL, задание Mac, результаты проверок и контрольные суммы. 386 КБ."
+logical_id = "114af1d5-e6f6-4bd6-b7d1-7e4d5efbab78"
+content_hash = "sha256:0c8c7b55d045d37372e0b52795755db09c53cde82813d21823ccf9a3fad2b19a"
+size = 386450
+mtime_ms = 1794967307472
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/114af1d5-e6f6-4bd6-b7d1-7e4d5efbab78/50c12883-1af3-4569-905f-d5134122c8ba"
+storage_version_token = "1794967317748393"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "-E7B2nLZdkhzY5EV2Wp8Q"
+uri = "file://docs/document-specialist-full-handoff-report.md"
+type = "text"
+title = "Документовед — полный отчёт"
+description = "Состав реализации, пользовательский путь, каталог, AI, безопасность, хранение, стоимость, проверки, ограничения, Publish и откат."
+logical_id = "a8133e2a-7bdd-48a7-ae44-118f8ad8678c"
+content_hash = "sha256:51d6b1c63712c64c1640bfd738dc7818721d2211aaeff6b277aa9b940292c910"
+size = 29304
+mtime_ms = 1794967282404
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/a8133e2a-7bdd-48a7-ae44-118f8ad8678c/2c631041-8b6c-470e-9839-d114f13fbf8b"
+storage_version_token = "1794967318662609"
+content_type = "text/markdown"
