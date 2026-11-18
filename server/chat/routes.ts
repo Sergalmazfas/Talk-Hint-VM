@@ -9,6 +9,7 @@ import { requireChatVoiceOwner } from "./voiceAccess";
 import { explicitVoiceApproval } from "./voicePlan";
 import { AgataRuntime, configureAgataLoader } from "./agata/runtime";
 import { batchInput, documentControlInput, selectTypeInput } from "../documents/contracts";
+import { mountTableRoutes } from "../tables/routes";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -47,6 +48,7 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
         return res.status(503).json({ error: "CHAT_STORAGE_UNAVAILABLE" });
       }
     };
+  mountTableRoutes(r, handle);
   r.get("/capabilities", handle(async (req, svc, _user, res) =>
     res.json(await svc.capabilities(isChatVoiceOwner((req.user as any)?.email)))));
   const voiceOwner = (req: Request) => {
@@ -234,6 +236,8 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     service.agata = new AgataRuntime(pool, service);
     const { documentRuntime } = await import("../documents/runtime");
     service.documents = documentRuntime(pool);
+    const { tableRuntime } = await import("../tables/service");
+    service.tables = tableRuntime(pool);
     return service;
   };
   const get = () => runtime ??= load().catch(e => { runtime = undefined; throw e; });

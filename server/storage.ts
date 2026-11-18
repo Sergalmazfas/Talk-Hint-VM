@@ -12,6 +12,8 @@ import {
   type DialogueLibrary, type DialogueEntry,
   userMemoryStates, userMemoryProposals, userMemoryVersions, professionTemplates,
   documentTypes, userDocuments, documentFiles, documentAttempts, documentVersions,
+  userWorkbooks, userWorkbookSheets, userWorkbookColumns, userWorkbookRows, userWorkbookRules,
+  userWorkbookChanges, userWorkbookJobs, workbookTemplates,
   users, phoneNumbers, userPrompts, promptTemplates, calls, availableNumbers, sessions, contactMemory, knowledgeCards, airatomaDeliveries, dialogueLibraries,
   tutorSessions, tutorCallMemories, voiceLabClones, voiceLabRuns, secretaryTasks,
   secretaryCalendarGrants, secretaryCalendarAttempts, secretaryLabComparisons
@@ -158,6 +160,14 @@ export interface SchemaDriftReport {
 // Every app table the Drizzle schema declares, keyed by its live DB table name.
 // Drift on any of these can silently break writes, so all of them are checked.
 const APP_TABLES: Record<string, any> = {
+  user_workbooks: userWorkbooks,
+  user_workbook_sheets: userWorkbookSheets,
+  user_workbook_columns: userWorkbookColumns,
+  user_workbook_rows: userWorkbookRows,
+  user_workbook_rules: userWorkbookRules,
+  user_workbook_changes: userWorkbookChanges,
+  user_workbook_jobs: userWorkbookJobs,
+  workbook_templates: workbookTemplates,
   document_types: documentTypes,
   user_documents: userDocuments,
   document_files: documentFiles,

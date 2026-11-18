@@ -119,7 +119,7 @@ describe("personal history: bounded, owner-bound, read-only", () => {
     const crewDetails = vi.fn(); svc.results = { crewDetails } as any;
     await (svc as any).run("trusted-owner", conversation, id, 1, [], undefined, true, voice);
     expect(repo.messages).toHaveBeenCalledWith("trusted-owner", conversation, undefined, false);
-    expect(repo.personalHistory).toHaveBeenCalledWith("trusted-owner", conversation, id, "user-message");
+    expect(repo.personalHistory).toHaveBeenCalledWith("trusted-owner", conversation, id, "user-message", voice ? "agata" : "chat");
     expect((generate.mock.calls as any)[0][6].personalHistory.read).toBe(read);
     expect((generate.mock.calls as any)[0][4]).toBeUndefined();
     expect(crewDetails).not.toHaveBeenCalled();

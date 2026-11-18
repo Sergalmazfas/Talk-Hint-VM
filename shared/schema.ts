@@ -8,6 +8,8 @@ export { chatVoiceDays, chatVoiceRequests, chatVoiceLatency } from "./chatVoiceS
 export { chatAgataAgents, chatAgataSessions } from "./chatAgataSchema";
 export { userMemoryStates, userMemoryProposals, userMemoryVersions, professionTemplates } from "./userMemorySchema";
 export { documentTypes, userDocuments, documentFiles, documentAttempts, documentVersions } from "./documentSchema";
+export { userWorkbooks, userWorkbookSheets, userWorkbookColumns, userWorkbookRows, userWorkbookRules,
+  userWorkbookChanges, userWorkbookJobs, workbookTemplates } from "./tableSchema";
 
 // Separate runtime journal; no edits to the production/new-country model.
 // New rows are explicitly initialized OFF / zero budget by owner readiness.

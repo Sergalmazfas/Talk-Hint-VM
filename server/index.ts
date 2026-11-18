@@ -154,6 +154,11 @@ app.post(
   }
 );
 
+// Only spreadsheet attachment uploads need base64 overhead above the regular 10 MB JSON cap.
+// All other endpoints keep their previous body-size protection.
+app.use("/api/chat-v1/attachments", express.json({ limit: "14mb",
+  verify: (req, _res, buf) => { req.rawBody = buf; },
+}));
 app.use(
   express.json({
     limit: '10mb', // Increased for audio data in training STT

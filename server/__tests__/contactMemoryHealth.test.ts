@@ -107,6 +107,14 @@ const TABLE_DEFS: Record<string, any> = {
   document_files: schema.documentFiles,
   document_attempts: schema.documentAttempts,
   document_versions: schema.documentVersions,
+  user_workbooks: schema.userWorkbooks,
+  user_workbook_sheets: schema.userWorkbookSheets,
+  user_workbook_columns: schema.userWorkbookColumns,
+  user_workbook_rows: schema.userWorkbookRows,
+  user_workbook_rules: schema.userWorkbookRules,
+  user_workbook_changes: schema.userWorkbookChanges,
+  user_workbook_jobs: schema.userWorkbookJobs,
+  workbook_templates: schema.workbookTemplates,
 };
 
 const columnsFor = (table: any): string[] =>

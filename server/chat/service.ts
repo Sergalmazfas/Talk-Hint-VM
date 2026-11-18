@@ -19,12 +19,16 @@ import { memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 import type { SavedToolDiagnostic } from "./memory/toolPolicy";
 import type { DocumentService } from "../documents/service";
 import { batchInput, documentError } from "../documents/contracts";
+import type { Tables } from "../tables/service";
+import { TABLE_MIMES, TABLE_LIMITS } from "../tables/contracts";
+import { tablesEnabled } from "../tables/limits";
 
 export class ChatService {
   results?: ChatResults;
   speech?: ChatSpeech;
   agata?: AgataRuntime;
   documents?: DocumentService;
+  tables?: Tables;
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
@@ -53,13 +57,16 @@ export class ChatService {
       memory: { revision: 1, proposalAvailable: memoryWritesEnabled(), buttonConfirmationRequired: true, ttlHours: 24 },
       documents: { available: !!this.documents && memoryWritesEnabled(), maxFiles: 10,
         maxBytes: 2 * 1024 * 1024, singleSavePerDocument: true },
+      tables: { available: !!this.tables && await this.tables.available(), revision: 1, limits: TABLE_LIMITS,
+        confirmationButtons: false, cargoIngestion: false },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
       voiceMode: { available: chatVoiceAvailable(voiceOwner) && this.provider.available(),
         speech: voiceOwner ? this.speech?.capabilities() ?? { available: false, reason: "VOICE_NOT_SELECTED" }
           : { available: false, reason: "VOICE_OWNER_ONLY" } },
       attachments: { available: await this.storageReady(), maxBytes: 2 * 1024 * 1024,
-        mimeTypes: ["text/plain", "image/png", "image/jpeg", "application/pdf"] } };
+        tableMaxBytes: TABLE_LIMITS.bytes,
+        mimeTypes: ["text/plain", "image/png", "image/jpeg", "application/pdf", ...TABLE_MIMES] } };
   }
   async upload(user: string, input: AttachmentInput) {
     const bytes = attachmentBytes(input);
@@ -166,8 +173,9 @@ export class ChatService {
       abort.signal.throwIfAborted();
       const professionCard = await this.repo.professionCard?.(user);
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
-        { language, professionCard, documentTools: !!this.documents, personalHistory: this.repo.personalHistory?.(user, conversation, reply,
-          history.find(m => m.sequence === userSequence)?.id),
+        { language, professionCard, documentTools: !!this.documents, tableTools: !!this.tables && tablesEnabled(),
+          personalHistory: this.repo.personalHistory?.(user, conversation, reply,
+          history.find(m => m.sequence === userSequence)?.id, voice ? "agata" : "chat"),
           onDocumentStart: async () => {
             clearTimeout(deadline);
             deadline = setTimeout(() => abort.abort(), 29 * 60_000); deadline.unref();

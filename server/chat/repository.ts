@@ -26,8 +26,8 @@ function publicMessage(row: any): Message {
 }
 export class ChatRepository {
   constructor(private pool: Pool) {}
-  personalHistory(user: string, conversation: string, reply?: string, sourceMessage?: string) {
-    return new PersonalHistory(this.pool).forUser(user, conversation, reply, sourceMessage);
+  personalHistory(user: string, conversation: string, reply?: string, sourceMessage?: string, mode: "chat" | "agata" = "chat") {
+    return new PersonalHistory(this.pool).forUser(user, conversation, reply, sourceMessage, mode);
   }
   async decideMemory(user: string, conversation: string, message: string, memoryHash: string, operation: "save" | "cancel") {
     await new UserMemory(this.pool).decide(user, conversation, message, memoryHash, operation);

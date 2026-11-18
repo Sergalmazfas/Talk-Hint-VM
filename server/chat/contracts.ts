@@ -4,6 +4,7 @@ import type { ChatPlanAction } from "./plans";
 import { phoneContextSchema, type PhoneContext } from "./context";
 import type { ChatEvent } from "./results";
 import type { MemoryAction } from "./memory/contracts";
+import { XLSX_MIME, TABLE_MIMES, TABLE_LIMITS } from "../tables/limits";
 
 export class ChatError extends Error {
   constructor(public code: string, public status = 409) { super(code); }
@@ -21,11 +22,12 @@ export const sendMessage = z.object({
 }).strict().refine(v => v.text.length > 0 || v.attachmentIds.length > 0);
 export const uploadAttachment = z.object({
   clientRequestId: requestId, name: z.string().min(1).max(180),
-  mimeType: z.enum(["text/plain", "image/png", "image/jpeg", "application/pdf"]),
-  dataBase64: z.string().min(4).max(2_800_000),
+  mimeType: z.enum(["text/plain", "image/png", "image/jpeg", "application/pdf",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv"]),
+  dataBase64: z.string().min(4).max(13_981_016),
 }).strict();
 export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
-export const MIME_TYPES = ["text/plain", "image/png", "image/jpeg", "application/pdf"];
+export const MIME_TYPES = ["text/plain", "image/png", "image/jpeg", "application/pdf", ...TABLE_MIMES];
 export type MessageInput = z.infer<typeof sendMessage>;
 export type AttachmentInput = z.infer<typeof uploadAttachment>;
 export type Message = {
@@ -49,14 +51,16 @@ export function attachmentBytes(input: AttachmentInput): Buffer {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.dataBase64))
     throw new ChatError("INVALID_ATTACHMENT", 400);
   const bytes = Buffer.from(input.dataBase64, "base64");
-  if (!bytes.length || bytes.length > MAX_ATTACHMENT_BYTES) throw new ChatError("ATTACHMENT_TOO_LARGE", 413);
+  const limit = (TABLE_MIMES as readonly string[]).includes(input.mimeType) ? TABLE_LIMITS.bytes : MAX_ATTACHMENT_BYTES;
+  if (!bytes.length || bytes.length > limit) throw new ChatError("ATTACHMENT_TOO_LARGE", 413);
   const signature = bytes.subarray(0, 8);
   const valid = input.mimeType === "image/png" ? signature.equals(Buffer.from("89504e470d0a1a0a", "hex"))
     : input.mimeType === "image/jpeg" ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
     : input.mimeType === "application/pdf" ? bytes.subarray(0, 5).toString() === "%PDF-"
+    : input.mimeType === XLSX_MIME ? bytes[0] === 0x50 && bytes[1] === 0x4b
     : !bytes.includes(0);
   if (!valid) throw new ChatError("INVALID_ATTACHMENT_TYPE", 415);
-  if (input.mimeType === "text/plain") {
+  if (input.mimeType === "text/plain" || input.mimeType === "text/csv") {
     try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
     catch { throw new ChatError("INVALID_TEXT_ENCODING", 415); }
   }

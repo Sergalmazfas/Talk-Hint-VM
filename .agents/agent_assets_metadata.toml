@@ -5465,3 +5465,17 @@ mtime_ms = 1794978502681
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b519b4f2-1ae3-48be-b494-7b8cd5a7475b/b3ebed3e-78ec-4cf9-bd9a-76b3537db893"
 storage_version_token = "1794978533280711"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Xwtifk_IlAFwjttoh15BG"
+uri = "file://docs/user-tables-dev-report.md"
+type = "text"
+title = "Табличник — Dev: проверки, SQL, риски и откат"
+description = "Короткий отчёт серверного этапа перед Publish и порядок последующей iOS-передачи."
+logical_id = "e988b5a5-8afd-4c5e-a4ba-b197c6ea91c1"
+content_hash = "sha256:fa2564a09cb29aa146f15f1d3b99678f112fbae438d7af60cfa6fa6c25687b05"
+size = 10491
+mtime_ms = 1795005079330
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e988b5a5-8afd-4c5e-a4ba-b197c6ea91c1/77a6bc26-9fe2-4877-9e3e-15d091605c9f"
+storage_version_token = "1795005101330486"
+content_type = "text/markdown"

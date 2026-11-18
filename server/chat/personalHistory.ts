@@ -92,9 +92,18 @@ function source(kind: HistoryKind, row: any) {
 /** Bound by server identity, never model-provided userId. No new tables or writes. */
 export class PersonalHistory {
   constructor(private pool: Pool) {}
-  forUser(user: string, conversation: string, reply?: string, sourceMessage?: string): PersonalHistoryReader {
+  forUser(user: string, conversation: string, reply?: string, sourceMessage?: string, mode: "chat" | "agata" = "chat"): PersonalHistoryReader {
     return { read: async (name, args, signal) => {
       signal.throwIfAborted();
+      const { TABLE_TOOL_NAMES } = await import("../tables/tools");
+      if (TABLE_TOOL_NAMES.has(name)) {
+        if (!sourceMessage || !reply) throw new ChatError("TABLE_USER_INSTRUCTION_REQUIRED", 403);
+        if (!(await this.pool.query(`SELECT id FROM chat_messages WHERE id=$1 AND user_id=$2 AND conversation_id=$3
+          AND role='assistant' AND status='generating' AND lease_until>now()`, [reply, user, conversation])).rowCount)
+          throw new ChatError("TABLE_REPLY_NOT_READY", 409);
+        const { tableRuntime } = await import("../tables/service");
+        return tableRuntime(this.pool).tool({ userId: user, conversationId: conversation, messageId: sourceMessage, mode }, name, args, signal);
+      }
       if (DOCUMENT_TOOLS.some(t => t.name === name)) {
         const documents = documentRuntime(this.pool);
         if (name === "list_user_documents") {

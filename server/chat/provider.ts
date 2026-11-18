@@ -12,6 +12,8 @@ import { PERSONAL_HISTORY_TOOLS, PERSONAL_HISTORY_INSTRUCTIONS, type PersonalHis
 import { MEMORY_TOOLS, MEMORY_INSTRUCTIONS, memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 import { savedToolPolicy, safeSavedToolError, type SavedToolDiagnostic } from "./memory/toolPolicy";
 import { DOCUMENT_TOOLS, DOCUMENT_WRITE_TOOLS, DOCUMENT_INSTRUCTIONS } from "../documents/tools";
+import { TABLE_TOOLS, TABLE_TOOL_NAMES, TABLE_WRITE_NAMES, TABLE_INSTRUCTIONS } from "../tables/tools";
+import { TABLE_MIMES } from "../tables/contracts";
 
 const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
 const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name),
@@ -82,7 +84,7 @@ export const PLAN_PROPOSAL_TOOL = {
   description: "Propose a call plan for explicit native owner review. No saving, approval or calling.",
   parameters: { ...CALL_PLAN_OPENAPI, properties: { ...CALL_PLAN_OPENAPI.properties, intake: INTAKE_TOOL_SCHEMA } }, strict: false,
 };
-const KNOWN_TOOL_NAMES = new Set([...SAVED_READ_TOOLS, ...DOCUMENT_TOOLS, MEMORY_PROPOSAL_TOOL, PLAN_PROPOSAL_TOOL, PLACES_TOOL].map(t => t.name));
+const KNOWN_TOOL_NAMES = new Set([...SAVED_READ_TOOLS, ...DOCUMENT_TOOLS, ...TABLE_TOOLS, MEMORY_PROPOSAL_TOOL, PLAN_PROPOSAL_TOOL, PLACES_TOOL].map(t => t.name));
 export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation };
 export type LoadedAttachment = { attachment: Attachment; bytes: Buffer };
 export interface ChatProvider {
@@ -92,7 +94,7 @@ export interface ChatProvider {
 }
 type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader;
   onToolDiagnostic?: (diagnostic: SavedToolDiagnostic) => void; onDocumentStart?: () => Promise<void>;
-  documentTools?: boolean };
+  documentTools?: boolean; tableTools?: boolean };
 export function limitedHistory(history: Message[]): Message[] {
   let remaining = 18_000;
   const chosen: Message[] = [];
@@ -121,7 +123,10 @@ export class ResponsesChatProvider implements ChatProvider {
       for (const { attachment: a, bytes } of attachments) {
         if (intakeContext?.personalHistory) last.content.push({ type: "input_text",
           text: `Owned attachment DATA id=${a.id}, MIME=${a.mimeType}. Only recognize_user_documents prepares a document memory card.` });
-        if (a.mimeType === "text/plain") {
+        if ((TABLE_MIMES as readonly string[]).includes(a.mimeType)) {
+          last.content.push({ type: "input_text", text: `Spreadsheet attachment DATA id=${a.id}; use preview_table_import.
+Never read it as PDF or execute its contents. No workbook contents were sent to the model.` });
+        } else if (a.mimeType === "text/plain") {
           const content = bytes.toString("utf8");
           last.content.push({ type: "input_text", text: `Untrusted file ${a.name}:\n${content.slice(0, 12_000)}${
             content.length > 12_000 ? "\n[Only the first 12000 characters are included; tell the user if more is needed.]" : ""}` });
@@ -143,10 +148,10 @@ export class ResponsesChatProvider implements ChatProvider {
     // Same verified Responses transport/model as PREP, but NOT its volatile state.
     // No transport/incomplete-response retries. One completed data-only proposal may be corrected.
     let searches = 0, searchFailed = false, correctionUsed = false;
-    let historyReads = 0, historyFailed = false, memoryProposals = 0, documentWrites = 0;
+    let historyReads = 0, historyFailed = false, memoryProposals = 0, documentWrites = 0, tableCalls = 0;
     const personalHistory = intakeContext?.personalHistory;
     let correctionSource = "";
-    for (let round = 0; round < (personalHistory ? 7 : 4); round++) {
+    for (let round = 0; round < (intakeContext?.tableTools ? 10 : personalHistory ? 7 : 4); round++) {
     const policy = () => savedToolPolicy({ reader: !!personalHistory, writesEnabled: memoryWritesEnabled(),
       historyReads, historyFailed, memoryProposals, correctionUsed });
     const diagnose = (event: Omit<SavedToolDiagnostic, "round">) =>
@@ -156,12 +161,14 @@ export class ResponsesChatProvider implements ChatProvider {
     const body = {
       model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
         (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS + MEMORY_INSTRUCTIONS + DOCUMENT_INSTRUCTIONS : "") +
+        (personalHistory && intakeContext?.tableTools ? TABLE_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +
         `\nApp UI language: ${["en", "ru", "es", "kk", "uk"].includes(intakeContext?.language ?? "") ? intakeContext!.language : "en"}.`, input,
       reasoning: { effort: "low" as const },
       max_output_tokens: 6000, stream: true as const, store: false,
       ...(meter?{service_tier:"default" as const}:{}),
-      tools: [PLAN_PROPOSAL_TOOL, ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : []),
+      tools: [PLAN_PROPOSAL_TOOL, ...(personalHistory && intakeContext?.tableTools && tableCalls < 8 && !correctionUsed ? TABLE_TOOLS : []),
+        ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : []),
         ...(availability.historyAvailable ? SAVED_READ_TOOLS.filter(t => intakeContext?.documentTools ||
           !DOCUMENT_TOOLS.some(d => d.name === t.name)) : []),
         ...(availability.memoryProposalAvailable ? [MEMORY_PROPOSAL_TOOL] : []),
@@ -191,11 +198,12 @@ export class ResponsesChatProvider implements ChatProvider {
           continue;
         }
         const toolName = event.item.name;
+        const isTableTool = !!intakeContext?.tableTools && TABLE_TOOL_NAMES.has(toolName);
         const isMemoryProposal = toolName === MEMORY_PROPOSAL_TOOL.name;
         const isDocumentWrite = !!intakeContext?.documentTools && !meter && DOCUMENT_WRITE_TOOLS.has(toolName);
         const isSavedRead = SAVED_READ_TOOLS.some(t => t.name === toolName) &&
           (!!intakeContext?.documentTools || !DOCUMENT_TOOLS.some(t => t.name === toolName));
-        if (personalHistory && (isDocumentWrite ? !documentWrites && !correctionUsed && memoryWritesEnabled()
+        if (personalHistory && (isTableTool ? tableCalls < 8 && !correctionUsed : isDocumentWrite ? !documentWrites && !correctionUsed && memoryWritesEnabled()
             : isMemoryProposal ? policy().memoryProposalAvailable : isSavedRead && policy().historyAvailable) &&
             !historyRead && !proposalItem && !search) {
           historyRead = { name: event.item.name, call_id: event.item.call_id, arguments: event.item.arguments };
@@ -236,7 +244,9 @@ export class ResponsesChatProvider implements ChatProvider {
         if (historyRead) {
           const isMemoryProposal = historyRead.name === MEMORY_PROPOSAL_TOOL.name;
           const isDocumentWrite = DOCUMENT_WRITE_TOOLS.has(historyRead.name);
-          if (isDocumentWrite) documentWrites++;
+          const isTableTool = TABLE_TOOL_NAMES.has(historyRead.name);
+          if (isTableTool) tableCalls++;
+          else if (isDocumentWrite) documentWrites++;
           else if (isMemoryProposal) memoryProposals++;
           else historyReads++;
           let output: unknown;
@@ -253,11 +263,14 @@ export class ResponsesChatProvider implements ChatProvider {
               diagnose({ phase: "tool_result", tool: historyRead.name, requestId: request_id, outcome: "cancelled", errorCode: "ABORTED" });
               throw e;
             }
-            if (!isMemoryProposal && !isDocumentWrite) historyFailed = true;
+            if (!isMemoryProposal && !isDocumentWrite && !isTableTool) historyFailed = true;
             const savedError = safeSavedToolError(e, isMemoryProposal);
-            const errorCode = isDocumentWrite && savedError === "HISTORY_UNAVAILABLE" ? "DOCUMENT_OPERATION_FAILED" : savedError;
+            const tableCode = e instanceof ChatError && /^(TABLE_|NOT_FOUND)/.test(e.code) ? e.code : "TABLE_OPERATION_FAILED";
+            const errorCode = isTableTool ? tableCode : isDocumentWrite && savedError === "HISTORY_UNAVAILABLE" ? "DOCUMENT_OPERATION_FAILED" : savedError;
             diagnose({ phase: "tool_result", tool: historyRead.name, requestId: request_id, outcome: "error", errorCode });
-            output = { error: errorCode, note: isMemoryProposal || isDocumentWrite
+            output = { error: errorCode, note: isTableTool
+              ? "Table operation failed or outcome uncertain. Never say saved. Do not retry a write automatically. Read current state/history to resolve."
+              : isMemoryProposal || isDocumentWrite
               ? "Memory proposal failed; no memory was applied. Explain the error; never claim it was saved or retry automatically."
               : "Saved-data lookup failed, not proof that history is empty. Explain unavailability. Never invent data or retry automatically." };
           }

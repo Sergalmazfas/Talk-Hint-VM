@@ -92,6 +92,10 @@ async function buildAll() {
   });
 
   const bundle = await readFile(join(out, "index.js"), "utf8");
+  await esbuild({
+    entryPoints: ["server/tables/fileWorker.ts"], platform: "node", bundle: true, format: "cjs",
+    outfile: join(out, "table-file-worker.cjs"), packages: "external", minify: true,
+  });
   // Compile only. Never execute/import data or register an approved grant here.
   await esbuild({
     entryPoints: ["server/companyData/v3/importWorker.ts"],
