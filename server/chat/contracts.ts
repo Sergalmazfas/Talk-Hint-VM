@@ -14,7 +14,7 @@ export const createConversation = z.object({
 }).strict();
 export const sendMessage = z.object({
   clientRequestId: requestId, text: z.string().trim().max(16000),
-  attachmentIds: z.array(requestId).max(3).default([]),
+  attachmentIds: z.array(requestId).max(10).default([]),
   language: z.string().max(24).default("en"),
   context: phoneContextSchema.optional(),
   mode: z.literal("voice").optional(),

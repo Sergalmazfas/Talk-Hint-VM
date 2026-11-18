@@ -8,6 +8,7 @@ import { ChatSpeech, isChatVoiceOwner, speechInput, latencyInput } from "./speec
 import { requireChatVoiceOwner } from "./voiceAccess";
 import { explicitVoiceApproval } from "./voicePlan";
 import { AgataRuntime, configureAgataLoader } from "./agata/runtime";
+import { batchInput, documentControlInput, selectTypeInput } from "../documents/contracts";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -163,6 +164,48 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
         body.memoryHash, operation));
     }));
   }
+  r.post("/conversations/:id/documents", handle(async (req, svc, user, res) => {
+    const body = batchInput.extend({ clientRequestId: requestId }).parse(req.body);
+    res.status(202).json(await svc.startDocuments(user, requestId.parse(req.params.id), body));
+  }));
+  r.get("/conversations/:id/documents", handle(async (req, svc, user, res) => {
+    if (!svc.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    const offset = z.coerce.number().int().min(0).max(10000).parse(req.query.offset ?? 0);
+    res.json(await svc.documents.list(user, requestId.parse(req.params.id), offset, req.query.includeHidden === "1"));
+  }));
+  r.get("/conversations/:id/documents/:documentId", handle(async (req, svc, user, res) => {
+    if (!svc.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    res.json(await svc.documents.read(user, requestId.parse(req.params.id), requestId.parse(req.params.documentId)));
+  }));
+  r.post("/conversations/:id/documents/:documentId/type", handle(async (req, svc, user, res) => {
+    if (!svc.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    const input = selectTypeInput.parse({ documentId: req.params.documentId, ...z.object({ typeId: z.string().max(80) }).strict().parse(req.body) });
+    // Explicit native type tap is trusted, unlike a model's guessed classification.
+    const conversation = requestId.parse(req.params.id);
+    // Verify ownership before accepting, then don't tie paid work to a mobile HTTP socket.
+    await svc.documents.read(user, conversation, input.documentId);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 100_000); timer.unref();
+    void svc.documents.select(user, conversation, input, controller.signal)
+      .catch(() => console.warn("[Documents] manual type operation failed; inspect own document status"))
+      .finally(() => clearTimeout(timer));
+    res.status(202).json({ accepted: true, documentId: input.documentId });
+  }));
+  r.post("/conversations/:id/documents/:documentId/control", handle(async (req, svc, user, res) => {
+    if (!svc.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    const { operation } = documentControlInput.parse(req.body);
+    res.json(await svc.documents.control(user, requestId.parse(req.params.id), requestId.parse(req.params.documentId), operation));
+  }));
+  r.post("/conversations/:id/documents/:documentId/rollback", handle(async (req, svc, user, res) => {
+    if (!svc.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    const { versionId } = z.object({ versionId: requestId }).strict().parse(req.body);
+    res.json(await svc.documents.rollback(user, requestId.parse(req.params.id), requestId.parse(req.params.documentId), versionId));
+  }));
+  r.post("/conversations/:id/documents/:documentId/proposal", handle(async (req, svc, user, res) => {
+    if (!svc.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    z.object({}).strict().parse(req.body);
+    res.json(await svc.documents.renewProposal(user, requestId.parse(req.params.id), requestId.parse(req.params.documentId)));
+  }));
   r.post("/attachments", handle(async (req, svc, user, res) => res.json(await svc.upload(user, uploadAttachment.parse(req.body)))));
   r.get("/attachments/:id/info", handle(async (req, svc, user, res) => {
     res.json({ attachment: publicAttachment(await svc.repo.attachment(user, requestId.parse(req.params.id))) });
@@ -189,9 +232,21 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     service.results = new ChatResults(pool);
     service.speech = new ChatSpeech(pool);
     service.agata = new AgataRuntime(pool, service);
+    const { documentRuntime } = await import("../documents/runtime");
+    service.documents = documentRuntime(pool);
     return service;
   };
   const get = () => runtime ??= load().catch(e => { runtime = undefined; throw e; });
   configureAgataLoader(async () => (await get()).agata!);
   app.use("/api/chat-v1", chatRouter(auth, get));
+  // Only retention housekeeping, no model calls or DDL. Serialized and idempotent.
+  let cleaning = false;
+  const sweep = async () => {
+    if (cleaning) return;
+    cleaning = true;
+    try { await (await get()).documents!.cleanup(); }
+    catch { console.warn("[Documents] retention sweep unavailable; will retry next scheduled sweep"); }
+    finally { cleaning = false; }
+  };
+  const timer = setInterval(() => void sweep(), 60 * 60_000); timer.unref();
 }

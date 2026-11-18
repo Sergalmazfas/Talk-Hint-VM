@@ -1,0 +1,41 @@
+[
+  {"id":"cdl","version":1,"professionTemplateId":"truck_driver","title":"CDL","enabled":true,"category":"identity","hint":"US commercial driver license. Extract only printed visible values; not proof of validity.",
+   "fields":[
+     {"id":"name","label":"Имя","type":"string","maxLength":180,"hint":"Printed holder name, not inferred.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"state","label":"Штат","type":"string","maxLength":40,"hint":"Issuing state.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":true},
+     {"id":"licenseNumber","label":"Номер CDL","type":"string","maxLength":80,"hint":"Preserve leading zeros.","sensitivity":"sensitive","callDisclosure":false,"duplicateKey":true},
+     {"id":"class","label":"Класс","type":"string","maxLength":40,"hint":"Printed license class.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":false},
+     {"id":"issued","label":"Выдано","type":"date","maxLength":10,"hint":"ISO date only if unambiguous.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"expires","label":"Действует до","type":"date","maxLength":10,"hint":"Expiration date, not issue date.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"restrictions","label":"Ограничения","type":"string","maxLength":300,"hint":"Visible restrictions and endorsements verbatim.","sensitivity":"sensitive","callDisclosure":false,"duplicateKey":false}
+   ]},
+  {"id":"truck_registration","version":1,"professionTemplateId":"truck_driver","title":"Регистрация трака","enabled":true,"category":"identity","hint":"Tractor/truck vehicle registration, not a trailer. Unknown vehicle kind must not be guessed.",
+   "fields":[
+     {"id":"unit","label":"Unit трака","type":"string","maxLength":80,"hint":"Only if printed.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":false},
+     {"id":"vin","label":"VIN","type":"string","maxLength":40,"hint":"Preserve exact visible VIN, never repair by guessing.","sensitivity":"sensitive","callDisclosure":false,"duplicateKey":true},
+     {"id":"plate","label":"Номер","type":"string","maxLength":40,"hint":"License plate.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"state","label":"Штат","type":"string","maxLength":40,"hint":"Issuing state.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":false},
+     {"id":"expires","label":"Действует до","type":"date","maxLength":10,"hint":"Unambiguous ISO expiration date.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"owner","label":"Владелец","type":"string","maxLength":180,"hint":"Registered owner as printed, not current user by inference.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false}
+   ]},
+  {"id":"trailer_registration","version":1,"professionTemplateId":"truck_driver","title":"Регистрация трейлера","enabled":true,"category":"identity","hint":"Trailer registration, not a tractor. Unknown vehicle kind must not be guessed.",
+   "fields":[
+     {"id":"unit","label":"Unit трейлера","type":"string","maxLength":80,"hint":"Only if printed.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":false},
+     {"id":"vin","label":"VIN","type":"string","maxLength":40,"hint":"Exact visible VIN.","sensitivity":"sensitive","callDisclosure":false,"duplicateKey":true},
+     {"id":"plate","label":"Номер","type":"string","maxLength":40,"hint":"License plate.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"state","label":"Штат","type":"string","maxLength":40,"hint":"Issuing state.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":false},
+     {"id":"expires","label":"Действует до","type":"date","maxLength":10,"hint":"Unambiguous ISO expiration date.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false},
+     {"id":"owner","label":"Владелец","type":"string","maxLength":180,"hint":"Registered owner verbatim.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false}
+   ]},
+  {"id":"carrier_authority","version":1,"professionTemplateId":"truck_driver","title":"Документ USDOT / MC","enabled":true,"category":"identity","hint":"Carrier document showing USDOT and/or MC. One visible identifier does not establish the other.",
+   "fields":[
+     {"id":"usdot","label":"USDOT","type":"string","maxLength":40,"hint":"Digits as printed including leading zeros; null if absent.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":true},
+     {"id":"mc","label":"MC","type":"string","maxLength":40,"hint":"Digits as printed including leading zeros; null if absent.","sensitivity":"ordinary","callDisclosure":false,"duplicateKey":false},
+     {"id":"carrierName","label":"Перевозчик","type":"string","maxLength":180,"hint":"Printed legal name, not a guessed user employer.","sensitivity":"personal","callDisclosure":false,"duplicateKey":false}
+   ]},
+  {"id":"bill_of_lading","version":1,"professionTemplateId":"truck_driver","title":"BOL — позже","enabled":false,"category":"cargo","hint":"Future cargo document. Never activate in this release.","fields":[{"id":"loadNumber","label":"Груз","type":"string","maxLength":100,"hint":"Future catalog placeholder.","sensitivity":"personal","callDisclosure":false,"duplicateKey":true}]},
+  {"id":"rate_confirmation","version":1,"professionTemplateId":"truck_driver","title":"Rate con — позже","enabled":false,"category":"cargo","hint":"Future cargo document.","fields":[{"id":"loadNumber","label":"Груз","type":"string","maxLength":100,"hint":"Future catalog placeholder.","sensitivity":"personal","callDisclosure":false,"duplicateKey":true}]},
+  {"id":"driver_info_sheet","version":1,"professionTemplateId":"truck_driver","title":"Информационный лист — позже","enabled":false,"category":"cargo","hint":"Broker logistics sheet, not CDL.","fields":[{"id":"loadNumber","label":"Груз","type":"string","maxLength":100,"hint":"Future catalog placeholder.","sensitivity":"personal","callDisclosure":false,"duplicateKey":true}]},
+  {"id":"fuel","version":1,"professionTemplateId":"truck_driver","title":"Топливо — позже","enabled":false,"category":"cargo","hint":"Future cargo document.","fields":[{"id":"ticketNumber","label":"Чек","type":"string","maxLength":100,"hint":"Future catalog placeholder.","sensitivity":"personal","callDisclosure":false,"duplicateKey":true}]},
+  {"id":"scale_ticket","version":1,"professionTemplateId":"truck_driver","title":"Весы — позже","enabled":false,"category":"cargo","hint":"Future cargo document.","fields":[{"id":"ticketNumber","label":"Талон","type":"string","maxLength":100,"hint":"Future catalog placeholder.","sensitivity":"personal","callDisclosure":false,"duplicateKey":true}]}
+]

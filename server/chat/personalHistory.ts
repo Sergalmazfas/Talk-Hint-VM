@@ -5,6 +5,8 @@ import { professionCardFromProfile } from "../../shared/taskIntake";
 import { ChatError } from "./contracts";
 import { UserMemory, professionInMemory } from "./memory/store";
 import { MEMORY_TOOLS } from "./memory/contracts";
+import { DOCUMENT_TOOLS } from "../documents/tools";
+import { documentRuntime } from "../documents/runtime";
 
 const kinds = ["chat_message", "secretary_task", "hint_call", "hint_plan"] as const;
 const readKinds = [...kinds, "knowledge_card"] as const;
@@ -93,6 +95,31 @@ export class PersonalHistory {
   forUser(user: string, conversation: string, reply?: string, sourceMessage?: string): PersonalHistoryReader {
     return { read: async (name, args, signal) => {
       signal.throwIfAborted();
+      if (DOCUMENT_TOOLS.some(t => t.name === name)) {
+        const documents = documentRuntime(this.pool);
+        if (name === "list_user_documents") {
+          const input = z.object({ offset: z.number().int().min(0).max(10000).default(0) }).strict().parse(args);
+          return documents.list(user, conversation, input.offset);
+        }
+        if (name === "read_user_document") {
+          const input = z.object({ documentId: z.string().uuid() }).strict().parse(args);
+          return documents.read(user, conversation, input.documentId);
+        }
+        if (!reply || !sourceMessage) throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
+        if (!(await this.pool.query(`SELECT id FROM chat_messages WHERE id=$1 AND user_id=$2 AND conversation_id=$3
+          AND role='assistant' AND status='generating' AND lease_until>now()`, [reply, user, conversation])).rowCount)
+          throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
+        if (name === "recognize_user_documents") return documents.batch(user, conversation, sourceMessage, args, signal);
+        const input = z.object({ documentId: z.string().uuid(), typeId: z.string().max(80),
+          typeQuote: z.string().min(1).max(200) }).strict().parse(args);
+        const source = (await this.pool.query(`SELECT text FROM chat_messages WHERE id=$1 AND user_id=$2 AND conversation_id=$3 AND role='user'`,
+          [sourceMessage, user, conversation])).rows[0];
+        const type = (await documents.catalog.active()).find(t => t.id === input.typeId);
+        if (!source?.text.includes(input.typeQuote) || !type ||
+          ![type.id, type.title].some(label => input.typeQuote.toLowerCase().includes(label.toLowerCase())))
+          throw new ChatError("DOCUMENT_EXPLICIT_TYPE_REQUIRED", 422);
+        return documents.select(user, conversation, { documentId: input.documentId, typeId: input.typeId }, signal);
+      }
       if (MEMORY_TOOLS.some(t => t.name === name)) {
         const memory = new UserMemory(this.pool);
         if (name === "list_user_memory") return memory.list(user, conversation, args);
@@ -176,6 +203,7 @@ export class PersonalHistory {
         WHERE m.user_id=$1 AND m.status='complete' AND m.role IN ('user','assistant')
           AND COALESCE(m.usage->>'visibility','user')<>'admin'
           AND COALESCE(m.usage->>'agataSuperseded','false')<>'true'
+          AND COALESCE(m.usage->>'documentHidden','false')<>'true'
           AND ($3::timestamptz IS NULL OR m.created_at<$3)
           AND strpos(lower(concat_ws(' ',m.text,m.action->'plan')),lower($2))>0
         ORDER BY m.created_at DESC,m.id LIMIT 7`
@@ -214,7 +242,8 @@ export class PersonalHistory {
       JOIN chat_conversations c ON c.id=m.conversation_id AND c.user_id=m.user_id
       WHERE m.user_id=$1 AND m.id=$2 AND m.status='complete'
         AND m.role IN ('user','assistant') AND COALESCE(m.usage->>'visibility','user')<>'admin'
-        AND COALESCE(m.usage->>'agataSuperseded','false')<>'true'`
+        AND COALESCE(m.usage->>'agataSuperseded','false')<>'true'
+        AND COALESCE(m.usage->>'documentHidden','false')<>'true'`
       : kind === "secretary_task" ? `SELECT id,created_at,phone_number,instruction,status,outcome,summary,next_step,
         transcript,verified_facts FROM secretary_tasks WHERE user_id=$1 AND id=$2`
       : kind === "hint_call" ? `SELECT c.id,c.started_at,c.from_number,c.to_number,c.direction,c.status,c.transcript,

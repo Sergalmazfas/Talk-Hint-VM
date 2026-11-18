@@ -18,6 +18,8 @@ function publicMessage(row: any): Message {
   const { usage, input_hash, lease_until, provider_request_id, ...visible } = row;
   const memoryAction = usage?.memoryAction as MemoryAction | undefined;
   const status = memoryAction?.status === "proposed" && Date.parse(memoryAction.expiresAt) <= Date.now() ? "expired" : memoryAction?.status;
+  if (usage?.documentHidden) return { ...camel(visible), text: "Документ скрыт.",
+    attachmentIds: [], action: null, status: "complete" };
   return { ...camel(visible), ...(usage?.event ? { event: usage.event } : {}),
     ...(memoryAction ? { memoryAction: { ...memoryAction, status: status!, notice: memoryNotice(status!) } } : {}),
     ...(usage?.context ? { context: usage.context } : {}) };
@@ -77,7 +79,7 @@ export class ChatRepository {
     await this.messages(user, conversation);
     const r = await this.pool.query("SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2 AND id=$3",
       [user, conversation, id]);
-    if (!r.rowCount || r.rows[0].usage?.agataSuperseded === true ||
+    if (!r.rowCount || r.rows[0].usage?.agataSuperseded === true || r.rows[0].usage?.documentHidden === true ||
       (!admin && r.rows[0].usage?.visibility === "admin")) throw new ChatError("NOT_FOUND", 404);
     return publicMessage(r.rows[0]);
   }
@@ -174,6 +176,10 @@ export class ChatRepository {
       WHERE id=$1 AND user_id=$2 AND status='queued' AND lease_until>now() RETURNING id`, [id, user]);
     return !!r.rowCount;
   }
+  async documentLease(user: string, id: string) {
+    await this.pool.query(`UPDATE chat_messages SET lease_until=now()+interval '30 minutes'
+      WHERE user_id=$1 AND id=$2 AND status='generating'`, [user, id]);
+  }
   async save(user: string, id: string, text: string, status: string, errorCode: string | null = null,
     evidence: { model?: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: unknown[];
       toolDiagnostics?: import("./memory/toolPolicy").SavedToolDiagnostic[] } = {}) {
@@ -256,7 +262,7 @@ export class ChatRepository {
         if (row.inputHash !== a.inputHash) throw new ChatError("IDEMPOTENCY_CONFLICT");
         return { attachment: row as Attachment, created: false };
       }
-      const quota = await c.query("SELECT count(*)::int AS n,COALESCE(sum(size),0)::bigint AS bytes FROM chat_attachments WHERE user_id=$1", [user]);
+      const quota = await c.query("SELECT count(*)::int AS n,COALESCE(sum(size),0)::bigint AS bytes FROM chat_attachments WHERE user_id=$1 AND status<>'document_deleted'", [user]);
       if (quota.rows[0].n >= 200 || Number(quota.rows[0].bytes) + a.size > 100 * 1024 * 1024)
         throw new ChatError("ATTACHMENT_QUOTA", 429);
       const r = await c.query(`INSERT INTO chat_attachments

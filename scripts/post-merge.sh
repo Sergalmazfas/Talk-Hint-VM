@@ -21,4 +21,7 @@ npx --no-install tsx scripts/ensure-owner-calendar-schema.ts
 echo "[post-merge] Preparing Dev-only Secretary comparison storage..."
 npx --no-install tsx scripts/ensure-secretary-comparisons-schema.ts
 
+echo "[post-merge] Preparing additive document storage (development only)..."
+npx --no-install tsx scripts/ensure-document-schema.ts
+
 echo "[post-merge] Done."

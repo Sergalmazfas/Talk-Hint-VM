@@ -96,7 +96,10 @@ export class UserMemory {
     return this.transaction(user, async db => {
       await this.ownConversation(db, user, conversation);
       const profile = await this.snapshot(db, user, "profile", user);
-      const ids = (await db.query("SELECT id FROM knowledge_cards WHERE user_id=$1 ORDER BY profile_scope,sort_order,id LIMIT 21 OFFSET $2",
+      const ids = (await db.query(`SELECT id FROM knowledge_cards WHERE user_id=$1 AND NOT EXISTS(
+        SELECT 1 FROM user_memory_states s WHERE s.user_id=$1 AND s.kind='card' AND s.record_id=knowledge_cards.id
+        AND s.state->>'documentId' IS NOT NULL AND s.state->>'status'='deleted')
+        ORDER BY profile_scope,sort_order,id LIMIT 21 OFFSET $2`,
         [user, offset])).rows;
       const cards = [];
       for (const { id } of ids.slice(0, 20)) cards.push({ kind: "card", id, ...await this.snapshot(db, user, "card", id) });
@@ -127,6 +130,7 @@ export class UserMemory {
       const patches: MemoryPatch[] = [];
       const add = async (kind: "profile" | "card", id: string, content: any, status = "active", extra: object = {}) => {
         const before = await this.snapshot(db, user, kind, id);
+        if (before.state.documentId) throw new ChatError("DOCUMENT_USE_DOCUMENT_CONTROLS", 422);
         if (kind === "card" && input.id === id && !before.content) throw new ChatError("NOT_FOUND", 404);
         patches.push({ kind, id, before, after: { content, state: stateFor(before, status, extra) } });
       };
@@ -145,6 +149,8 @@ export class UserMemory {
         if (!input.id && (await this.snapshot(db, user, "card", id)).content) throw new ChatError("MEMORY_CONFLICT");
         if (input.id && (await this.snapshot(db, user, "card", id)).state.templateId)
           throw new ChatError("MEMORY_USE_PROFESSION_TEMPLATE", 422);
+        if (input.id && (await this.snapshot(db, user, "card", id)).state.documentId)
+          throw new ChatError("DOCUMENT_USE_DOCUMENT_CONTROLS", 422);
         await add("card", id, value);
       } else if (input.operation === "switch_profession") {
         const template = (await this.templates()).find(t => t.id === input.templateId)?.definition as typeof TRUCK_DRIVER_TEMPLATE | undefined;
@@ -178,6 +184,7 @@ export class UserMemory {
         const id = kind === "profile" ? user : input.id!;
         const before = await this.snapshot(db, user, kind, id);
         if (kind === "card" && !before.content) throw new ChatError("NOT_FOUND", 404);
+        if (before.state.documentId) throw new ChatError("DOCUMENT_USE_DOCUMENT_CONTROLS", 422);
         if (input.operation === "rollback") {
           const v = (await db.query(`SELECT "before",proposal_id FROM user_memory_versions WHERE id=$1 AND user_id=$2 AND kind=$3 AND record_id=$4`,
             [input.versionId ?? "", user, kind, id])).rows[0];
@@ -243,11 +250,21 @@ export class UserMemory {
       let status = operation === "cancel" ? "cancelled" : "saved";
       if (new Date(row.expires_at).getTime() <= Date.now()) status = "expired";
       if (status === "saved") {
+        if (row.patches.some((p: MemoryPatch) => p.after.state.documentId)) {
+          const { documentProposalState } = await import("../../documents/memory");
+          if (!await documentProposalState(db, user, row.patches, null)) status = "stale";
+        }
+      }
+      if (status === "saved") {
         for (const p of row.patches as MemoryPatch[]) {
           if (memoryDigest(await this.snapshot(db, user, p.kind, p.id)) !== memoryDigest(p.before)) { status = "stale"; break; }
         }
       }
       if (status === "saved") {
+        if (row.patches.some((p: MemoryPatch) => p.after.state.documentId)) {
+          const { documentProposalState } = await import("../../documents/memory");
+          await documentProposalState(db, user, row.patches, row.id);
+        }
         for (const p of row.patches as MemoryPatch[]) {
           await this.write(db, user, p.kind, p.id, p.after);
           await this.version(db, user, p.kind, p.id, p.before, p.after, row.id);
@@ -304,6 +321,7 @@ export class UserMemory {
     return this.transaction(user, async db => {
       const record = id ?? randomUUID(), before = await this.snapshot(db, user, "card", record);
       if (id && !before.content) return undefined;
+      if (before.state.documentId) throw new ChatError("DOCUMENT_USE_DOCUMENT_CONTROLS", 422);
       const editable = before.content
         ? cardInput.extend({ cardType: z.string().min(1).max(80) })
         : cardInput;

@@ -17,11 +17,14 @@ import type { ChatRoundMeter } from "./roundMeter";
 import { ChatModelResponseError, modelFailure, recoverableVoiceFailure, voiceFailureNotice, type ModelFailure } from "./modelFailure";
 import { memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 import type { SavedToolDiagnostic } from "./memory/toolPolicy";
+import type { DocumentService } from "../documents/service";
+import { batchInput, documentError } from "../documents/contracts";
 
 export class ChatService {
   results?: ChatResults;
   speech?: ChatSpeech;
   agata?: AgataRuntime;
+  documents?: DocumentService;
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
@@ -48,6 +51,8 @@ export class ChatService {
   async capabilities(voiceOwner = false) {
     return { voiceRevision: 2, ai: { available: this.provider.available(), model: CHAT_MODEL },
       memory: { revision: 1, proposalAvailable: memoryWritesEnabled(), buttonConfirmationRequired: true, ttlHours: 24 },
+      documents: { available: !!this.documents && memoryWritesEnabled(), maxFiles: 10,
+        maxBytes: 2 * 1024 * 1024, singleSavePerDocument: true },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
       voiceMode: { available: chatVoiceAvailable(voiceOwner) && this.provider.available(),
@@ -66,6 +71,7 @@ export class ChatService {
     });
     const a = intent.attachment;
     if (!intent.created) {
+      if (a.status.startsWith("document_")) throw new ChatError("DOCUMENT_FILE_UNAVAILABLE", 410);
       if (a.status === "ready") return { attachment: publicAttachment(a) };
       // Retry the SAME deterministic object write (not any model call).
     }
@@ -84,7 +90,35 @@ export class ChatService {
     if (attachment.status !== "ready") throw new ChatError("ATTACHMENT_NOT_READY", 409);
     const result = await this.objects.downloadAsBytes(attachment.storageKey);
     if (!result.ok) throw new ChatError("ATTACHMENTS_UNAVAILABLE", 503);
+    if ((await this.repo.attachment(user, id)).status !== "ready") throw new ChatError("ATTACHMENT_NOT_READY", 409);
     return { attachment, bytes: result.value[0] };
+  }
+  async startDocuments(user: string, conversation: string, input: { clientRequestId: string; attachmentIds: string[] }) {
+    if (!this.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    if (!process.env.OPENAI_API_KEY) throw new ChatError("DOCUMENT_MODEL_UNAVAILABLE", 503);
+    batchInput.parse({ attachmentIds: input.attachmentIds });
+    if (!memoryWritesEnabled()) throw new ChatError("MEMORY_READ_ONLY", 409);
+    const pair = await this.repo.accept(user, conversation, {
+      clientRequestId: input.clientRequestId, attachmentIds: input.attachmentIds, language: "ru",
+      text: "Распознать приложенные документы и предложить сохранить память.",
+    }, !!process.env.OPENAI_API_KEY);
+    if (pair.created && pair.reply.status === "queued") {
+      void (async () => {
+        if (!await this.repo.claim(user, pair.reply.id)) return;
+        await this.repo.documentLease(user, pair.reply.id);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 29 * 60_000); timer.unref();
+        try {
+          const result = await this.documents!.batch(user, conversation, pair.message.id, { attachmentIds: input.attachmentIds }, controller.signal);
+          const summary = result.results.map(r => `${r.documentId ?? r.attachmentId}: ${
+            r.error ?? (r.duplicate ? "Точный дубль, без нового распознавания." : r.status === "needs_type"
+              ? "Нужно выбрать тип в разделе «Документы»." : "Карточка в чате. Нажмите «Сохранить».")}`).join("\n");
+          await this.repo.save(user, pair.reply.id, summary, "complete");
+        } catch (e) { await this.repo.save(user, pair.reply.id, "Документы не обработаны: " + documentError(e), "failed", documentError(e)); }
+        finally { clearTimeout(timer); }
+      })().catch(() => console.warn("[Documents] batch persistence failed; no automatic paid retry"));
+    }
+    return pair;
   }
   async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false, meter?: ChatRoundMeter,
     agataCards = false) {
@@ -119,7 +153,7 @@ export class ChatService {
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
     voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false) {
     if (!await this.repo.claim(user, reply)) return;
-    const deadline = setTimeout(() => abort.abort(), 85_000);
+    let deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
     const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation[]; modelFailure?: ModelFailure; toolDiagnostics?: SavedToolDiagnostic[] } = { model: CHAT_MODEL };
@@ -132,8 +166,13 @@ export class ChatService {
       abort.signal.throwIfAborted();
       const professionCard = await this.repo.professionCard?.(user);
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
-        { language, professionCard, personalHistory: this.repo.personalHistory?.(user, conversation, reply,
+        { language, professionCard, documentTools: !!this.documents, personalHistory: this.repo.personalHistory?.(user, conversation, reply,
           history.find(m => m.sequence === userSequence)?.id),
+          onDocumentStart: async () => {
+            clearTimeout(deadline);
+            deadline = setTimeout(() => abort.abort(), 29 * 60_000); deadline.unref();
+            await this.repo.documentLease(user, reply);
+          },
           onToolDiagnostic: diagnostic => {
             (evidence.toolDiagnostics ??= []).push(diagnostic);
             console.info("[Chat1A] saved tool", { conversationId: conversation, messageId: reply, ...diagnostic });
