@@ -5619,3 +5619,17 @@ mtime_ms = 1795035696507
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1e25e836-cf3f-4b51-a031-9a747f6c7ce5/ab21063a-0b62-4532-a5a6-62aaa2f4ff6e"
 storage_version_token = "1795035752126589"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "oZMvgZ8HmfxiL0umOoZUO"
+uri = "file://.local/tasks/agata-voice-latency-ab.md"
+type = "text"
+title = "План: голосовой стенд Агаты A/B"
+description = "Эталон текущей Агаты, четыре ускорения той же модели, честные этапы задержки, сравнение на GAF и отдельное разрешение на перенос. Только план; реализация не начата."
+logical_id = "ce243a96-1fe3-48d9-b962-05e16d7a52f5"
+content_hash = "sha256:f943ef4cc6471572b41c8dcb28d54402ca71a6e4b3ac1a574b43a9642ce0037a"
+size = 22050
+mtime_ms = 1795037006303
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/ce243a96-1fe3-48d9-b962-05e16d7a52f5/814a8a65-42a2-43a2-b562-24296a7999ef"
+storage_version_token = "1795037052725894"
+content_type = "text/markdown"
