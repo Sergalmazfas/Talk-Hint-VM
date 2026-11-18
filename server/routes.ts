@@ -446,6 +446,8 @@ export async function registerRoutes(
   if (process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1") {
     const { registerChatLabRoutes } = await import("./chatLab/routes");
     registerChatLabRoutes(app);
+    const { registerAgataVoiceLabRoutes } = await import("./agataVoiceLab/routes");
+    registerAgataVoiceLabRoutes(app);
   }
   registerSecretaryLabRoutes(app, secretaryLab, secretaryLabReadiness);
   if (process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1") {

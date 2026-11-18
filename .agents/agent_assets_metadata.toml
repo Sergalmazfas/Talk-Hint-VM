@@ -5633,3 +5633,17 @@ mtime_ms = 1795037006303
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/ce243a96-1fe3-48d9-b962-05e16d7a52f5/814a8a65-42a2-43a2-b562-24296a7999ef"
 storage_version_token = "1795037052725894"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "jJo5IIrgsRrCOGU_KleUK"
+uri = "file://docs/agata-voice-lab-progress.md"
+type = "text"
+title = "Агата A/B — промежуточный отчёт подготовки"
+description = "Сверка production, ограничения первого слышимого слова, 88 тестов; живой стенд и сравнение ещё не завершены."
+logical_id = "6011d74a-5c30-462b-93a1-d80b9574264c"
+content_hash = "sha256:7d9c2ae75bdecda737544690c353ce8662e3c4f0d13d0d03c4f8ccd7bc1d525b"
+size = 10085
+mtime_ms = 1795039584530
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6011d74a-5c30-462b-93a1-d80b9574264c/d69c2e77-948b-4d36-ad42-78a8041ef125"
+storage_version_token = "1795039594505871"
+content_type = "text/markdown"

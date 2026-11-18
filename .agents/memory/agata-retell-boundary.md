@@ -9,8 +9,9 @@ Server Dev/report comes first. An explicitly approved native delta can be pushed
 in parallel; the owner Publishes the server BEFORE the dependent Mac build/run.
 iOS 15 remains required. The owner approved $5/user/day INCLUDING Retell and
 the chat model within Agata voice sessions; ordinary text chat must keep working
-when this limit closes voice. There is a separate
-$1 total live-test allowance; never silently expand either.
+when this limit closes voice. The historical $1 live-test allowance is not
+standing permission for later experiments. Each new A/B series requires its
+own explicit cap and Start; never silently reuse or expand old allowances.
 
 **Why:** explicit owner direction and combined-cost choice on 2026-11-16. Old installed clients still need
 the legacy endpoints until the separately approved native migration.
