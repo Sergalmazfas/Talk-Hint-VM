@@ -1,80 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, AlertTriangle, Check, CircleAlert, Download, FileCheck2, Headphones, Mic, RefreshCw, ShieldCheck, SlidersHorizontal, Square, Volume2 } from "lucide-react";
-import { BrowserSignalProbe, MEASUREMENT_METHOD, type ProbeState } from "@/lib/agata-voice-measurement";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { RetellClient } from "retell-client-js-sdk";
+import { AlertTriangle, Check, CircleAlert, Download, Mic, RefreshCw, Square, Volume2 } from "lucide-react";
+import type { LiveSessionReport, LiveStatus, LiveVariant } from "../../../shared/agataVoiceLive";
+import { AGATA_LIVE_BASE, SERIES_CAP_USD } from "../../../shared/agataVoiceLive";
+import { BrowserSignalProbe, type ProbeState, type SignalEvent } from "@/lib/agata-voice-measurement";
+import { savedRetellAdmission, retellError } from "@/lib/secretary-lab-retell";
+import {
+  boundedSignals,
+  boundedTurns,
+  MAX_BUFFERED_TURNS,
+  pairUniqueMeasurements,
+  type LiveTurnAnchor,
+  type VoiceMeasurementMark,
+  type UniqueMeasurementPair,
+} from "@/lib/agata-voice-live-pairing";
 import "./agata-voice-lab.css";
 
-type Variant = { id: "A" | "B" | string; label?: string; switches?: Record<string, unknown> };
-type CompileManifest = {
-  commit?: string;
-  closureHash?: string;
-  codeHash?: string;
-  bytes?: number;
-  files?: { path: string; hash: string }[];
-  packages?: { path: string; version: string }[];
-  executionInstalled?: boolean;
-  productionEquivalent?: boolean;
-  note?: string;
-};
-type LabStatus = {
-  production?: { commit?: string; sourceHash?: string; agentId?: string; configHash?: string; verifiedAt?: string | null };
-  baseline?: {
-    ready?: boolean;
-    issues?: string[];
-    compilation?: { manifest: CompileManifest | null; compiling: boolean; error: string | null };
-  };
-  paidEnabled?: boolean;
-  model?: string;
-  voice?: string;
-  variants?: Variant[];
-  measurement?: { firstAudible?: string; recording?: boolean };
-  sessions?: unknown[];
-  blockers?: string[];
-};
-
-const SWITCHES = [
-  { key: "firstPhraseDelivery", label: "Доставка первой фразы", note: "Только способ передать первую реплику" },
-  { key: "sameModelReasoning", label: "Та же модель рассуждения", note: "Модель остаётся общей для A и B" },
-  { key: "compactPromptTools", label: "Компактный prompt и tools", note: "Отдельный локальный переключатель" },
-  { key: "retellTuning", label: "Настройка Retell", note: "Параметры голоса — без применения к production" },
-] as const;
-
-const SWITCH_ALIASES: Record<string, string[]> = {
-  firstPhraseDelivery: ["firstPhraseDelivery", "first_phrase_delivery", "firstPhrase"],
-  sameModelReasoning: ["simpleReasoning"],
-  compactPromptTools: ["compactInstructions"],
-  retellTuning: ["retellTuning", "retell_tuning", "retell"],
-};
-
-async function readJson(response: Response) {
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const code = payload?.code ?? payload?.error ?? `HTTP_${response.status}`;
-    throw new Error(String(code));
-  }
-  return payload;
-}
-
-function display(value: unknown) {
-  return typeof value === "string" && value.trim() ? value : "не подтверждено";
-}
-
-function timeLabel(value?: string | null) {
-  if (!value) return "не подтверждено";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" });
-}
-
-function formatJson(value: unknown) {
-  return JSON.stringify(value ?? {}, null, 2);
-}
-
-function readSwitch(switches: Record<string, unknown> | undefined, key: string) {
-  const aliases = SWITCH_ALIASES[key] ?? [key];
-  const match = aliases.find((alias) => switches && Object.prototype.hasOwnProperty.call(switches, alias));
-  return match ? Boolean(switches?.[match]) : false;
-}
-
-const INITIAL_PROBE_STATE: ProbeState = {
+const initialProbeState: ProbeState = {
   state: "idle",
   inputDbfs: null,
   estimatedSpeechEnds: 0,
@@ -82,502 +24,679 @@ const INITIAL_PROBE_STATE: ProbeState = {
   localToneObserved: false,
 };
 
-const PROBE_STATE_LABELS: Record<ProbeState["state"], string> = {
-  idle: "Не запущено",
-  requesting: "Ожидает разрешение микрофона",
-  running: "Проверка идёт",
-  stopped: "Остановлено",
-  error: "Ошибка",
+const terminalStates = new Set(["ended", "failed", "stopped", "cancelled"]);
+const isTerminal = (report: LiveSessionReport | null) => !report || terminalStates.has(report.state);
+const livePostHeaders = {
+  Accept: "application/json",
+  "Content-Type": "application/json",
+  "X-Agata-Voice-Lab": "1",
 };
 
-const STOP_REASON_LABELS: Record<string, string> = {
-  owner_stop: "остановлено вручную",
-  timeout_12s: "автоматически остановлено через 12 секунд",
-  hidden: "остановлено: вкладка скрыта",
-  pagehide: "остановлено при закрытии или уходе со страницы",
-  devicechange: "остановлено: изменилось устройство аудио",
-  microphone_ended: "остановлено: микрофон отключён",
-  browser_suspended: "остановлено: браузер приостановил аудиоконтекст",
-  output_suspended: "остановлено: аудиовыход приостановлен",
-  unmount: "остановлено при закрытии панели",
-  error: "остановлено из-за ошибки",
-};
+async function readJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = body?.error ?? body?.code ?? `HTTP ${response.status}`;
+    throw Object.assign(new Error(String(message)), { status: response.status, code: body?.error ?? body?.code });
+  }
+  return body as T;
+}
 
-function LocalSignalPreflight() {
-  const [probeState, setProbeState] = useState<ProbeState>(INITIAL_PROBE_STATE);
-  const [actionError, setActionError] = useState("");
-  const probeRef = useRef<BrowserSignalProbe | null>(null);
-  const mountedRef = useRef(false);
-  const currentStateRef = useRef<ProbeState["state"]>("idle");
-  const isRunning = probeState.state === "running";
-  const isRequesting = probeState.state === "requesting";
-  const level = probeState.inputDbfs;
-  const meterPercent = level === null ? 0 : Math.max(0, Math.min(100, ((level + 60) / 60) * 100));
+function money(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? `$${value.toFixed(2)}` : "неизвестно";
+}
 
-  useEffect(() => {
-    mountedRef.current = true;
-    if (window.location.hash === "#al-preflight-title")
-      document.getElementById("al-preflight-title")?.scrollIntoView?.({ block: "start" });
-    const stop = (reason: string) => probeRef.current?.stop(reason);
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") stop("hidden");
-    };
-    const onPageHide = () => stop("pagehide");
-    const onDeviceChange = () => stop("devicechange");
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pagehide", onPageHide);
-    navigator.mediaDevices?.addEventListener?.("devicechange", onDeviceChange);
-    return () => {
-      mountedRef.current = false;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("pagehide", onPageHide);
-      navigator.mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
-      probeRef.current?.stop("unmount");
-      probeRef.current = null;
-    };
-  }, []);
-
-  const startProbe = () => {
-    if (["requesting", "running"].includes(currentStateRef.current)) return;
-    setActionError("");
-    currentStateRef.current = "requesting";
-    setProbeState(INITIAL_PROBE_STATE);
-    let createdProbe: BrowserSignalProbe | null = null;
-    const probe = new BrowserSignalProbe((nextState) => {
-      if (!mountedRef.current || probeRef.current !== createdProbe) return;
-      currentStateRef.current = nextState.state;
-      setProbeState(nextState);
-    });
-    createdProbe = probe;
-    probeRef.current = probe;
-    void probe.start();
-  };
-
-  const stopProbe = () => {
-    probeRef.current?.stop("owner_stop");
-  };
-
-  const playTone = () => {
-    setActionError("");
-    try {
-      probeRef.current?.playLocalTone();
-    } catch {
-      setActionError("Не удалось воспроизвести локальный тестовый сигнал. Проверка микрофона не изменена.");
-    }
-  };
-
-  return (
-    <section className="al-card al-preflight" aria-labelledby="al-preflight-title">
-      <div className="al-card-head">
-        <div>
-          <span className="al-section-number">05 / ЛОКАЛЬНЫЙ СИГНАЛ</span>
-          <h2 id="al-preflight-title">Микрофонная проверка без записи</h2>
-          <p>Только примерный уровень входного сигнала и оценка речевой активности в этом браузере. Никакого аудиосохранения, отправки, SDK или сетевого вызова.</p>
-        </div>
-        <Mic size={19} color="#68836e" />
-      </div>
-      <div className="al-card-content">
-        <div className={`al-probe-status ${probeState.state}`} role="status" aria-live="polite">
-          <span className="al-probe-status-dot" />
-          <strong>{PROBE_STATE_LABELS[probeState.state]}</strong>
-          {probeState.stopReason && <span>{STOP_REASON_LABELS[probeState.stopReason] ?? probeState.stopReason}</span>}
-          {probeState.error && <span className="al-probe-error">{probeState.error}</span>}
-        </div>
-
-        <div className="al-probe-meter-block">
-          <div className="al-probe-readout">
-            <span>Уровень микрофона</span>
-            <strong>{level === null ? "— dBFS" : `${level.toFixed(1)} dBFS`}</strong>
-          </div>
-          <div className="al-probe-meter" role="meter" aria-label="Оценочный уровень микрофонного сигнала" aria-valuemin={-60} aria-valuemax={0} aria-valuenow={Math.max(-60, Math.min(0, level ?? -60))}>
-            <span style={{ transform: `scaleX(${meterPercent / 100})` }} />
-          </div>
-          <div className="al-probe-counters">
-            <div><span>Оценённые окончания речи</span><strong>{probeState.estimatedSpeechEnds}</strong></div>
-            <div><span>SDK-аудиовыход подключён</span><strong>{probeState.sdkOutputAttached ? "Да" : "Нет"}</strong></div>
-          </div>
-        </div>
-
-        <div className="al-probe-controls">
-          <button className="al-button primary" type="button" onClick={startProbe} disabled={isRequesting || isRunning}>
-            <Mic size={15} />{isRequesting ? "Ожидаем доступ…" : isRunning ? "Проверка идёт" : "Начать · максимум 12 секунд"}
-          </button>
-          <button className="al-button" type="button" onClick={stopProbe} disabled={!isRequesting && !isRunning}>
-            <Square size={13} />Остановить
-          </button>
-          <button className="al-button" type="button" onClick={playTone} disabled={!isRunning}>
-            <Volume2 size={15} />Тихий тестовый тон · 0,2 с
-          </button>
-        </div>
-        {actionError && <p className="al-probe-error" role="alert">{actionError}</p>}
-        <div className="al-tone-note">
-          {probeState.localToneObserved ? <Check size={15} /> : <Activity size={15} />}
-          <p>
-            {probeState.localToneObserved
-              ? "Браузер зарегистрировал тестовый сигнал внутри локального аудиотракта. Это не подтверждает, что вы услышали его: проверьте слухом."
-              : "Тон запускается только отдельным нажатием, не автоматически. Если тестируете воспроизведение, владелец должен услышать сигнал; отметка браузера сама по себе этого не доказывает."}
-          </p>
-        </div>
-        <details className="al-method-details">
-          <summary>Метод и ограничения оценки</summary>
-          <p>{MEASUREMENT_METHOD.uncertaintyScope}</p>
-          <p>Оценённое окончание речи — только сигнал, который держался выше порога {MEASUREMENT_METHOD.speechThresholdDbfs} dBFS не менее {MEASUREMENT_METHOD.speechHoldMs} мс, а затем ниже порога в течение {MEASUREMENT_METHOD.silenceMs} мс; кадры анализируются примерно каждые {MEASUREMENT_METHOD.frameMs} мс. Слова не распознаются и не транскрибируются.</p>
-          <p>Это настройки локального измерителя, а не пауза распознавания или endpointing Retell. Рабочие настройки Агаты не меняются.</p>
-          <p>Браузер применяет echo cancellation, noise suppression и auto gain control; dBFS здесь не калиброванное акустическое измерение. Это не момент первого физически услышанного слова, не доказательство задержки ответа и не A/B-результат. Физическая задержка неизвестна. Локальная проверка не меняет серверное measurement.firstAudible: оно остаётся not_verified; выбор владельца не является доказательством.</p>
-        </details>
-      </div>
-    </section>
-  );
+function exportReport(report: LiveSessionReport) {
+  const { lastReply: _ephemeralText, ...metadata } = report;
+  const blob = new Blob([JSON.stringify(metadata, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `talkhint-agata-live-${report.id}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function AgataVoiceLab() {
-  const [status, setStatus] = useState<LabStatus | null>(null);
-  const [protocol, setProtocol] = useState<unknown>(null);
+  const [status, setStatus] = useState<LiveStatus | null>(null);
+  const [report, setReport] = useState<LiveSessionReport | null>(null);
+  const [seriesId, setSeriesId] = useState("");
+  const [variant, setVariant] = useState<LiveVariant>("A");
+  const [consent, setConsent] = useState(false);
+  const [probeState, setProbeState] = useState<ProbeState>(initialProbeState);
+  const [voiceState, setVoiceState] = useState<"idle" | "connecting" | "listening" | "speaking">("idle");
   const [loading, setLoading] = useState(true);
+  const [approving, setApproving] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
-  const [protocolError, setProtocolError] = useState("");
-  const [selectedVariant, setSelectedVariant] = useState<"A" | "B">("A");
-  const [switchDraft, setSwitchDraft] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
-  const [downloading, setDownloading] = useState(false);
-  const [preparingBaseline, setPreparingBaseline] = useState(false);
-  const [preparedManifest, setPreparedManifest] = useState<CompileManifest | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    setProtocolError("");
-    try {
-      const [statusResult, protocolResult] = await Promise.allSettled([
-        fetch("/api/admin/agata-voice-lab/status", { credentials: "include", headers: { Accept: "application/json" } }).then(readJson),
-        fetch("/api/admin/agata-voice-lab/protocol", { credentials: "include", headers: { Accept: "application/json" } }).then(readJson),
-      ]);
-      if (statusResult.status === "rejected") throw statusResult.reason;
-      const nextStatus = statusResult.value;
-      setStatus(nextStatus);
-      if (protocolResult.status === "fulfilled") {
-        setProtocol(protocolResult.value);
-      } else {
-        setProtocol(null);
-        setProtocolError(protocolResult.reason instanceof Error ? protocolResult.reason.message : "ошибка запроса");
-      }
-      const bVariant = (nextStatus?.variants ?? []).find((variant: Variant) => variant.id === "B");
-      setSwitchDraft(Object.fromEntries(SWITCHES.map(({ key }) => [key, readSwitch(bVariant?.switches, key)])));
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Не удалось загрузить данные лаборатории.";
-      setError(message);
-    } finally {
-      setLoading(false);
+  const mountedRef = useRef(false);
+  const probeRef = useRef<BrowserSignalProbe | null>(null);
+  const probeStateRef = useRef<ProbeState>(initialProbeState);
+  const localSignalsRef = useRef<SignalEvent[]>([]);
+  const localEpochRef = useRef<number | null>(null);
+  const sessionStartedAtRef = useRef<number | null>(null);
+  const lastAnchorReceivedAtRef = useRef<number | null>(null);
+  const latestAnchorKeyRef = useRef<string | null>(null);
+  const seenTurnKeysRef = useRef<string[]>([]);
+  const joinedSentRef = useRef(false);
+  const turnAnchorsRef = useRef<LiveTurnAnchor[]>([]);
+  const sessionRef = useRef<any>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const eventSourceRef = useRef<EventSource | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+  const requestIdRef = useRef<string | null>(null);
+  const admissionUncertainRef = useRef(false);
+  const seriesRequestIdRef = useRef<string | null>(null);
+  const seriesUncertainRef = useRef(false);
+  const approvingRef = useRef(false);
+  const sentTurnIdsRef = useRef<Set<string>>(new Set());
+  const stoppingRef = useRef(false);
+  const startLockRef = useRef(false);
+  const sdkLiveRef = useRef(false);
+
+  const updateReport = useCallback((next: LiveSessionReport) => {
+    if (mountedRef.current) {
+      setReport(next);
+      if (next.seriesBudget) setStatus(current => current ? { ...current, series: next.seriesBudget } : current);
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
-
-  const baselineReady = status?.baseline?.ready === true;
-  const compilation = status?.baseline?.compilation;
-  const compilationManifest = compilation?.manifest ?? preparedManifest;
-  const compilationBusy = preparingBaseline || compilation?.compiling === true;
-  const paidEnabled = status?.paidEnabled === true;
-  const recordingEnabled = status?.measurement?.recording === true;
-  const blockers = status?.blockers ?? [];
-  const baselineIssues = status?.baseline?.issues ?? [];
-  const variants = status?.variants ?? [];
-  const variantA = variants.find((variant) => variant.id === "A");
-  const variantB = variants.find((variant) => variant.id === "B");
-  const sessions = status?.sessions ?? [];
-  const canStart = false;
-
-  const protocolSteps = useMemo(() => [
-    "Зафиксировать production commit, source hash, agent ID и config hash; сверить snapshot перед любым измерением.",
-    "Проверить baseline и сохранить список расхождений. Изменения B пока остаются локальным черновиком.",
-    "До отдельного согласования бюджета не включать платные вызовы и не обращаться к production.",
-    "Для будущей серии отдельно определить одинаковые условия A/B и измерять момент первой слышимой реплики на реальном аудиовыходе.",
-    "Сохранять исходные времена, конфигурации и ошибки; не подменять отсутствие измерения расчётной задержкой.",
-  ], []);
-
-  const toggleDraft = (key: string) => {
-    setSwitchDraft((current) => ({ ...current, [key]: !current[key] }));
-    setNotice("Изменён только локальный черновик B. На сервер и в production он не отправлен.");
-  };
-
-  const prepareBaseline = async () => {
-    if (compilationBusy) return;
-    setPreparingBaseline(true);
-    setNotice("");
-    setStatus((current) => current ? {
-      ...current,
-      baseline: {
-        ...current.baseline,
-        compilation: { manifest: current.baseline?.compilation?.manifest ?? preparedManifest, compiling: true, error: null },
-      },
-    } : current);
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    setError("");
     try {
-      const response = await fetch("/api/admin/agata-voice-lab/prepare-baseline", {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          "X-Agata-Voice-Lab": "1",
-        },
-        body: "{}",
-      });
-      const result = await readJson(response);
-      if (!result?.manifest) throw new Error("В ответе сервера нет manifest.");
-      const manifest = result.manifest as CompileManifest;
-      setPreparedManifest(manifest);
-      setStatus((current) => current ? {
-        ...current,
-        baseline: {
-          ...current.baseline,
-          compilation: { manifest, compiling: false, error: null },
-        },
-      } : current);
-      setNotice("Компиляция завершена. Это не установка исполнения и не подтверждение готовности baseline.");
-
-      try {
-        const refreshed = await readJson(await fetch("/api/admin/agata-voice-lab/status", {
-          credentials: "include",
-          headers: { Accept: "application/json" },
-        }));
-        setStatus((current) => {
-          if (!current) return refreshed;
-          const serverCompilation = refreshed?.baseline?.compilation;
-          return {
-            ...refreshed,
-            baseline: {
-              ...refreshed?.baseline,
-              compilation: {
-                manifest: serverCompilation?.manifest ?? manifest,
-                compiling: serverCompilation?.compiling ?? false,
-                error: serverCompilation?.error ?? null,
-              },
-            },
-          };
-        });
-      } catch (refreshError) {
-        setNotice(`Компиляция выполнена; обновить статус не удалось: ${refreshError instanceof Error ? refreshError.message : "ошибка запроса"}. Manifest получен из ответа операции.`);
-      }
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Не удалось подготовить baseline.";
-      setStatus((current) => current ? {
-        ...current,
-        baseline: {
-          ...current.baseline,
-          compilation: {
-            manifest: current.baseline?.compilation?.manifest ?? preparedManifest,
-            compiling: false,
-            error: message,
-          },
-        },
-      } : current);
-      setNotice("Подготовка baseline не выполнена.");
-    } finally {
-      setPreparingBaseline(false);
-    }
-  };
-
-  const downloadReport = async () => {
-    setDownloading(true);
-    setNotice("");
-    try {
-      const response = await fetch("/api/admin/agata-voice-lab/report", {
+      const next = await readJson<LiveStatus>(await fetch(`${AGATA_LIVE_BASE}/status`, {
         credentials: "include",
         headers: { Accept: "application/json" },
-      });
-      const report = await readJson(response);
-      const blob = new Blob([formatJson(report)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "talkhint-agata-voice-lab-report.json";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
-      setNotice("Скачан фактический JSON-отчёт сервера.");
+      }));
+      if (!mountedRef.current) return;
+      setStatus(next);
+      if (next.series?.id) setSeriesId(next.series.id);
+      if (next.session) {
+        updateReport(next.session);
+        sessionIdRef.current = next.session.id;
+      }
     } catch (cause) {
-      setNotice(`Отчёт не скачан: ${cause instanceof Error ? cause.message : "ошибка запроса"}`);
+      if (mountedRef.current) setError(cause instanceof Error ? cause.message : "Не удалось получить live-статус.");
     } finally {
-      setDownloading(false);
+      if (mountedRef.current) setLoading(false);
+    }
+  }, [updateReport]);
+
+  const stopLocal = useCallback((reason: string) => {
+    try {
+      const ending = sessionRef.current?.end?.();
+      if (ending?.catch) void ending.catch(() => undefined);
+    } catch { /* SDK shutdown is best-effort here. */ }
+    sessionRef.current = null;
+    sdkLiveRef.current = false;
+    if (mountedRef.current) setVoiceState("idle");
+    probeRef.current?.stop(reason);
+    eventSourceRef.current?.close();
+    eventSourceRef.current = null;
+    if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+    pollTimerRef.current = null;
+  }, []);
+
+  const requestCloudStop = useCallback((sessionId: string) => {
+    return fetch(`${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(sessionId)}/stop`, {
+      method: "POST",
+      credentials: "include",
+      headers: livePostHeaders,
+      body: "{}",
+      keepalive: true,
+    }).then(readJson<LiveSessionReport>);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void loadStatus();
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "hidden") return;
+      const id = sessionIdRef.current;
+      stopLocal("hidden");
+      if (!id) return;
+      void requestCloudStop(id).then((next) => {
+        if (!mountedRef.current) return;
+        updateReport(next);
+        if (isTerminal(next)) sessionIdRef.current = null;
+        else setError("Страница скрыта; сервер пока не подтвердил завершение. Микрофон и SDK автоматически не возобновятся.");
+      }).catch((cause) => {
+        if (mountedRef.current) setError(`Страница скрыта; остановка сервера не подтверждена: ${cause instanceof Error ? cause.message : "ошибка запроса"}`);
+      });
+    };
+    const pagehide = () => {
+      const id = sessionIdRef.current;
+      sessionIdRef.current = null;
+      stopLocal("pagehide");
+      if (id) void requestCloudStop(id).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", pagehide);
+    return () => {
+      mountedRef.current = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", pagehide);
+      const id = sessionIdRef.current;
+      stopLocal("unmount");
+      if (id) {
+        void fetch(`${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(id)}/stop`, {
+          method: "POST",
+          credentials: "include",
+          headers: livePostHeaders,
+          body: "{}",
+          keepalive: true,
+        }).catch(() => undefined);
+      }
+    };
+  }, [loadStatus, requestCloudStop, stopLocal]);
+
+  const sendNewMarks = useCallback(() => {
+    const now = performance.now();
+    turnAnchorsRef.current = turnAnchorsRef.current.filter((anchor) => now - anchor.receivedAtMs <= 31_000);
+    localSignalsRef.current = localSignalsRef.current.filter((event) => now - event.atMs <= 31_000);
+    const pairs = pairUniqueMeasurements(turnAnchorsRef.current, localSignalsRef.current);
+    const consumedSignals = new Set<string>();
+    const resolvedTurnKeys = new Set<string>();
+    pairs.forEach(({ marks, localEpoch }: UniqueMeasurementPair) => {
+      const key = `${marks[0].turn}:${marks[0].responseId}:${marks[0].epoch}`;
+      if (sentTurnIdsRef.current.has(key)) return;
+      sentTurnIdsRef.current.add(key);
+      resolvedTurnKeys.add(key);
+      consumedSignals.add(`speech_end:${localEpoch}:${marks[0].milliseconds}:${marks[0].uncertaintyMs}`);
+      consumedSignals.add(`output_start:${localEpoch}:${marks[1].milliseconds}:${marks[1].uncertaintyMs}`);
+      const sessionId = sessionIdRef.current;
+      if (!sessionId) return;
+      void fetch(`${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(sessionId)}/marks`, {
+        method: "POST",
+        credentials: "include",
+        headers: livePostHeaders,
+        body: JSON.stringify({ marks: marks as VoiceMeasurementMark[] }),
+      }).then((response) => readJson<unknown>(response)).catch((cause) => {
+        if (mountedRef.current) setError(cause instanceof Error ? `Измерение не принято сервером: ${cause.message}` : "Измерение не принято сервером.");
+      });
+    });
+    if (consumedSignals.size) {
+      localSignalsRef.current = localSignalsRef.current.filter((event) =>
+        !consumedSignals.has(`${event.kind}:${event.epoch}:${event.atMs}:${event.samplingUncertaintyMs}`)
+      );
+    }
+    if (resolvedTurnKeys.size) {
+      turnAnchorsRef.current = turnAnchorsRef.current.filter((anchor) =>
+        !resolvedTurnKeys.has(`${anchor.turn}:${anchor.responseId}:${anchor.epoch}`)
+      );
+    }
+  }, [updateReport]);
+
+  const receiveSignal = useCallback((event: SignalEvent) => {
+    if (event.kind === "invalidated") {
+      localSignalsRef.current = localSignalsRef.current.filter((item) => item.epoch === event.epoch);
+      turnAnchorsRef.current = turnAnchorsRef.current.filter((item) => item.localEpoch === event.epoch);
+    }
+    localEpochRef.current = event.epoch;
+    localSignalsRef.current = boundedSignals([...localSignalsRef.current, event]);
+    sendNewMarks();
+  }, [sendNewMarks]);
+
+  const approveSeries = async () => {
+    if (!consent || approvingRef.current || seriesUncertainRef.current) return;
+    approvingRef.current = true;
+    setApproving(true);
+    setError("");
+    setNotice("");
+    const requestId = seriesRequestIdRef.current ?? crypto.randomUUID();
+    seriesRequestIdRef.current = requestId;
+    try {
+      const result = await readJson<{ seriesId: string; status: LiveStatus }>(
+        await fetch(`${AGATA_LIVE_BASE}/series`, {
+          method: "POST",
+          credentials: "include",
+          headers: livePostHeaders,
+          body: JSON.stringify({ clientRequestId: requestId, capUsd: SERIES_CAP_USD, consent: true }),
+        })
+      );
+      seriesRequestIdRef.current = null;
+      setSeriesId(result.seriesId);
+      setStatus(result.status);
+      setNotice("Лимит серии зафиксирован сервером. Новый live-вызов не запущен.");
+    } catch (cause) {
+      seriesUncertainRef.current = true;
+      setError(`${cause instanceof Error ? cause.message : "Не удалось создать серию."} Результат запроса может быть неизвестен; повтор выключен.`);
+    } finally {
+      approvingRef.current = false;
+      setApproving(false);
     }
   };
 
-  if (loading) {
-    return <main className="agata-lab"><div className="al-shell"><div className="al-masthead"><div className="al-brand"><span className="al-brand-mark">TH</span> TALKHINT <span className="al-brand-sep">/</span> ГОЛОСОВАЯ ЛАБОРАТОРИЯ</div><span className="al-dev-tag"><i /> DEV · ПОДГОТОВКА</span></div><div className="al-loading" aria-label="Загружаем статус"><div className="al-skeleton" /><div className="al-skeleton large" /><div className="al-skeleton" /></div></div></main>;
-  }
+  const pollSession = useCallback((sessionId: string) => {
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled || !mountedRef.current || sessionIdRef.current !== sessionId) return;
+      try {
+        const next = await readJson<LiveSessionReport>(await fetch(
+          `${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(sessionId)}`,
+          { credentials: "include", headers: { Accept: "application/json" } }
+        ));
+        if (!cancelled && mountedRef.current && sessionIdRef.current === sessionId) {
+          updateReport(next);
+          if (isTerminal(next)) {
+            sessionIdRef.current = null;
+            requestIdRef.current = null;
+            stopLocal("session_ended");
+            return;
+          }
+        }
+      } catch (cause) {
+        if (mountedRef.current && !cancelled) setError(cause instanceof Error ? cause.message : "Не удалось обновить отчёт сессии.");
+      }
+      if (!cancelled && mountedRef.current) pollTimerRef.current = window.setTimeout(() => void poll(), 750);
+    };
+    void poll();
+    return () => {
+      cancelled = true;
+      if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    };
+  }, [stopLocal, updateReport]);
 
-  if (error || !status) {
-    return <main className="agata-lab"><div className="al-shell"><div className="al-masthead"><div className="al-brand"><span className="al-brand-mark">TH</span> TALKHINT <span className="al-brand-sep">/</span> ГОЛОСОВАЯ ЛАБОРАТОРИЯ</div><span className="al-dev-tag"><i /> DEV · ПОДГОТОВКА</span></div><div className="al-error" role="alert"><CircleAlert size={17} /><span>Не удалось получить данные voice bench: {error || "ответ сервера пустой"}.</span></div><button className="al-button" onClick={() => void load()}><RefreshCw size={14} /> Повторить</button></div></main>;
-  }
+  const startCall = async () => {
+    if (!status?.ready || !seriesId || starting || startLockRef.current || !isTerminal(report) ||
+        admissionUncertainRef.current || report?.requestOutcomeUnknown) return;
+    startLockRef.current = true;
+    sdkLiveRef.current = false;
+    setVoiceState("connecting");
+    setStarting(true);
+    setError("");
+    setNotice("");
+    let createdSessionId: string | null = null;
+    let admissionAttempted = false;
+    let probe = probeRef.current;
+    if (!probe || probeStateRef.current.state !== "running") {
+      localSignalsRef.current = [];
+      turnAnchorsRef.current = [];
+      sentTurnIdsRef.current = new Set();
+      localEpochRef.current = null;
+      lastAnchorReceivedAtRef.current = null;
+      latestAnchorKeyRef.current = null;
+      seenTurnKeysRef.current = [];
+      probe = new BrowserSignalProbe((next) => {
+        probeStateRef.current = next;
+        if (mountedRef.current) setProbeState(next);
+      }, receiveSignal);
+      probeRef.current = probe;
+      try {
+        await probe.start(300_000);
+      } catch (cause) {
+        setVoiceState("idle");
+        setError(cause instanceof Error ? cause.message : "Не удалось начать локальное измерение.");
+        startLockRef.current = false;
+        setStarting(false);
+        return;
+      }
+    }
+    if (probeStateRef.current.state !== "running") {
+      setVoiceState("idle");
+      setError(probeStateRef.current.error || "Локальная проверка сигнала должна работать перед платным запуском.");
+      startLockRef.current = false;
+      setStarting(false);
+      return;
+    }
+
+    const requestId = requestIdRef.current ?? crypto.randomUUID();
+    requestIdRef.current = requestId;
+    sessionStartedAtRef.current = performance.now();
+    try {
+      admissionAttempted = true;
+      const created = await readJson<{
+        id: string;
+        call: Record<string, unknown>;
+        agentId: string;
+        maxSeconds: number;
+        report: LiveSessionReport;
+      }>(await fetch(`${AGATA_LIVE_BASE}/sessions`, {
+        method: "POST",
+        credentials: "include",
+        headers: livePostHeaders,
+        body: JSON.stringify({ seriesId, variant, clientRequestId: requestId }),
+      }));
+
+      createdSessionId = created.id;
+      sessionIdRef.current = created.id;
+      requestIdRef.current = null;
+      admissionUncertainRef.current = false;
+      sentTurnIdsRef.current = new Set();
+      turnAnchorsRef.current = [];
+      joinedSentRef.current = false;
+      updateReport(created.report);
+
+      // Server event stream is opened before SDK starts; same-origin cookies only.
+      const stream = new EventSource(`${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(created.id)}/events`, { withCredentials: true });
+      eventSourceRef.current = stream;
+      stream.addEventListener("turn", (rawEvent) => {
+        try {
+          const data = JSON.parse((rawEvent as MessageEvent<string>).data) as {
+            turn?: unknown; responseId?: unknown; epoch?: unknown;
+          };
+          if (typeof data.turn !== "string" || data.turn.length > 80 ||
+              !Number.isSafeInteger(data.responseId) || !Number.isSafeInteger(data.epoch)) return;
+          const turnKey = `${data.turn}:${data.responseId}:${data.epoch}`;
+          if (seenTurnKeysRef.current.includes(turnKey)) return;
+          seenTurnKeysRef.current = [...seenTurnKeysRef.current, turnKey].slice(-64);
+          const receivedAtMs = performance.now();
+          const previousAnchorReceivedAtMs = lastAnchorReceivedAtRef.current;
+          if (latestAnchorKeyRef.current) {
+            turnAnchorsRef.current = turnAnchorsRef.current.map((item) =>
+              `${item.turn}:${item.responseId}:${item.epoch}` === latestAnchorKeyRef.current
+                ? { ...item, nextAnchorReceivedAtMs: receivedAtMs }
+                : item
+            );
+          }
+          const anchor: LiveTurnAnchor = {
+            turn: data.turn,
+            responseId: data.responseId as number,
+            epoch: data.epoch as number,
+            receivedAtMs,
+            localEpoch: localEpochRef.current,
+            sessionStartedAtMs: sessionStartedAtRef.current,
+            previousAnchorReceivedAtMs,
+          };
+          lastAnchorReceivedAtRef.current = receivedAtMs;
+          latestAnchorKeyRef.current = `${anchor.turn}:${anchor.responseId}:${anchor.epoch}`;
+          turnAnchorsRef.current = boundedTurns([...turnAnchorsRef.current, anchor]).slice(-MAX_BUFFERED_TURNS);
+          sendNewMarks();
+        } catch { /* Malformed or private event data is discarded. */ }
+      });
+      stream.onerror = () => {
+        if (mountedRef.current) setNotice("События временно недоступны; серверный отчёт продолжает обновляться.");
+      };
+
+      pollSession(created.id);
+      const client = new RetellClient({ key: "", fetch: savedRetellAdmission(created.call) });
+      const attachSdkAnalyzer = () => {
+        if (probeStateRef.current.sdkOutputAttached || probeStateRef.current.state !== "running") return;
+        const analyzer = sessionRef.current?.analyzerComponent?.analyser;
+        if (!analyzer || typeof analyzer.getFloatTimeDomainData !== "function") return;
+        try { probeRef.current?.attachSdkOutput(analyzer); } catch { /* Only a live analyser may establish a new signal epoch. */ }
+      };
+      const session: any = client.createWebCall({
+        agent_id: created.agentId,
+        transcript: false,
+        hooks: {
+          onStatus: (sdkStatus: string) => {
+            if (!mountedRef.current) return;
+            if (sdkStatus === "live") {
+              sdkLiveRef.current = true;
+              setVoiceState("listening");
+              if (!joinedSentRef.current) {
+                joinedSentRef.current = true;
+                void fetch(`${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(created.id)}/joined`, {
+                  method: "POST",
+                  credentials: "include",
+                  headers: livePostHeaders,
+                  body: "{}",
+                }).then((response) => readJson<{ joined: boolean }>(response)).catch(() => undefined);
+              }
+            }
+            if (sdkStatus === "ended") {
+              sdkLiveRef.current = false;
+              setVoiceState("idle");
+              if (!stoppingRef.current) void stopCall();
+            }
+          },
+          onError: (cause: unknown) => {
+            if (!mountedRef.current) return;
+            sdkLiveRef.current = false;
+            setVoiceState("idle");
+            setError(retellError(cause));
+            if (!stoppingRef.current) void stopCall();
+          },
+          onAgentStartTalking: () => { if (mountedRef.current && sdkLiveRef.current) setVoiceState("speaking"); },
+          onAgentStopTalking: () => { if (mountedRef.current && sdkLiveRef.current) setVoiceState("listening"); },
+          onAudio: () => attachSdkAnalyzer(),
+        },
+      });
+      sessionRef.current = session;
+      await session.ready;
+      attachSdkAnalyzer();
+      try {
+        if (typeof session.startAudioPlayback !== "function") throw new Error("PLAYBACK_CONTROL_UNAVAILABLE");
+        await session.startAudioPlayback();
+        setNotice(`Сессия ${created.id} создана. Реплики, если доступны, остаются только в памяти этой страницы.`);
+      } catch {
+        setNotice(`Сессия ${created.id} подключена. Нажмите «Включить звук», чтобы разрешить воспроизведение.`);
+      }
+    } catch (cause) {
+      const isKnownAdmission = createdSessionId !== null;
+      const failure = cause as { status?: number; code?: string };
+      const definitelyRejected = admissionAttempted && !isKnownAdmission &&
+        (failure.code === "AGATA_LAB_ADMISSION_REJECTED" ||
+          (failure.status !== undefined && failure.status >= 400 && failure.status < 500 &&
+            failure.code !== "AGATA_LAB_ADMISSION_ALREADY_ATTEMPTED"));
+      if (definitelyRejected) {
+        admissionUncertainRef.current = false; requestIdRef.current = null;
+        stopLocal("error");
+        setError(cause instanceof Error ? cause.message : "Запуск отклонён сервером до нового разговора.");
+      } else if (admissionAttempted && !isKnownAdmission) {
+        admissionUncertainRef.current = true;
+        setVoiceState("idle");
+        stopLocal("error");
+        setError(`${cause instanceof Error ? cause.message : "Запрос сессии не подтверждён."} Неизвестный результат платного допуска; повтор заблокирован.`);
+      } else {
+        setVoiceState("idle");
+        setError(cause instanceof Error ? cause.message : retellError(cause));
+        if (createdSessionId) {
+          try {
+            const stoppedReport = await requestCloudStop(createdSessionId);
+            updateReport(stoppedReport);
+            if (isTerminal(stoppedReport)) sessionIdRef.current = null;
+          } catch {
+            setError((current) => `${current} Серверную остановку подтвердить не удалось.`);
+          }
+          stopLocal("error");
+        }
+      }
+    } finally {
+      startLockRef.current = false;
+      if (mountedRef.current) setStarting(false);
+    }
+  };
+
+  const stopCall = useCallback(async () => {
+    const id = sessionIdRef.current;
+    if (!id || stoppingRef.current) return;
+    stoppingRef.current = true;
+    setStopping(true);
+    setError("");
+    eventSourceRef.current?.close();
+    eventSourceRef.current = null;
+    sdkLiveRef.current = false;
+    setVoiceState("idle");
+    const sdkSession = sessionRef.current;
+    sessionRef.current = null;
+    try { await sdkSession?.end?.(); } catch { /* Continue with authoritative cloud stop. */ }
+    probeRef.current?.stop("owner_stop");
+    try {
+      const stoppedReport = await requestCloudStop(id);
+      updateReport(stoppedReport);
+      if (isTerminal(stoppedReport)) {
+        sessionIdRef.current = null;
+        requestIdRef.current = null;
+        setNotice("Сервер подтвердил остановку.");
+      } else {
+        setError("Сервер ещё не подтвердил завершение. Остановка остаётся доступной для повтора.");
+      }
+    } catch (cause) {
+      setError(`Остановка не подтверждена: ${cause instanceof Error ? cause.message : "ошибка запроса"}`);
+    } finally {
+      stoppingRef.current = false;
+      if (mountedRef.current) setStopping(false);
+    }
+  }, [requestCloudStop, updateReport]);
+
+  const playAudio = () => {
+    try {
+      const play = sessionRef.current?.startAudioPlayback;
+      if (typeof play !== "function") {
+        setError("SDK не предоставляет включение воспроизведения в текущем состоянии.");
+        return;
+      }
+      const result = play.call(sessionRef.current);
+      if (result?.then) void result.then(() => setNotice("Воспроизведение включено.")).catch((cause: unknown) => setError(retellError(cause)));
+      else setNotice("Команда включения воспроизведения отправлена.");
+    } catch (cause) {
+      setError(retellError(cause));
+    }
+  };
+
+  const active = !isTerminal(report);
+  const allTurns = report?.turns ?? [];
+  const selectedStatistics = Array.isArray(report?.statistics)
+    ? (report.statistics as Array<{
+      variant: LiveVariant;
+      attempted: number;
+      measured: number;
+      warmups: number;
+      failed: number;
+      unmeasured: number;
+      mixedMethods?: boolean;
+      medianMs: number | null;
+      worstMs: number | null;
+      p95: null;
+      enoughForPlannedSample: boolean;
+    }>).find((item) => item.variant === report?.variant)
+    : undefined;
+  const budget = status?.commonBudget;
+  const committed = status?.series?.committedUsd ?? budget?.committedUsd;
+  const available = status?.series?.availableUsd ?? budget?.availableUsd;
+
+  if (loading) return <main className="agata-lab"><div className="al-shell"><header className="al-masthead"><div className="al-brand"><span className="al-brand-mark">TH</span> TALKHINT <span className="al-brand-sep">/</span> LIVE VOICE LAB</div><span className="al-dev-tag"><i /> DEV · LIVE A/B</span></header><div className="al-loading" aria-label="Загрузка live-статуса"><div className="al-skeleton" /><div className="al-skeleton large" /></div></div></main>;
 
   return (
     <main className="agata-lab">
       <div className="al-shell">
         <header className="al-masthead">
-          <div className="al-brand"><span className="al-brand-mark">TH</span> TALKHINT <span className="al-brand-sep">/</span> ГОЛОСОВАЯ ЛАБОРАТОРИЯ</div>
+          <div className="al-brand"><span className="al-brand-mark">TH</span> TALKHINT <span className="al-brand-sep">/</span> LIVE VOICE LAB</div>
           <div className="al-top-actions">
-            <span className="al-dev-tag"><i /> DEV · ПОДГОТОВКА</span>
-            <button className="al-button small" onClick={() => void load()} aria-label="Обновить статус"><RefreshCw size={14} /> Обновить</button>
+            <span className="al-dev-tag"><i /> DEV · OWNER ONLY</span>
+            <button className="al-button small" type="button" onClick={() => void loadStatus()}><RefreshCw size={14} /> Обновить</button>
           </div>
         </header>
 
+        {error && <div className="al-error" role="alert"><CircleAlert size={17} /><span>{error}</span></div>}
+        {notice && <p className="al-notice" role="status">{notice}</p>}
+
+        {!status?.ready && (
+          <section className="al-alert" aria-live="polite" style={{ marginTop: 20 }}>
+            <AlertTriangle className="al-alert-icon" size={19} />
+            <div>
+              <strong>Live-запуск пока не готов.</strong>
+              <p>{status?.error || "Сервер не сообщил причину готовности."} Настройка выполняется отдельно; эта страница не меняет конфигурацию.</p>
+              <button className="al-button" type="button" onClick={() => void loadStatus()}><RefreshCw size={14} /> Обновить готовность</button>
+            </div>
+          </section>
+        )}
+
         <section className="al-hero">
           <div>
-            <p className="al-eyebrow">Подготовка к независимой проверке</p>
-            <h1>Сначала доказательства.<br />Потом сравнение.</h1>
-            <p className="al-hero-copy">Бесплатный этап подготовки для будущего A/B voice bench. Здесь проверяется снимок конфигурации и собирается протокол — реальных звонков и измерений задержки пока нет.</p>
+            <p className="al-eyebrow">TalkHint · живая проверка голоса</p>
+            <h1>Сравните на слух.<br />Без лишней подготовки.</h1>
+            <p className="al-hero-copy">A — исходная Агата. B — быстрая передача ответа, меньше инструментов для приветствия и другая чувствительность перебивания. Модель и голос те же. Инструменты работают на тестовых данных: реальных поручений и изменений памяти не будет. Результат сравниваем на слух.</p>
           </div>
           <aside className="al-hero-aside">
-            <span className="al-aside-label">Текущий этап</span>
-            <strong className="al-aside-value">Офлайн-подготовка</strong>
-            <span className="al-aside-note">Платный запуск закрыт. Настройки B — только локальный черновик.</span>
+            <span className="al-aside-label">Серверная сцена</span>
+            <strong className="al-aside-value">{status?.scene?.length ? status.scene.join(" · ") : "Не сообщена"}</strong>
+            <span className="al-aside-note">{status?.model || "Модель не сообщена"} · {status?.voice || "голос не сообщён"}</span>
           </aside>
         </section>
 
-        <section className="al-alert" aria-label="Запуск недоступен">
-          <AlertTriangle className="al-alert-icon" size={19} />
-          <div>
-            <strong>Запуск сейчас недоступен — и не имитируется.</strong>
-            <p>Нужны исполняемый эталон A, отдельно утверждённый бюджет и подключение выбранного приблизительного аудиозамера к живой сессии. Проверка микрофона ниже не заменяет эти шаги. До этого live-сессии не создаются; экран не запускает SDK и не обращается к production.</p>
-          </div>
-        </section>
-
         <div className="al-main-grid">
-          <section className="al-card">
+          <section className="al-card" aria-label="Запуск live A/B">
             <div className="al-card-head">
-              <div><span className="al-section-number">01 / СНИМОК</span><h2>Что именно будет проверяться</h2><p>Значения ниже получены из текущего статуса сервера. Пустые или отсутствующие данные не заменяются предположениями.</p></div>
-              <FileCheck2 size={19} color="#68836e" />
+              <div><span className="al-section-number">LIVE · ВЫЗОВЫ</span><h2>Выберите следующий вариант</h2><p>Переключение применяется только к следующему вызову. Во время активной сессии выбор заблокирован.</p></div>
+              <Mic size={19} color="#68836e" />
             </div>
             <div className="al-card-content">
-              <div className="al-snapshot">
-                <div className="al-snapshot-cell"><label>Production commit</label><strong>{display(status.production?.commit)}</strong></div>
-                <div className="al-snapshot-cell"><label>Source hash</label><strong>{display(status.production?.sourceHash)}</strong></div>
-                <div className="al-snapshot-cell"><label>Agent ID</label><strong>{display(status.production?.agentId)}</strong></div>
-                <div className="al-snapshot-cell"><label>Config hash</label><strong>{display(status.production?.configHash)}</strong></div>
-                <div className="al-snapshot-cell"><label>Snapshot проверен</label><strong>{timeLabel(status.production?.verifiedAt)}</strong></div>
-                <div className="al-snapshot-cell"><label>Модель / голос</label><strong>{display(status.model)} / {display(status.voice)}</strong></div>
-              </div>
-              <div className={`al-baseline ${baselineReady ? "" : "pending"}`}>
-                {baselineReady ? <ShieldCheck size={16} /> : <CircleAlert size={16} />}
-                <span><strong>Baseline {baselineReady ? "подтверждён" : "ещё не подтверждён"}</strong>{baselineReady ? " — по ответу сервера." : " — сначала устраните расхождения ниже."}</span>
-              </div>
-              {baselineIssues.length > 0 && <ul className="al-issues">{baselineIssues.map((issue, index) => <li key={`${index}-${issue}`}>{issue}</li>)}</ul>}
-              <div className="al-compile-prep">
-                <div className="al-compile-copy">
-                  <span className="al-section-number">БЕСПЛАТНО · БЕЗ ИСПОЛНЕНИЯ</span>
-                  <strong>Подготовить снимок baseline</strong>
-                  <p>Компилирует provider + bridge из зафиксированного опубликованного Git commit. Исходник не исполняется; провайдеры не вызываются, рабочее дерево не меняется.</p>
-                </div>
-                <button className="al-button primary" type="button" onClick={() => void prepareBaseline()} disabled={compilationBusy}>
-                  <FileCheck2 size={15} />{compilationBusy ? "Компилируем…" : "Подготовить бесплатно"}
-                </button>
-                {(compilation?.compiling || preparingBaseline) && <div className="al-compile-progress" role="status">Сборка замороженного исходника. Выполнение, установка агента и платные вызовы не производятся.</div>}
-                {compilation?.error && !preparingBaseline && <div className="al-compile-error" role="alert"><CircleAlert size={15} />{compilation.error}</div>}
-                {compilationManifest && (
-                  <div className="al-manifest">
-                    <div className="al-manifest-heading"><strong>Результат компиляции</strong><span>не является baseline-ready</span></div>
-                    <div className="al-manifest-grid">
-                      <div><label>Frozen commit</label><strong>{display(compilationManifest.commit)}</strong></div>
-                      <div><label>Closure hash</label><strong>{display(compilationManifest.closureHash)}</strong></div>
-                      <div><label>Code hash</label><strong>{display(compilationManifest.codeHash)}</strong></div>
-                      <div><label>Размер</label><strong>{typeof compilationManifest.bytes === "number" ? `${compilationManifest.bytes.toLocaleString("ru-RU")} байт` : "не подтверждено"}</strong></div>
-                      <div><label>Файлы</label><strong>{compilationManifest.files?.length ?? 0}</strong></div>
-                      <div><label>Пакеты</label><strong>{compilationManifest.packages?.length ?? 0}</strong></div>
-                      <div><label>Исполнение установлено</label><strong>{String(compilationManifest.executionInstalled ?? "не подтверждено")}</strong></div>
-                      <div><label>Эквивалент production</label><strong>{String(compilationManifest.productionEquivalent ?? "не подтверждено")}</strong></div>
-                    </div>
-                    {compilationManifest.note && <p className="al-manifest-note">{compilationManifest.note}</p>}
-                    <details className="al-method-details">
-                      <summary>Полный manifest</summary>
-                      <pre className="al-manifest-json">{formatJson(compilationManifest)}</pre>
-                    </details>
-                    <p className="al-compile-boundary">Компиляция — только подготовка. Она не подтверждает live baseline, не устанавливает изолированное исполнение и не означает настройку production-агента или одобрение оплаты.</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="al-card">
-            <div className="al-card-head">
-              <div><span className="al-section-number">02 / ВАРИАНТЫ</span><h2>Выберите A или B</h2><p>Выбор влияет только на выделение в этом браузере. Не меняет серверную конфигурацию.</p></div>
-              <SlidersHorizontal size={18} color="#68836e" />
-            </div>
-            <div className="al-card-content">
-              <div className="al-variants" role="group" aria-label="Локальный выбор варианта">
-                <button type="button" className="al-variant" aria-pressed={selectedVariant === "A"} onClick={() => setSelectedVariant("A")}>
-                  <span className="al-variant-label">Вариант A <small>{variantA?.id ?? "нет данных"}</small></span>
-                  <span className="al-variant-name">{variantA?.label ?? "Baseline из ответа сервера"}</span>
-                </button>
-                <button type="button" className="al-variant" aria-pressed={selectedVariant === "B"} onClick={() => setSelectedVariant("B")}>
-                  <span className="al-variant-label">Вариант B <small>{variantB?.id ?? "нет данных"}</small></span>
-                  <span className="al-variant-name">{variantB?.label ?? "Кандидат · черновик переключателей"}</span>
-                </button>
-              </div>
-              <div className="al-switch-list" aria-label="Переключатели варианта B">
-                {SWITCHES.map((item) => (
-                  <div className="al-switch-row" key={item.key}>
-                    <div><strong>{item.label}</strong><small>{item.note}</small></div>
-                    <button
-                      type="button"
-                      className="al-toggle"
-                      role="switch"
-                      aria-checked={!!switchDraft[item.key]}
-                      aria-label={`${item.label}: ${switchDraft[item.key] ? "включён" : "выключен"} в локальном черновике`}
-                      onClick={() => toggleDraft(item.key)}
-                    />
-                  </div>
+              <div className="al-variants" role="radiogroup" aria-label="Вариант следующего вызова">
+                {(["A", "B"] as const).map((choice) => (
+                  <button key={choice} type="button" role="radio" aria-checked={variant === choice} aria-pressed={variant === choice}
+                    className="al-variant" disabled={active || starting} onClick={() => setVariant(choice)}>
+                    <span className="al-variant-label">{choice}<small>{choice === "A" ? "BASELINE" : "LOW · TEST"}</small></span>
+                    <span className="al-variant-name">{choice === "A" ? "Текущий baseline · Retell sensitivity 0.85" : "Low reasoning · delivery, prompt и Retell test"}</span>
+                  </button>
                 ))}
               </div>
-              <div className="al-local-note"><ShieldCheck size={14} /> Черновик B сохранён только в состоянии страницы; не применён к серверу или production.</div>
-              <p className="al-notice" role="status">{notice}</p>
-            </div>
-          </section>
-        </div>
 
-        <div className="al-lower-grid">
-          <section className="al-card">
-            <div className="al-card-head"><div><span className="al-section-number">03 / ПРОТОКОЛ</span><h2>Как не получить оптимистичные цифры</h2><p>Подготовительные условия для воспроизводимого и независимого измерения.</p></div><Headphones size={19} color="#68836e" /></div>
-            <div className="al-card-content">
-              <ol className="al-protocol-list">{protocolSteps.map((step) => <li key={step}>{step}</li>)}</ol>
-              {protocolError ? <div className="al-error" role="status"><CircleAlert size={16} /> Протокол сервера недоступен: {protocolError}.</div> : (
-                <details className="al-protocol-raw"><summary>Посмотреть JSON протокола с сервера</summary><pre>{formatJson(protocol)}</pre></details>
-              )}
-            </div>
-          </section>
-
-          <section className="al-card">
-            <div className="al-card-head"><div><span className="al-section-number">04 / ГОТОВНОСТЬ</span><h2>Измерения ещё не проводились</h2><p>Состояние и ограничения — фактические поля текущего серверного ответа.</p></div><ShieldCheck size={19} color="#68836e" /></div>
-            <div className="al-card-content">
-              <div className="al-readiness">
-                <div className={`al-ready-line ${baselineReady ? "ready" : ""}`}><CircleAlert size={15} /><div><strong>Baseline</strong><span>{baselineReady ? "Сервер сообщил готовность." : "Не подтверждён."}</span></div></div>
-                <div className={`al-ready-line ${paidEnabled ? "ready" : ""}`}><CircleAlert size={15} /><div><strong>Платный бюджет</strong><span>{paidEnabled ? "Флаг сервера разрешает paid-сценарий; это не является отдельным одобрением бюджета." : "Отключён серверным флагом; требуется отдельное одобрение бюджета."}</span></div></div>
-                <div className="al-ready-line"><CircleAlert size={15} /><div><strong>Первая слышимая реплика</strong><span>Серверный статус: {status.measurement?.firstAudible ?? "не подтверждено"}. Локальная проба его не меняет; выбор владельца не является доказательством.</span></div></div>
-                <div className={`al-ready-line ${!recordingEnabled ? "ready" : ""}`}><CircleAlert size={15} /><div><strong>Запись</strong><span>{recordingEnabled ? "Сервер сообщает recording=true; эта страница запись не запускает. Выбранный локальный метод — без записи." : "Сервер сообщает recording=false. Локальный метод также не записывает и не сохраняет аудио."}</span></div></div>
+              <div className="al-snapshot" style={{ marginTop: 14 }}>
+                <div className="al-snapshot-cell"><label>Лимит серии</label><strong>${SERIES_CAP_USD.toFixed(2)} максимум · Retell + gpt-6-sol</strong></div>
+                <div className="al-snapshot-cell"><label>Общий дневной лимит</label><strong>{money(budget?.limitUsd ?? status?.dailyLimitUsd)}</strong></div>
+                <div className="al-snapshot-cell"><label>Учтено и зарезервировано</label><strong>{money(committed)}</strong></div>
+                <div className="al-snapshot-cell"><label>Доступно · min серии / дня</label><strong>{money(available)}</strong></div>
+                <div className="al-snapshot-cell"><label>Резерв / модель</label><strong>Отдельно не сообщён · модель: ожидает подтверждения ({money(report?.modelUnknownUsd)}, не счёт)</strong></div>
               </div>
-              <div className="al-no-results"><Headphones size={17} /><div><strong>Live latency results: нет</strong><p>Не отображаем выдуманные задержки, транскрипты или сессии. Достоверные результаты появятся только после отдельного согласования и завершённой измерительной серии.</p></div></div>
-              <div className="al-session-empty">Сессий в ответе сервера: {sessions.length}. Никакие аудиосессии не запускаются автоматически.</div>
-              <button className="al-button primary" type="button" disabled={!canStart} title="Недоступно до одобрения baseline, бюджета и измерения первой слышимой реплики">
-                Запуск недоступен до одобрения
-              </button>
+
+              <label className="al-local-note" style={{ alignItems: "flex-start", color: "#596c60", fontSize: 11 }}>
+                <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!!seriesId || active || approving || starting} />
+                <span>Я согласен на платную серию с общим жёстким лимитом $2.00, включая Retell и gpt-6-sol. Это не одобряет дополнительные расходы и не повышает общий лимит $5/день.</span>
+              </label>
+
+              <div className="al-probe-status" role="status" aria-live="polite" style={{ marginTop: 14 }}>
+                <span className="al-probe-status-dot" />
+                <strong>Звонок:</strong>
+                <span>{voiceState === "speaking" ? "собеседник говорит" : voiceState === "listening" ? "слушает" : voiceState === "connecting" ? "подключение" : "не активен"}</span>
+                <span aria-hidden="true">·</span>
+                <strong>Локальный анализ без записи:</strong>
+                <span>{probeState.state === "running" ? "работает" : probeState.state === "requesting" ? "запрашивает микрофон" : probeState.state === "error" ? probeState.error : "запустится перед платным вызовом"}</span>
+                {probeState.inputDbfs !== null && <span>{probeState.inputDbfs.toFixed(1)} dBFS</span>}
+              </div>
+              <div className="al-probe-controls">
+                {!seriesId ? (
+                  <button className="al-button primary" type="button" onClick={() => void approveSeries()} disabled={!status?.ready || !consent || approving || seriesUncertainRef.current}>
+                    <Check size={15} />{approving ? "Фиксируем лимит…" : "Подтвердить лимит $2 и создать серию"}
+                  </button>
+                ) : (
+                  <button className="al-button primary" type="button" onClick={() => void startCall()} disabled={!status?.ready || active || starting || admissionUncertainRef.current || report?.requestOutcomeUnknown || available !== undefined && available <= 0}>
+                    <Mic size={15} />{starting ? "Подключаем…" : `Начать вариант ${variant}`}
+                  </button>
+                )}
+                {active && <button className="al-button" type="button" onClick={() => void stopCall()} disabled={stopping}><Square size={14} />{stopping ? "Останавливаем…" : "Остановить"}</button>}
+                {active && <button className="al-button" type="button" onClick={playAudio}><Volume2 size={15} />Включить звук</button>}
+              </div>
+              {admissionUncertainRef.current && <p className="al-probe-error">Результат платного допуска неизвестен. Повторный вызов заблокирован; сначала обновите страницу и проверьте серверное состояние.</p>}
+              {report?.requestOutcomeUnknown && <p className="al-probe-error">Сервер сообщил о неопределённом результате платного запроса. Новый допуск заблокирован.</p>}
+              {seriesUncertainRef.current && <p className="al-probe-error">Результат создания серии неизвестен. Повторное подтверждение заблокировано.</p>}
+              <p className="al-footer-copy">Локальный измеритель не записывает и не отправляет аудио. Разговорный аудиопоток передаётся Retell, текст — чат-модели. T0/T5 — приблизительные сигнальные оценки, не физическая задержка первого слышимого слова.</p>
+            </div>
+          </section>
+
+          <section className="al-card" aria-label="Отчёт live-сессии">
+            <div className="al-card-head">
+              <div><span className="al-section-number">ОТЧЁТ СЕРВЕРА</span><h2>{report ? `Вариант ${report.variant} · ${report.state}` : "Пока нет вызова"}</h2><p>Текст ответа показывается только в памяти этой страницы и не входит в локальные измерения.</p></div>
+              {report && <button className="al-button small" type="button" onClick={() => exportReport(report)} aria-label="Скачать отчёт"><Download size={14} /> JSON</button>}
+            </div>
+            <div className="al-card-content">
+              {report ? <>
+                <div className="al-snapshot">
+                  <div className="al-snapshot-cell"><label>Сессия</label><strong>{report.id}</strong></div>
+                  <div className="al-snapshot-cell"><label>Расход подтверждён</label><strong>{money(report.committedUsd)}</strong></div>
+                  <div className="al-snapshot-cell"><label>Неизвестная стоимость модели</label><strong>{money(report.modelUnknownUsd)}</strong></div>
+                  <div className="al-snapshot-cell"><label>Худший T0 → T5</label><strong>{typeof selectedStatistics?.worstMs === "number" ? `${selectedStatistics.worstMs.toFixed(0)} мс · приблизительно` : "нет измерения"}</strong></div>
+                  <div className="al-snapshot-cell"><label>Медиана T0 → T5</label><strong>{typeof selectedStatistics?.medianMs === "number" ? `${selectedStatistics.medianMs.toFixed(0)} мс · приблизительно` : "нет измерения"}</strong></div>
+                  <div className="al-snapshot-cell"><label>Выборка варианта</label><strong>{selectedStatistics ? `${selectedStatistics.measured}/${selectedStatistics.attempted} измерено · ${selectedStatistics.warmups} warmup` : "статистика не сообщена"}</strong></div>
+                  <div className="al-snapshot-cell"><label>Без измерения / сбои</label><strong>{selectedStatistics ? `${selectedStatistics.unmeasured} без пары · ${selectedStatistics.failed} сбоев` : "не сообщено"}</strong></div>
+                </div>
+                {report.lastReply && <div className="al-session-empty" style={{ marginTop: 12 }}><strong>Последний ответ · только временно</strong><p>{report.lastReply}</p></div>}
+                {report.turns.length === 0 && <div className="al-session-empty">Сервер ещё не сообщил реплики.</div>}
+                {report.turns.map((turn) => (
+                  <div className="al-baseline" key={`${turn.turn}-${turn.responseId}`} style={{ marginTop: 9 }}>
+                    <span><strong>{turn.outcome}{turn.warmup ? " · warmup" : ""}</strong> · реплика {turn.turn} · T0/T5: {turn.marks.some((mark) => mark.point === "T0") ? "T0 " : "— "} / {turn.marks.some((mark) => mark.point === "T5") ? "T5" : "—"}</span>
+                  </div>
+                ))}
+              </> : <div className="al-session-empty">Подтвердите лимит серии, затем выберите A или B и начните вызов.</div>}
             </div>
           </section>
         </div>
-
-        <LocalSignalPreflight />
-
-        <section className="al-card al-blockers">
-          <div className="al-card-head"><div><span className="al-section-number">06 / БЛОКИРУЮЩИЕ УСЛОВИЯ</span><h2>Что мешает перейти к серии</h2></div><span className="al-stage-tag">{blockers.length} из статуса</span></div>
-          {blockers.length ? <ul className="al-blocker-list">{blockers.map((blocker, index) => <li key={`${index}-${blocker}`}><AlertTriangle size={14} />{blocker}</li>)}</ul> : <div className="al-blockers-clear">Сервер не вернул blockers. Это само по себе не подтверждает бюджет, baseline или измерение первой слышимой реплики.</div>}
-        </section>
-
-        <footer className="al-footer">
-          <p className="al-footer-copy">Это бесплатная подготовка, а не завершённое сравнение и не доказательство готовности к live. Микрофонная проба приблизительная и без записи; тон только по нажатию. Без ключей, автоматических сессий и вызовов production. Любое последующее платное измерение требует отдельного согласования.</p>
-          <button className="al-button" type="button" onClick={() => void downloadReport()} disabled={downloading}><Download size={15} />{downloading ? "Получаем отчёт…" : "Скачать фактический JSON-отчёт"}</button>
-        </footer>
-        {notice && <p className="al-notice" role="status">{notice}</p>}
       </div>
     </main>
   );

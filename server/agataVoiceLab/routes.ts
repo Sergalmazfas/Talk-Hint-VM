@@ -2,6 +2,7 @@ import express, { type Express, type RequestHandler } from "express";
 import { requireBenchmarkAdmin } from "../benchmark/adminGate";
 import { VoiceLabReadiness, voiceLabDevOnly } from "./readiness";
 import { voiceLabProtocol } from "./protocol";
+import { registerVoiceLiveRoutes } from "./liveRoutes";
 
 export const VOICE_LAB_BASE = "/api/admin/agata-voice-lab";
 export function registerAgataVoiceLabRoutes(app: Express, readiness = new VoiceLabReadiness(),
@@ -11,6 +12,7 @@ export function registerAgataVoiceLabRoutes(app: Express, readiness = new VoiceL
     if (!voiceLabDevOnly()) return res.sendStatus(404);
     next();
   }, gate);
+  registerVoiceLiveRoutes(app);
   const handle = (fn: () => unknown | Promise<unknown>): RequestHandler => async (_req, res) => {
     try { res.json(await fn()); }
     catch { res.status(503).json({ error: "VOICE_LAB_PREFLIGHT_UNAVAILABLE" }); }

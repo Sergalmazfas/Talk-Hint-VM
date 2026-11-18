@@ -158,7 +158,9 @@ export class BrowserSignalProbe {
   }
   private publish() { this.notify({ ...this.sample }); }
   /** Must be called from an explicit owner gesture. Auto-stops after 12 s. */
-  async start() {
+  async start(maxMilliseconds = 12_000) {
+    if (!Number.isSafeInteger(maxMilliseconds) || maxMilliseconds < 12_000 || maxMilliseconds > 300_000)
+      throw Error("AUDIO_PROBE_DURATION_INVALID");
     if (["running", "requesting"].includes(this.sample.state)) return;
     const gen = ++this.generation;
     this.sample = { state: "requesting", inputDbfs: null, estimatedSpeechEnds: 0,
@@ -203,7 +205,7 @@ export class BrowserSignalProbe {
           this.frame = this.env.raf(tick);
         } catch { this.fail(); }
       };
-      this.timer = this.env.timer(() => this.stop("timeout_12s"), 12_000);
+      this.timer = this.env.timer(() => this.stop(maxMilliseconds === 12_000 ? "timeout_12s" : "session_limit"), maxMilliseconds);
       this.frame = this.env.raf(tick);
     } catch (cause) {
       if (gen !== this.generation) return;

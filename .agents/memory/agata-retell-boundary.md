@@ -53,6 +53,17 @@ chat response lacked usage and could not honestly be priced at zero.
 and distinguish provider-reported cost, conservative holds, and actual invoices.
 Do not repeat paid tests blindly when a request is interrupted or unaccounted for.
 
+Retell can restore its default post-call analysis model when creating a clone,
+even if the create request explicitly sent a null analysis model. A successful
+create response therefore does not prove that analysis is disabled.
+
+**Why:** provisioning isolated voice-lab clones returned the default analysis
+model; a separate narrowly scoped null PATCH followed by Get Agent cleared it.
+
+**How to apply:** verify the resulting clone. If needed, clear only that clone's
+analysis fields after verifying its dedicated name, engine and remaining
+settings. Never apply this repair to a shared or production agent implicitly.
+
 A reported round does not prove an interrupted multi-round generation is fully
 priced: a later request may already be in flight without usage.
 
