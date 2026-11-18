@@ -1,10 +1,18 @@
 export const voiceLabProtocol = {
-  revision: 1,
+  revision: 2,
   scope: "Dev only; no production agents, calls, tools or automatic audio recording",
   status: "preparation; live execution not implemented or approved",
   model: "gpt-6-sol",
   voice: "retell-Merritt",
   languages: ["ru", "es", "en"],
+  measurementDecision: {
+    ownerApproved: "signal_estimate_without_recording",
+    recordingAllowed: false,
+    label: "Приблизительно: конец входного сигнала → начало принимаемого аудиосигнала",
+    firstPhysicalWordVerified: false,
+    physicalUncertaintyMs: null,
+    note: "No recording approval and no paid-test approval. Local preflight is not an A/B sample.",
+  },
   points: [
     { id: "T0", clock: "client", event: "speech_end", source: "local signal/VAD; not ASR final",
       limitation: "Threshold method, output latency and uncertainty must be reported." },

@@ -18,6 +18,14 @@ export function registerAgataVoiceLabRoutes(app: Express, readiness = new VoiceL
   app.get(`${VOICE_LAB_BASE}/status`, handle(() => readiness.status()));
   app.get(`${VOICE_LAB_BASE}/protocol`, handle(() => voiceLabProtocol));
   app.get(`${VOICE_LAB_BASE}/report`, handle(() => readiness.report()));
+  app.post(`${VOICE_LAB_BASE}/prepare-baseline`, express.json({ limit: "8kb" }), async (req, res) => {
+    if (req.get("X-Agata-Voice-Lab") !== "1" || !req.is("application/json"))
+      return res.status(403).json({ error: "VOICE_LAB_REQUEST_HEADER_REQUIRED" });
+    if (!req.body || Array.isArray(req.body) || typeof req.body !== "object" || Object.keys(req.body).length)
+      return res.status(400).json({ error: "VOICE_LAB_EMPTY_BODY_REQUIRED" });
+    try { res.json({ manifest: await readiness.prepareBaseline() }); }
+    catch { res.status(503).json({ error: "VOICE_LAB_BASELINE_COMPILE_UNAVAILABLE" }); }
+  });
   app.post(`${VOICE_LAB_BASE}/start`, express.json({ limit: "8kb" }), (req, res) => {
     if (req.get("X-Agata-Voice-Lab") !== "1" || !req.is("application/json"))
       return res.status(403).json({ error: "VOICE_LAB_REQUEST_HEADER_REQUIRED" });

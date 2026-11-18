@@ -5,6 +5,7 @@ import { DEFAULT_SWITCHES } from "./candidate";
 import { voiceLabProtocol } from "./protocol";
 import { summarizeVoiceTurns } from "./metrics";
 import { initialContract } from "../chatLab/snapshots";
+import { BaselinePreparation } from "./freeze";
 
 export const voiceLabDevOnly = () =>
   process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1";
@@ -16,7 +17,9 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
  * an env flag change, or an old voice/text-lab approval.
  */
 export class VoiceLabReadiness {
-  constructor(private source: SourceReader = path => readFile(path, "utf8")) {}
+  constructor(private source: SourceReader = path => readFile(path, "utf8"),
+    private preparation = new BaselinePreparation()) {}
+  async prepareBaseline() { return this.preparation.prepare(); }
   async status() {
     const sources = await Promise.all(Object.entries(publishedBaseline.sources).map(async ([path, expected]) => {
       try {
@@ -30,10 +33,10 @@ export class VoiceLabReadiness {
       production: publishedBaseline,
       baseline: {
         ready: false,
+        compilation: this.preparation.status(),
         issues: [
           ...(changed.length ? [`Dev differs from the published snapshot in ${changed.length} checked source files.`] : []),
-          "Frozen executable A and isolated sandbox bridge are not installed yet; hashes alone are not a production copy.",
-          "Production search-tool availability has not been verified.",
+          "Frozen source may be compiled separately; executable A and isolated sandbox bridge are not installed yet. Compilation alone is not a production copy.",
         ],
         sources, sourceSet: "22 checked files, not a complete dependency-closure attestation",
       },
@@ -53,6 +56,10 @@ export class VoiceLabReadiness {
       },
       measurement: {
         firstAudible: "not_verified", recording: false,
+        ownerSelectedMethod: voiceLabProtocol.measurementDecision.ownerApproved,
+        ownerApprovedApproximation: true,
+        firstPhysicalWordVerified: false,
+        physicalUncertaintyMs: null,
         availableSdkSignals: ["agent_start_talking (technical only)", "output AnalyserNode (received audio estimate)"],
         physicalPlayback: "Not observed. Browser output latency, echo and hardware route are not calibrated.",
       },

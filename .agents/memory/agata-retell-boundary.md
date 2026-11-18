@@ -3,6 +3,16 @@ name: Agata Retell transport and admission pitfalls
 description: Owner's staged Retell voice-chat decision and provider behaviors verified during Dev admission
 ---
 
+Для A/B-стенда владелец выбрал «Без записи, приблизительный замер».
+Измерять входной/выходной аудиосигнал; не выдавать событие talking или
+появление пакетов за фактическое первое слышимое слово в динамике.
+
+**Why:** SDK не даёт доказательства физического воспроизведения; владелец
+выбрал приблизительную оценку без разрешения записи.
+
+**How to apply:** Явно отмечать метод и ограничения; локальный тестовый тон
+не считать ответом Агаты. Выбор метода не разрешает платные пробы.
+
 Agata replaces the Orb voice transport, not the chat brain. Keep a separate Retell
 Merritt agent per environment, same chat history/tools, and no changes to Katya.
 Server Dev/report comes first. An explicitly approved native delta can be pushed

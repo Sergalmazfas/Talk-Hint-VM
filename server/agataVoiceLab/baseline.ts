@@ -26,7 +26,8 @@ export const publishedBaseline = {
   flags: {
     source: "Production environment inspection: these four names are absent as env and secrets; source defaults apply.",
     readableAnswers: true, tables: true, memoryWrites: true, documentRecognition: true,
-    places: "Production key availability not inspected; do not assume search is supplied.",
+    places: true,
+    placesEvidence: "Production secret-existence inspection 2026-11-18: GOOGLE_SERVICE_ACCOUNT_JSON exists; GOOGLE_MAPS_API_KEY absent. No values read and no Places requests made.",
   },
   sources: {
     "server/chat/provider.ts": "3eac59be8d61534275bd42c92f2c28c329442d9736110233297ba90d7bb9505c",
