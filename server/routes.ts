@@ -443,6 +443,10 @@ export async function registerRoutes(
   await import("./voiceLab/routes").then(({ registerVoiceLabRoutes }) => registerVoiceLabRoutes(app));
   const { registerSecretaryLabRoutes } = await import("./secretaryLab/routes");
   const { secretaryLab, secretaryLabReadiness } = await import("./secretaryLab/runtime");
+  if (process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1") {
+    const { registerChatLabRoutes } = await import("./chatLab/routes");
+    registerChatLabRoutes(app);
+  }
   registerSecretaryLabRoutes(app, secretaryLab, secretaryLabReadiness);
   if (process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1") {
     const { liveEngineLab, liveEngineReadiness } = await import("./secretaryLab/liveEngine");

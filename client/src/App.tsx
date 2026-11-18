@@ -22,6 +22,7 @@ import SecretaryLab from "@/pages/secretary-lab";
 import Rehearsal from "@/pages/rehearsal";
 import VoiceLab from "@/pages/voice-lab";
 import ProductCrewKey from "@/pages/product-crew-key";
+import ChatLab from "@/pages/chat-lab";
 
 function PublicHome() {
   return (
@@ -108,6 +109,7 @@ function AdminRoutes() {
         {import.meta.env.DEV && <Route path="/company-preview" component={CompanyPreview} />}
         <Route path="/voice-lab" component={VoiceLab} />
         <Route path="/secretary-lab" component={SecretaryLab} />
+        {import.meta.env.DEV && <Route path="/chat-lab" component={ChatLab} />}
         {import.meta.env.DEV && <Route path="/rehearsal" component={Rehearsal} />}
         <Route component={NotFound} />
       </Switch>

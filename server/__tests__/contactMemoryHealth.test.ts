@@ -115,6 +115,13 @@ const TABLE_DEFS: Record<string, any> = {
   user_workbook_changes: schema.userWorkbookChanges,
   user_workbook_jobs: schema.userWorkbookJobs,
   workbook_templates: schema.workbookTemplates,
+  chat_lab_cases: schema.chatLabCases,
+  chat_lab_variants: schema.chatLabVariants,
+  chat_lab_runs: schema.chatLabRuns,
+  chat_lab_turns: schema.chatLabTurns,
+  chat_lab_evaluations: schema.chatLabEvaluations,
+  chat_lab_reviews: schema.chatLabReviews,
+  chat_lab_charges: schema.chatLabCharges,
 };
 
 const columnsFor = (table: any): string[] =>

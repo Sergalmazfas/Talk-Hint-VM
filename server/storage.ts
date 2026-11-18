@@ -1,4 +1,5 @@
 import { 
+  chatLabCases, chatLabVariants, chatLabRuns, chatLabTurns, chatLabEvaluations, chatLabReviews, chatLabCharges,
   type Call, type InsertCall, 
   type User, type InsertUser,
   type PhoneNumber, type InsertPhoneNumber,
@@ -71,6 +72,18 @@ function getWriteHealthFor(table: string): WriteHealth {
 
 function recordWriteSuccess(table: string): void {
   getWriteHealthFor(table).writeSuccesses += 1;
+}
+
+/** Narrow lab boundary: never send corpus/tool arguments or PG detail into operational logs. */
+export function recordChatLabWrite(table: string, error?: unknown): void {
+  if (!["chat_lab_cases", "chat_lab_variants", "chat_lab_runs", "chat_lab_turns",
+    "chat_lab_evaluations", "chat_lab_reviews", "chat_lab_charges"].includes(table)) throw Error("INVALID_LAB_TABLE");
+  if (!error) return recordWriteSuccess(table);
+  const rawCode = (error as any)?.code;
+  recordWriteFailure(table, "chat_lab_write", {
+    message: "Chat laboratory write failed; private values omitted",
+    ...(typeof rawCode === "string" && /^[A-Z0-9]{5}$/.test(rawCode) ? { code: rawCode } : {}),
+  });
 }
 
 // Postgres SQLSTATE codes that indicate the live DB no longer matches the schema.
@@ -160,6 +173,13 @@ export interface SchemaDriftReport {
 // Every app table the Drizzle schema declares, keyed by its live DB table name.
 // Drift on any of these can silently break writes, so all of them are checked.
 const APP_TABLES: Record<string, any> = {
+  chat_lab_cases: chatLabCases,
+  chat_lab_variants: chatLabVariants,
+  chat_lab_runs: chatLabRuns,
+  chat_lab_turns: chatLabTurns,
+  chat_lab_evaluations: chatLabEvaluations,
+  chat_lab_reviews: chatLabReviews,
+  chat_lab_charges: chatLabCharges,
   user_workbooks: userWorkbooks,
   user_workbook_sheets: userWorkbookSheets,
   user_workbook_columns: userWorkbookColumns,

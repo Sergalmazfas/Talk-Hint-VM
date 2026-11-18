@@ -43,3 +43,9 @@ establish readiness for an existing long conversation.
 **How to apply:** Separate wire compatibility from server generation and task
 creation. Check persisted action/status and sanitized validation evidence before
 recommending an iOS rebuild or claiming that the end-to-end path works.
+
+An installation reporting success is not proof that a DOM test dependency supports the current Node runtime.
+
+**Why:** A newer DOM package installed successfully but its transitive HTTP library failed before Vitest could start the browser-like worker.
+
+**How to apply:** Check the actual Node version against package engines and lock a compatible maintained major. Do not upgrade the application's runtime merely to add an isolated UI test. Treat a worker-start failure as no test result, not a passing suite.

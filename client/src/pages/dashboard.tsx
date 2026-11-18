@@ -174,6 +174,15 @@ export default function Dashboard() {
                 >
                   Secretary Lab
                 </Button>
+                {import.meta.env.DEV && <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLocation("/chat-lab")}
+                  className="border-emerald-700 text-emerald-300 hover:text-emerald-200"
+                  data-testid="button-chat-lab"
+                >
+                  Лаборатория чата
+                </Button>}
                 <Button
                   variant="outline"
                   size="sm"
@@ -218,6 +227,7 @@ export default function Dashboard() {
             <Button variant="outline" size="sm" onClick={() => setLocation("/settings/call-profiles")} className="border-cyan-800 text-cyan-200 hover:bg-cyan-950/40">Call profiles</Button>
             <Button variant="outline" size="sm" onClick={() => setLocation("/voice-lab")} className="border-cyan-800 text-cyan-200 hover:bg-cyan-950/40">Voice Lab</Button>
             <Button variant="outline" size="sm" onClick={() => setLocation("/secretary-lab")} className="border-cyan-800 text-cyan-200 hover:bg-cyan-950/40">Secretary Lab</Button>
+            {import.meta.env.DEV && <Button variant="outline" size="sm" onClick={() => setLocation("/chat-lab")} className="border-emerald-800 text-emerald-200 hover:bg-emerald-950/40">Лаборатория чата</Button>}
             <Button variant="outline" size="sm" onClick={() => setLocation("/project-model")} className="border-cyan-800 text-cyan-200 hover:bg-cyan-950/40">Модель проекта</Button>
             <Button variant="outline" size="sm" onClick={() => setLocation("/team")} className="border-emerald-800 text-emerald-200 hover:bg-emerald-950/40">Команда</Button>
             <Button variant="outline" size="sm" onClick={() => setLocation("/product-crew-key")} className="border-amber-800 text-amber-200 hover:bg-amber-950/40">Ключ MCP</Button>

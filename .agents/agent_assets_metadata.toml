@@ -5605,3 +5605,17 @@ mtime_ms = 1795028881593
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d3c0a1bd-3ea3-43f8-ada1-6709b7069e10/52daef71-14a2-483a-a6b7-852bccc5f8aa"
 storage_version_token = "1795028931747292"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "0yYpzhLKRuqTndeWuA9cT"
+uri = "file://docs/chat-lab-dev-report.md"
+type = "text"
+title = "Лаборатория чата — итоговый отчёт Dev"
+description = "Обновлено после исправления истории и запроса Anthropic QA: 147 бесплатных тестов, TypeScript и Vite build прошли. Платных запросов и Publish не было."
+logical_id = "1e25e836-cf3f-4b51-a031-9a747f6c7ce5"
+content_hash = "sha256:e9d23b4017afe1bcef872b2f824c6a88560ce61248b0edd2dde8edbcc325cd25"
+size = 19163
+mtime_ms = 1795035696507
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1e25e836-cf3f-4b51-a031-9a747f6c7ce5/ab21063a-0b62-4532-a5a6-62aaa2f4ff6e"
+storage_version_token = "1795035752126589"
+content_type = "text/markdown"

@@ -1,3 +1,4 @@
+export * from "./chatLabSchema";
 import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, jsonb, boolean, integer, index, uniqueIndex, foreignKey, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
