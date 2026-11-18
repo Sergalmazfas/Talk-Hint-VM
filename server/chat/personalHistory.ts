@@ -119,11 +119,37 @@ export class PersonalHistory {
           AND role='assistant' AND status='generating' AND lease_until>now()`, [reply, user, conversation])).rowCount)
           throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
         if (name === "recognize_user_documents") return documents.batch(user, conversation, sourceMessage, args, signal);
+        if (name === "forget_user_document") {
+          const input = z.object({ documentId: z.string().uuid().optional(), latest: z.boolean(),
+            quote: z.string().min(1).max(400) }).strict().parse(args);
+          const source = (await this.pool.query(`SELECT text FROM chat_messages WHERE id=$1 AND user_id=$2 AND conversation_id=$3 AND role='user'`,
+            [sourceMessage, user, conversation])).rows[0];
+          if (!source?.text.includes(input.quote) ||
+            !/^(?:(?:пожалуйста|please|por favor)[,\s]+)?(?:забудь|удали|убери|forget|delete|remove|olvida|elimina|borra)(?:\s|[.!?,]|$)/i.test(source.text.trim()))
+            throw new ChatError("DOCUMENT_EXPLICIT_FORGET_REQUIRED", 403);
+          let document = input.documentId;
+          if (input.latest || /(последн|этот|last|this document|este documento|último|ultimo)/i.test(source.text)) {
+            document = (await this.pool.query(`SELECT d.id FROM user_documents d
+              JOIN document_files f ON f.document_id=d.id AND f.user_id=d.user_id
+              JOIN chat_messages m ON m.user_id=d.user_id AND m.attachment_ids ? f.attachment_id::text
+              WHERE d.user_id=$1 AND m.conversation_id=$2 AND d.hidden_at IS NULL
+              ORDER BY m.sequence DESC,d.created_at DESC,d.id LIMIT 1`, [user, conversation])).rows[0]?.id;
+          } else if (document) {
+            const target = await documents.read(user, conversation, document);
+            const result = target.document.result;
+            const labels = [document, result?.definition?.title, result?.fields?.number?.value]
+              .filter((v): v is string => typeof v === "string" && v.length >= 3);
+            if (!labels.some(label => source.text.toLowerCase().includes(label.toLowerCase())))
+              throw new ChatError("DOCUMENT_EXPLICIT_TARGET_REQUIRED", 403);
+          }
+          if (!document) throw new ChatError("DOCUMENT_NOT_FOUND", 404);
+          return documents.control(user, conversation, document, "forget");
+        }
         const input = z.object({ documentId: z.string().uuid(), typeId: z.string().max(80),
           typeQuote: z.string().min(1).max(200) }).strict().parse(args);
         const source = (await this.pool.query(`SELECT text FROM chat_messages WHERE id=$1 AND user_id=$2 AND conversation_id=$3 AND role='user'`,
           [sourceMessage, user, conversation])).rows[0];
-        const type = (await documents.catalog.active()).find(t => t.id === input.typeId);
+        const type = (await documents.catalog.active(user)).find(t => t.id === input.typeId);
         if (!source?.text.includes(input.typeQuote) || !type ||
           ![type.id, type.title].some(label => input.typeQuote.toLowerCase().includes(label.toLowerCase())))
           throw new ChatError("DOCUMENT_EXPLICIT_TYPE_REQUIRED", 422);

@@ -3,16 +3,18 @@ import { createHash } from "node:crypto";
 import { ChatError } from "../chat/contracts";
 
 export const DOC_MODEL = "gpt-6-sol";
+/** Pause paid processing without reverting owner scoping or losing archive access. */
+export const documentRecognitionEnabled = () => process.env.CHAT_DOCUMENT_RECOGNITION_ENABLED !== "false";
 export const fieldDefinition = z.object({
   id: z.string().regex(/^[a-z][a-zA-Z0-9_]{0,63}$/), label: z.string().min(1).max(100),
-  type: z.enum(["string", "number", "date"]), maxLength: z.number().int().min(1).max(300),
+  type: z.enum(["string", "number", "date"]), maxLength: z.number().int().min(1).max(2000),
   hint: z.string().max(500), sensitivity: z.enum(["ordinary", "personal", "sensitive"]),
   callDisclosure: z.boolean(), duplicateKey: z.boolean(),
 }).strict();
 export const documentDefinition = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/), version: z.number().int().positive(),
   professionTemplateId: z.string().max(80), title: z.string().min(1).max(120),
-  enabled: z.boolean(), category: z.enum(["identity", "cargo"]),
+  enabled: z.boolean(), category: z.enum(["identity", "cargo", "general"]),
   hint: z.string().max(1500), fields: z.array(fieldDefinition).min(1).max(30),
 }).strict().superRefine((v, ctx) => {
   if (new Set(v.fields.map(f => f.id)).size !== v.fields.length)
@@ -23,7 +25,7 @@ export type DocumentField = {
   value: string | number | null; confidence: number | null; needsReview: boolean;
   warning: string | null; page: number | null; evidence: string | null;
 };
-export type Extraction = { fields: Record<string, DocumentField>; warnings: string[]; pageCount: number };
+export type Extraction = { fields: Record<string, DocumentField>; warnings: string[]; pageCount: number; definition?: DocumentDefinition };
 export const digestBytes = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 export const docId = z.string().uuid();
 export const batchInput = z.object({ attachmentIds: z.array(docId).min(1).max(10)

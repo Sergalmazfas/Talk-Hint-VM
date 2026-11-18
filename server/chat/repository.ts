@@ -181,15 +181,16 @@ export class ChatRepository {
       WHERE user_id=$1 AND id=$2 AND status='generating'`, [user, id]);
   }
   async save(user: string, id: string, text: string, status: string, errorCode: string | null = null,
-    evidence: { model?: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: unknown[];
+    evidence: { model?: string; documentIds?: string[]; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: unknown[];
       toolDiagnostics?: import("./memory/toolPolicy").SavedToolDiagnostic[] } = {}) {
     const r = await this.pool.query(`UPDATE chat_messages SET text=$3,status=$4,error_code=$5,updated_at=now(),
       model=COALESCE($6,model),provider_request_id=COALESCE($7,provider_request_id),usage=COALESCE($8::jsonb,usage),
       action=COALESCE($9::jsonb,action)
       WHERE id=$1 AND user_id=$2 AND status IN ('queued','generating') AND lease_until>now() RETURNING id`,
       [id, user, text, status, errorCode, evidence.model || null, evidence.requestId || null,
-      evidence.memoryAction || evidence.validation?.length || evidence.toolDiagnostics?.length
+      evidence.documentIds?.length || evidence.memoryAction || evidence.validation?.length || evidence.toolDiagnostics?.length
         ? JSON.stringify({ ...(evidence.usage as object ?? {}),
+          ...(evidence.documentIds?.length ? { documentIds: evidence.documentIds } : {}),
           ...(evidence.memoryAction ? { memoryAction: evidence.memoryAction } : {}),
           ...(evidence.validation?.length ? { validation: evidence.validation } : {}),
           ...(evidence.toolDiagnostics?.length ? { toolDiagnostics: evidence.toolDiagnostics } : {}) })

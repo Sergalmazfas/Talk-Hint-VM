@@ -11,9 +11,10 @@ import { ChatModelResponseError, modelFailure, type ModelFailure } from "./model
 import { PERSONAL_HISTORY_TOOLS, PERSONAL_HISTORY_INSTRUCTIONS, type PersonalHistoryReader } from "./personalHistory";
 import { MEMORY_TOOLS, MEMORY_INSTRUCTIONS, memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 import { savedToolPolicy, safeSavedToolError, type SavedToolDiagnostic } from "./memory/toolPolicy";
-import { DOCUMENT_TOOLS, DOCUMENT_WRITE_TOOLS, DOCUMENT_INSTRUCTIONS } from "../documents/tools";
+import { DOCUMENT_TOOLS, DOCUMENT_WRITE_TOOLS, DOCUMENT_PAID_TOOLS, DOCUMENT_INSTRUCTIONS } from "../documents/tools";
 import { TABLE_TOOLS, TABLE_TOOL_NAMES, TABLE_WRITE_NAMES, TABLE_INSTRUCTIONS } from "../tables/tools";
 import { TABLE_MIMES } from "../tables/contracts";
+import { documentRecognitionEnabled } from "../documents/contracts";
 
 const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
 const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name),
@@ -157,6 +158,10 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
     const diagnose = (event: Omit<SavedToolDiagnostic, "round">) =>
       intakeContext?.onToolDiagnostic?.({ round: round + 1, ...event });
     const availability = policy();
+    const canWriteDocument = (name: string) => !!personalHistory && !!intakeContext?.documentTools &&
+      !correctionUsed && !documentWrites && DOCUMENT_WRITE_TOOLS.has(name) &&
+      (!DOCUMENT_PAID_TOOLS.has(name) || documentRecognitionEnabled()) &&
+      (!meter || !DOCUMENT_PAID_TOOLS.has(name)) && (memoryWritesEnabled() || name === "forget_user_document");
     diagnose({ phase: "availability", historyReads, memoryProposals, ...availability });
     const body = {
       model: CHAT_MODEL, instructions: CHAT_INSTRUCTIONS + (voice ? CHAT_VOICE_INSTRUCTIONS : "") +
@@ -172,8 +177,7 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
         ...(availability.historyAvailable ? SAVED_READ_TOOLS.filter(t => intakeContext?.documentTools ||
           !DOCUMENT_TOOLS.some(d => d.name === t.name)) : []),
         ...(availability.memoryProposalAvailable ? [MEMORY_PROPOSAL_TOOL] : []),
-        ...(personalHistory && intakeContext?.documentTools && !meter && !correctionUsed && !documentWrites && memoryWritesEnabled()
-          ? DOCUMENT_TOOLS.filter(t => DOCUMENT_WRITE_TOOLS.has(t.name)) : [])], parallel_tool_calls: false,
+        ...DOCUMENT_TOOLS.filter(t => canWriteDocument(t.name))], parallel_tool_calls: false,
     };
     // Reserve BEFORE each API round, including searches and proposal correction.
     // Finally persists receipts even when the consumer aborts after receiving usage.
@@ -200,10 +204,10 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
         const toolName = event.item.name;
         const isTableTool = !!intakeContext?.tableTools && TABLE_TOOL_NAMES.has(toolName);
         const isMemoryProposal = toolName === MEMORY_PROPOSAL_TOOL.name;
-        const isDocumentWrite = !!intakeContext?.documentTools && !meter && DOCUMENT_WRITE_TOOLS.has(toolName);
+        const isDocumentWrite = !!intakeContext?.documentTools && DOCUMENT_WRITE_TOOLS.has(toolName);
         const isSavedRead = SAVED_READ_TOOLS.some(t => t.name === toolName) &&
           (!!intakeContext?.documentTools || !DOCUMENT_TOOLS.some(t => t.name === toolName));
-        if (personalHistory && (isTableTool ? tableCalls < 8 && !correctionUsed : isDocumentWrite ? !documentWrites && !correctionUsed && memoryWritesEnabled()
+        if (personalHistory && (isTableTool ? tableCalls < 8 && !correctionUsed : isDocumentWrite ? canWriteDocument(toolName)
             : isMemoryProposal ? policy().memoryProposalAvailable : isSavedRead && policy().historyAvailable) &&
             !historyRead && !proposalItem && !search) {
           historyRead = { name: event.item.name, call_id: event.item.call_id, arguments: event.item.arguments };

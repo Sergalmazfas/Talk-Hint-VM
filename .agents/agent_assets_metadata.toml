@@ -5507,3 +5507,45 @@ mtime_ms = 1795005716323
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f167f89c-9aa6-46c7-a5cf-2b4b7c8e3a00/a07b27b5-96ce-4fb3-a65a-5aa7440fd63f"
 storage_version_token = "1795005784253046"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "jM05EtE16-MSGjKuvj4bU"
+uri = "file://docs/document-specialist-universal-dev-report.md"
+type = "text"
+title = "Документовед — отчёт Dev-пакета"
+description = "Изменения, проверки, фактическая миграция, риски и безопасная пауза распознавания. Без Publish."
+logical_id = "90fd918e-8762-4053-8eea-8efb8d927b27"
+content_hash = "sha256:eea4ec448a80cafff0fa80eecdd7ef86cbd589c98154aec2a494a03ca2de7fbf"
+size = 13055
+mtime_ms = 1795010129327
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/90fd918e-8762-4053-8eea-8efb8d927b27/a25eee4d-aa74-4506-b504-5682765adc41"
+storage_version_token = "1795010211329400"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "rwvCjy4KSI-ywhaBSJQa4"
+uri = "file://generated-artifacts/document664-validation/usage.json"
+type = "unspecified"
+title = "Фактический usage трёх документов"
+description = "Axle PDF и две синтетические фикстуры; стадии, токены и оценка $0.099686."
+logical_id = "2994ba62-0fc9-42fa-8de7-2b80a7820357"
+content_hash = "sha256:d4e0865cdaf35ff1922314d29977ebfb369918bd2c9fd66d1425ebd4174a2ee7"
+size = 5845
+mtime_ms = 1795009093250
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2994ba62-0fc9-42fa-8de7-2b80a7820357/42415e16-ece3-4f22-8ec5-a3569f4af531"
+storage_version_token = "1795010212010050"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "RNvNREQ5mLKwMA8DnFVCr"
+uri = "file://generated-artifacts/document664-validation/schema-diff.json"
+type = "unspecified"
+title = "Фактический diff миграции"
+description = "ADD nullable user_id и CREATE INDEX; без удаления данных."
+logical_id = "39647843-a97c-4ff7-a27a-0585df11e183"
+content_hash = "sha256:f736982bb9552193b4c245584a7814190b2a127fd9e03fea33f2a3e01e0b2bdb"
+size = 453
+mtime_ms = 1795009552203
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/39647843-a97c-4ff7-a27a-0585df11e183/f0233cbf-086e-4cc8-aac5-f1962b0837e1"
+storage_version_token = "1795010212597852"
+content_type = "application/octet-stream"

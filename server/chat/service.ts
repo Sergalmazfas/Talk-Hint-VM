@@ -18,7 +18,7 @@ import { ChatModelResponseError, modelFailure, recoverableVoiceFailure, voiceFai
 import { memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
 import type { SavedToolDiagnostic } from "./memory/toolPolicy";
 import type { DocumentService } from "../documents/service";
-import { batchInput, documentError } from "../documents/contracts";
+import { batchInput, documentError, documentRecognitionEnabled } from "../documents/contracts";
 import type { Tables } from "../tables/service";
 import { TABLE_MIMES, TABLE_LIMITS } from "../tables/contracts";
 import { tablesEnabled } from "../tables/limits";
@@ -55,7 +55,7 @@ export class ChatService {
   async capabilities(voiceOwner = false) {
     return { voiceRevision: 2, ai: { available: this.provider.available(), model: CHAT_MODEL },
       memory: { revision: 1, proposalAvailable: memoryWritesEnabled(), buttonConfirmationRequired: true, ttlHours: 24 },
-      documents: { available: !!this.documents && memoryWritesEnabled(), maxFiles: 10,
+      documents: { available: !!this.documents && documentRecognitionEnabled(), maxFiles: 10,
         maxBytes: 2 * 1024 * 1024, singleSavePerDocument: true },
       tables: { available: !!this.tables && await this.tables.available(), revision: 1, limits: TABLE_LIMITS,
         confirmationButtons: false, cargoIngestion: false },
@@ -102,12 +102,12 @@ export class ChatService {
   }
   async startDocuments(user: string, conversation: string, input: { clientRequestId: string; attachmentIds: string[] }) {
     if (!this.documents) throw new ChatError("DOCUMENT_UNAVAILABLE", 503);
+    if (!documentRecognitionEnabled()) throw new ChatError("DOCUMENT_RECOGNITION_PAUSED", 503);
     if (!process.env.OPENAI_API_KEY) throw new ChatError("DOCUMENT_MODEL_UNAVAILABLE", 503);
     batchInput.parse({ attachmentIds: input.attachmentIds });
-    if (!memoryWritesEnabled()) throw new ChatError("MEMORY_READ_ONLY", 409);
     const pair = await this.repo.accept(user, conversation, {
       clientRequestId: input.clientRequestId, attachmentIds: input.attachmentIds, language: "ru",
-      text: "Распознать приложенные документы и предложить сохранить память.",
+      text: "Распознать документы: грузовые/прочие сохранить в архив со сводкой; личная память — только карточка Save.",
     }, !!process.env.OPENAI_API_KEY);
     if (pair.created && pair.reply.status === "queued") {
       void (async () => {
@@ -118,9 +118,10 @@ export class ChatService {
         try {
           const result = await this.documents!.batch(user, conversation, pair.message.id, { attachmentIds: input.attachmentIds }, controller.signal);
           const summary = result.results.map(r => `${r.documentId ?? r.attachmentId}: ${
-            r.error ?? (r.duplicate ? "Точный дубль, без нового распознавания." : r.status === "needs_type"
+            r.error ?? r.summary ?? (r.duplicate ? "Точный дубль, без нового распознавания." : r.status === "needs_type"
               ? "Нужно выбрать тип в разделе «Документы»." : "Карточка в чате. Нажмите «Сохранить».")}`).join("\n");
-          await this.repo.save(user, pair.reply.id, summary, "complete");
+          await this.repo.save(user, pair.reply.id, summary, "complete", null,
+            { documentIds: result.results.flatMap(r => r.documentId ? [r.documentId] : []) });
         } catch (e) { await this.repo.save(user, pair.reply.id, "Документы не обработаны: " + documentError(e), "failed", documentError(e)); }
         finally { clearTimeout(timer); }
       })().catch(() => console.warn("[Documents] batch persistence failed; no automatic paid retry"));
@@ -163,7 +164,7 @@ export class ChatService {
     let deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
     let text = "", complete = false, lastSave = 0;
-    const evidence: { model: string; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation[]; modelFailure?: ModelFailure; toolDiagnostics?: SavedToolDiagnostic[] } = { model: CHAT_MODEL };
+    const evidence: { model: string; documentIds?: string[]; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation[]; modelFailure?: ModelFailure; toolDiagnostics?: SavedToolDiagnostic[] } = { model: CHAT_MODEL };
     try {
       // Admin access to the separate crew screen is not permission to inject
       // internal reviews into ordinary chat/Agata model context.
@@ -171,6 +172,30 @@ export class ChatService {
       const loaded: LoadedAttachment[] = [];
       for (const id of ids) loaded.push(await this.download(user, id));
       abort.signal.throwIfAborted();
+      const documents = loaded.filter(a => a.attachment.mimeType === "application/pdf" || a.attachment.mimeType.startsWith("image/"));
+      if (this.documents && documents.length && !meter) {
+        if (!documentRecognitionEnabled()) {
+          await this.repo.save(user, reply, "Распознавание документов временно отключено. Файл не отправлялся модели; сохранённые документы доступны в разделе «Документы».",
+            "failed", "DOCUMENT_RECOGNITION_PAUSED");
+          return;
+        }
+        clearTimeout(deadline);
+        deadline = setTimeout(() => abort.abort(), 29 * 60_000); deadline.unref();
+        await this.repo.documentLease(user, reply);
+        const source = history.find(m => m.sequence === userSequence);
+        if (!source) throw new ChatError("DOCUMENT_SOURCE_INVALID", 422);
+        const recognized = await this.documents.batch(user, conversation, source.id,
+          { attachmentIds: documents.map(a => a.attachment.id) }, abort.signal);
+        evidence.documentIds = recognized.results.flatMap(r => r.documentId ? [r.documentId] : []);
+        const summaries = recognized.results.map(r => r.error
+          ? `Документ не обработан: ${r.error}` : r.hidden ? "Документ скрыт; повторная загрузка его не восстановила."
+          : r.summary ?? `Документ: ${r.status}. Повторных платных запросов нет.`).join("\n\n");
+        text = summaries + "\n\n";
+        await this.repo.save(user, reply, text, "generating", null, evidence);
+        // Feed the one persisted extraction to the chat, never the PDF/images for a second paid reading.
+        source.text += `\n\nServer document processing result DATA (already processed; do not repeat recognition):\n${summaries}`;
+        for (let i = loaded.length - 1; i >= 0; i--) if (documents.includes(loaded[i])) loaded.splice(i, 1);
+      }
       const professionCard = await this.repo.professionCard?.(user);
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
         { language, professionCard, documentTools: !!this.documents, tableTools: !!this.tables && tablesEnabled(),

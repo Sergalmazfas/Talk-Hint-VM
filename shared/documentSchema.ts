@@ -2,8 +2,10 @@ import { pgTable, varchar, text, jsonb, timestamp, boolean, integer, uniqueIndex
 
 export const documentTypes = pgTable("document_types", {
   id: varchar("id").notNull(), version: integer("version").notNull(),
+  userId: varchar("user_id"),
   definition: jsonb("definition").notNull(),
-}, t => [uniqueIndex("document_types_version").on(t.id, t.version)]);
+}, t => [uniqueIndex("document_types_version").on(t.id, t.version),
+  index("document_types_owner").on(t.userId)]);
 export const userDocuments = pgTable("user_documents", {
   id: varchar("id").primaryKey(), userId: varchar("user_id").notNull(),
   contentHash: text("content_hash").notNull(), status: text("status").notNull(),

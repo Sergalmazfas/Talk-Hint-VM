@@ -8,6 +8,8 @@ import { UserMemory } from "../chat/memory/store";
 import { documentDefinition } from "./contracts";
 import { validateExtraction } from "./recognition";
 import seed from "./catalog.seed.json";
+import { ChatService } from "../chat/service";
+import { PersonalHistory } from "../chat/personalHistory";
 
 const types = seed.filter(t => t.enabled).map(t => documentDefinition.parse(t));
 describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("documents — real Dev PG, synthetic bytes, zero provider calls", () => {
@@ -15,7 +17,8 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("documents — real Dev PG, s
   const user = randomUUID(), other = randomUUID(), signal = () => new AbortController().signal;
   const files = new Map<string, Buffer>();
   const deleteObject = vi.fn(async () => ({ ok: true as const, value: null }));
-  let classification = { typeId: "cdl" as string | null, confidence: .95 };
+  let classification: { typeId: string | null; confidence: number; typeName?: string; category?: "identity" | "cargo" | "general" }
+    = { typeId: "cdl", confidence: .95 };
   const classify = vi.fn(), extract = vi.fn();
   const raw = (type: typeof types[number]) => ({ fields: Object.fromEntries(type.fields.map(f => [f.id, {
     value: f.type === "date" ? "2026-01-01" : "000123", confidence: .95, page: 1, evidence: "000123",
@@ -81,6 +84,7 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("documents — real Dev PG, s
     for (const table of ["document_attempts", "document_versions", "document_files", "user_documents", "user_memory_versions",
       "user_memory_proposals", "user_memory_states", "chat_messages", "chat_conversations", "chat_attachments", "knowledge_cards"])
       await pool.query(`DELETE FROM ${table} WHERE user_id=ANY($1::varchar[])`, [[user, other]]);
+    await pool.query("DELETE FROM document_types WHERE user_id=ANY($1::varchar[])", [[user, other]]);
     await pool.query("DELETE FROM users WHERE id=ANY($1::varchar[])", [[user, other]]);
     await pool.end();
   });
@@ -100,15 +104,102 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("documents — real Dev PG, s
     const versions = await pool.query("SELECT id FROM document_versions WHERE user_id=$1 AND document_id=$2", [user, p.id]);
     expect(versions.rowCount).toBe(1);
   });
-  it("resumes <0.7 with a manual type; exactly 0.7 extracts", async () => {
+  it("a weak match still extracts with warnings; a credential never becomes an auto-saved archive", async () => {
     classification.confidence = .699;
-    const p = await pair(), result = await process(p), id = result.results[0].documentId;
-    expect(result.results[0].status).toBe("needs_type"); expect(extract).not.toHaveBeenCalled();
-    await service.select(user, p.conversation, { documentId: id, typeId: "cdl" }, signal());
+    const p = await pair(), result = await process(p);
+    expect(result.results[0].status).toBe("pending");
     expect(classify).toHaveBeenCalledOnce(); expect(extract).toHaveBeenCalledOnce();
-    await expect(service.select(user, p.conversation, { documentId: id, typeId: "cdl" }, signal())).rejects.toThrow("DOCUMENT_TYPE_NOT_PENDING");
+    expect((await pool.query("SELECT saved_result,result FROM user_documents WHERE id=$1", [result.results[0].documentId])).rows[0])
+      .toMatchObject({ saved_result: null, result: { warnings: expect.arrayContaining([expect.stringContaining("неуверенно")]) } });
     classification.confidence = .7;
     expect((await process(await pair())).results[0].status).toBe("pending");
+  });
+  it.each([
+    ["Rate confirmation", "cargo"], ["BOL", "cargo"], ["POD", "cargo"],
+    ["Договор массажиста", "general"], ["Неизвестное письмо", "general"],
+  ] as const)("archives %s immediately with summary, no memory card or table ingestion", async (typeName, category) => {
+    classification = { typeId: null, confidence: .95, typeName, category };
+    const p = await pair(), result = await process(p), id = result.results[0].documentId;
+    expect(result.results[0]).toMatchObject({ status: "saved", summary: expect.stringContaining(`Сохранил: ${typeName}`) });
+    expect((await service.read(user, p.conversation, id)).document.result.definition.category).toBe(category);
+    expect((await repo.messages(user, p.conversation)).messages.some(m => !!m.memoryAction)).toBe(false);
+    expect((await pool.query("SELECT 1 FROM user_memory_states WHERE user_id=$1 AND state->>'documentId'=$2", [user, id])).rowCount).toBe(0);
+    expect((await pool.query("SELECT 1 FROM user_workbook_rows WHERE user_id=$1", [user])).rowCount).toBe(0);
+    const list = await service.list(user, p.conversation);
+    const shown = list.documents.find(d => d.id === id)!;
+    expect(list.types.find(t => t.id === shown.type_id)?.title).toBe(typeName);
+    await expect(service.renewProposal(user, p.conversation, id)).rejects.toThrow("DOCUMENT_ARCHIVE_NEEDS_NO_PROPOSAL");
+    const before = classify.mock.calls.length;
+    const duplicate = await process(await pair(1, files.get(p.ids[0])));
+    expect(duplicate.results[0]).toMatchObject({ duplicate: true, status: "saved" });
+    expect(classify.mock.calls.length).toBe(before);
+    await service.control(user, p.conversation, id, "forget");
+    const hidden = (await pool.query("SELECT hidden_at,purge_at FROM user_documents WHERE id=$1", [id])).rows[0];
+    expect(new Date(hidden.purge_at).getTime() - new Date(hidden.hidden_at).getTime()).toBe(30 * 86400_000);
+    await expect(service.read(user, p.conversation, id)).rejects.toThrow("NOT_FOUND");
+  });
+  it("learns a private type after two distinct saved files, never from a byte duplicate; no values in template", async () => {
+    const title = `Договор ${randomUUID()}`;
+    classification = { typeId: null, confidence: .96, typeName: title, category: "general" };
+    const p = await pair(); await process(p);
+    await process(await pair(1, files.get(p.ids[0])));
+    expect((await service.catalog.active(user)).some(t => t.title === title)).toBe(false);
+    await process(await pair());
+    const learned = (await service.catalog.active(user)).find(t => t.title === title)!;
+    expect(learned.id.startsWith("personal_")).toBe(true);
+    expect(JSON.stringify(learned)).not.toContain("000123");
+    expect((await service.catalog.active(other)).some(t => t.title === title)).toBe(false);
+    expect(await service.catalog.version(learned.id, 1, other)).toBeNull();
+  });
+  it("the normal chat attachment path persists the archive before the model and never sends the PDF/image twice", async () => {
+    classification = { typeId: null, confidence: .96, typeName: "Rate con", category: "cargo" };
+    const p = await pair();
+    const generate = vi.fn(async function* (history: any[], attachments: unknown[]) {
+      expect(attachments).toHaveLength(0);
+      expect(history.at(-1).text).toContain("Сохранил: Rate con");
+      yield { text: "Краткая сводка по извлечённым данным.", complete: true };
+    });
+    const chat = new ChatService(repo, { available: () => true, generate } as any, {} as any);
+    chat.documents = service;
+    chat.download = async (_user, id) => ({ attachment: { id, mimeType: "image/png" } as any, bytes: files.get(id)! });
+    const sent = await chat.send(user, p.conversation, sendMessage.parse({
+      clientRequestId: randomUUID(), text: "Вот документ", attachmentIds: p.ids,
+    }));
+    await vi.waitFor(async () => expect((await repo.one(user, p.conversation, sent.reply.id)).status).toBe("complete"), { timeout: 5000 });
+    const message = await repo.one(user, p.conversation, sent.reply.id);
+    expect(message.text).toContain("Сохранил: Rate con");
+    expect(message.memoryAction).toBeUndefined();
+    expect(classify).toHaveBeenCalledOnce(); expect(extract).toHaveBeenCalledOnce(); expect(generate).toHaveBeenCalledOnce();
+    const stored = (await pool.query("SELECT id FROM user_documents WHERE user_id=$1 AND content_hash=$2",
+      [user, (await import("./contracts")).digestBytes(files.get(p.ids[0])!)])).rows[0];
+    await service.control(user, p.conversation, stored.id, "forget");
+    await expect(repo.one(user, p.conversation, sent.reply.id)).rejects.toThrow("NOT_FOUND");
+  });
+  it("an explicit spoken/text forget command hides the last document in this conversation, never another conversation", async () => {
+    classification = { typeId: null, confidence: .95, typeName: "BOL", category: "cargo" };
+    const p = await pair(), result = await process(p);
+    const elsewhere = await pair(), otherResult = await process(elsewhere);
+    const q = await repo.accept(user, p.conversation, sendMessage.parse({
+      clientRequestId: randomUUID(), text: "удали последний документ",
+    }), true);
+    await repo.claim(user, q.reply.id);
+    const reader = new PersonalHistory(pool).forUser(user, p.conversation, q.reply.id, q.message.id);
+    expect(await reader.read("forget_user_document", { latest: true, quote: "удали последний документ" }, signal()))
+      .toMatchObject({ applied: true, documentId: result.results[0].documentId });
+    await repo.save(user, q.reply.id, "Документ скрыт", "complete");
+    await expect(service.read(user, p.conversation, result.results[0].documentId)).rejects.toThrow("NOT_FOUND");
+    expect((await service.read(user, elsewhere.conversation, otherResult.results[0].documentId)).document.result).toBeTruthy();
+  });
+  it("pauses new paid processing without losing saved archives or owner scoping", async () => {
+    classification = { typeId: null, confidence: .95, typeName: "BOL", category: "cargo" };
+    const p = await pair(), result = await process(p);
+    classify.mockClear(); extract.mockClear();
+    vi.stubEnv("CHAT_DOCUMENT_RECOGNITION_ENABLED", "false");
+    try {
+      expect((await service.read(user, p.conversation, result.results[0].documentId)).document.result).toBeTruthy();
+      await expect(process(p)).rejects.toThrow("DOCUMENT_RECOGNITION_PAUSED");
+      expect(classify).not.toHaveBeenCalled(); expect(extract).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
   });
   it("SHA duplicate under concurrent requests makes just one pair of model attempts", async () => {
     const p = await pair(1, Buffer.from(randomUUID()));

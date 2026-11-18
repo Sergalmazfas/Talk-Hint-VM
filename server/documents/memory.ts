@@ -4,6 +4,7 @@ import { UserMemory, memoryDigest } from "../chat/memory/store";
 import { memoryNotice, memoryWritesEnabled, cardInput, type MemoryAction, type MemoryPatch } from "../chat/memory/contracts";
 import { ChatError } from "../chat/contracts";
 import type { DocumentDefinition, Extraction } from "./contracts";
+import { DocumentCatalog } from "./catalog";
 
 /** Restrict document cards to chat's explicit document reader, not live call context. */
 export function documentCardParts(type: DocumentDefinition, result: Extraction) {
@@ -83,6 +84,8 @@ export async function documentProposalState(db: PoolClient, user: string, patche
     [user, id, randomUUID(), proposal]);
     await db.query(`UPDATE user_documents SET status='saved',saved_result=result,updated_at=now()
       WHERE user_id=$1 AND id=$2`, [user, id]);
+    const row = (await db.query("SELECT result FROM user_documents WHERE user_id=$1 AND id=$2", [user, id])).rows[0];
+    if (row?.result?.definition) await new DocumentCatalog(db as any).learn(user, row.result.definition, db as any);
   }
   return true;
 }

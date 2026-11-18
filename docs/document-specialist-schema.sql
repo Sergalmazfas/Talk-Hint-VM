@@ -3,6 +3,8 @@ CREATE TABLE IF NOT EXISTS document_types (
   id varchar NOT NULL, version integer NOT NULL, definition jsonb NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS document_types_version ON document_types(id,version);
+ALTER TABLE document_types ADD COLUMN IF NOT EXISTS user_id varchar;
+CREATE INDEX IF NOT EXISTS document_types_owner ON document_types(user_id);
 CREATE TABLE IF NOT EXISTS user_documents (
   id varchar PRIMARY KEY, user_id varchar NOT NULL, content_hash text NOT NULL,
   status text NOT NULL, type_id text, type_version integer, classification jsonb, result jsonb, saved_result jsonb,

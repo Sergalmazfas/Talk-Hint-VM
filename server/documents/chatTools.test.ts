@@ -44,6 +44,7 @@ describe("document tools are bounded and do not replace call/memory tools", () =
     expect(names).not.toContain("recognize_user_documents");
     expect(names).not.toContain("choose_document_type");
     expect(names).toContain("list_user_documents");
+    expect(names).toContain("forget_user_document");
   });
   it("the existing memory kill switch also forbids document proposals", async () => {
     vi.stubEnv("OPENAI_API_KEY", "synthetic-no-network"); vi.stubEnv("CHAT_MEMORY_WRITES_ENABLED", "false");

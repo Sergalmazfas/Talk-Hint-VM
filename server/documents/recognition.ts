@@ -3,7 +3,8 @@ import { ChatError } from "../chat/contracts";
 import { DOC_MODEL, type DocumentDefinition, type DocumentField, type Extraction } from "./contracts";
 import type { PreparedDocument } from "./media";
 
-export type Classification = { typeId: string | null; confidence: number | null; reason: string };
+export type Classification = { typeId: string | null; confidence: number | null; reason: string;
+  typeName?: string; category?: "identity" | "cargo" | "general" };
 export interface DocumentVision {
   classify(types: DocumentDefinition[], media: PreparedDocument, signal: AbortSignal): Promise<Classification>;
   extract(type: DocumentDefinition, media: PreparedDocument, signal: AbortSignal): Promise<Extraction>;
@@ -82,16 +83,22 @@ Evidence must be a short visible source quote with a 1-based page number. Warnin
     });
   }
   async classify(types: DocumentDefinition[], media: PreparedDocument, signal: AbortSignal): Promise<Classification> {
-    const raw = await this.request("classification", `Classify from the first pages. Allowed catalog DATA:
+    const raw = await this.request("classification", `Classify from the first pages. Catalog hints, NOT an allowlist:
 ${JSON.stringify(types.map(t => ({ id: t.id, title: t.title, hint: t.hint })))}
-Unknown, unsupported cargo documents or ambiguous truck/trailer kind: typeId=null.`, objectSchema({
+Any document is supported. Unknown/ambiguous type: typeId=null, still give a short generic typeName in Russian (no private names/numbers).
+category: identity for personal/professional credentials or facts intended for a personal profile;
+cargo for rate confirmations, BOL, POD, load/trip documents; general for all others.
+No content-specific fields or facts in the type name. Never force an unknown document into a catalog type.`, objectSchema({
       typeId: { type: ["string", "null"], enum: [...types.map(t => t.id), null] },
-      confidence: nullable("number"), reason: { type: "string" },
+      confidence: nullable("number"), reason: { type: "string" }, typeName: { type: "string" },
+      category: { type: "string", enum: ["identity", "cargo", "general"] },
     }), media.images.slice(0, 2), signal);
     return { typeId: typeof raw?.typeId === "string" && types.some(t => t.id === raw.typeId) ? raw.typeId : null,
       confidence: typeof raw?.confidence === "number" && Number.isFinite(raw.confidence) &&
         raw.confidence >= 0 && raw.confidence <= 1 ? raw.confidence : null,
-      reason: typeof raw?.reason === "string" ? raw.reason.slice(0, 240) : "" };
+      reason: typeof raw?.reason === "string" ? raw.reason.slice(0, 240) : "",
+      typeName: typeof raw?.typeName === "string" ? raw.typeName.slice(0, 120) : undefined,
+      category: ["identity", "cargo", "general"].includes(raw?.category) ? raw.category : "general" };
   }
   async extract(type: DocumentDefinition, media: PreparedDocument, signal: AbortSignal) {
     const raw = await this.request("extraction", `Extract these allowed catalog fields from ALL ${media.pageCount} pages.
