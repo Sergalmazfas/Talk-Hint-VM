@@ -5563,3 +5563,17 @@ mtime_ms = 1795014190238
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4963b842-3cad-473c-b7b3-9c017094fab6/58c57313-482a-46d0-a905-aad7eba3196b"
 storage_version_token = "1795014254863128"
 content_type = "text/plain"
+
+[[outputs]]
+id = "V4NuvVvARENBkUA8_uCn3"
+uri = "file://generated-artifacts/agata-1719-readonly-report.txt"
+type = "text"
+title = "Агата: разбор сбоя 17:19 UTC"
+description = "Фактическая последовательность WS, источник Edfinancial, размер инструментов и варианты без применённых изменений."
+logical_id = "46f58301-46d9-46f0-8563-d3e03ae66247"
+content_hash = "sha256:c39a49db424126b65536f4030eb28b0d436012e36f482b0e76ca4c3a35472100"
+size = 17056
+mtime_ms = 1795024255961
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/46f58301-46d9-46f0-8563-d3e03ae66247/7db10473-ef81-4bdc-980a-5a094cab949e"
+storage_version_token = "1795024256995185"
+content_type = "text/plain"
