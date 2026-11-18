@@ -101,6 +101,21 @@ vi.mock("../db", () => ({
   isDevDatabase: true,
 }));
 
+// Knowledge-card writes now delegate to the transactional memory repository.
+// This suite tests the outer storage error tracker, not that repository's SQL.
+// Keep injecting the SAME PostgreSQL error at its current persistence boundary.
+// Real transaction/ownership/atomicity behavior is covered by memory PG tests.
+vi.mock("../chat/memory/store", async importOriginal => {
+  const actual = await importOriginal<typeof import("../chat/memory/store")>();
+  return { ...actual, UserMemory: class {
+    async editCard(_user: string, id?: string, _fields?: unknown, deleting = false) {
+      const slot = deleting ? "deleteError" : id ? "updateError" : "insertError";
+      if (h.state[slot]) throw h.state[slot];
+      return { id: id ?? "row-1" };
+    }
+  } };
+});
+
 // twilioService builds a Twilio client at import time; not needed here.
 vi.mock("../twilioService", () => ({
   configureVoiceWebhook: vi.fn(),

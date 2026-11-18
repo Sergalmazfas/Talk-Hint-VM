@@ -79,6 +79,10 @@ const schema = await import("@shared/schema");
 
 // Map of live table name -> drizzle table, mirroring APP_TABLES in storage.ts.
 const TABLE_DEFS: Record<string, any> = {
+  user_memory_states: schema.userMemoryStates,
+  user_memory_proposals: schema.userMemoryProposals,
+  user_memory_versions: schema.userMemoryVersions,
+  profession_templates: schema.professionTemplates,
   users: schema.users,
   phone_numbers: schema.phoneNumbers,
   user_prompts: schema.userPrompts,
@@ -98,6 +102,11 @@ const TABLE_DEFS: Record<string, any> = {
   secretary_calendar_grants: schema.secretaryCalendarGrants,
   secretary_calendar_attempts: schema.secretaryCalendarAttempts,
   secretary_lab_comparisons: schema.secretaryLabComparisons,
+  document_types: schema.documentTypes,
+  user_documents: schema.userDocuments,
+  document_files: schema.documentFiles,
+  document_attempts: schema.documentAttempts,
+  document_versions: schema.documentVersions,
 };
 
 const columnsFor = (table: any): string[] =>
@@ -246,7 +255,8 @@ describe("checkSchemaDrift", () => {
     const report = await checkSchemaDrift();
 
     expect(report.checked).toBe(true);
-    expect(report.ok).toBe(true);
+    expect(report.ok, JSON.stringify(report.tables.filter(t => !t.ok).map(t =>
+      ({ table: t.table, missing: t.missingColumns })))).toBe(true);
     // Every declared app table is checked, not just contact_memory.
     const checkedTables = report.tables.map((t) => t.table).sort();
     expect(checkedTables).toEqual(Object.keys(TABLE_DEFS).sort());
