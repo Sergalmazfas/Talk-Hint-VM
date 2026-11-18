@@ -4,7 +4,7 @@ import type { ChatService } from "./service";
 import { z } from "zod";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { ChatResults } from "./results";
-import { ChatSpeech, isChatVoiceOwner, speechInput, latencyInput } from "./speech";
+import { ChatSpeech, isChatVoiceOwner, speechInput, readAloudInput, latencyInput } from "./speech";
 import { requireChatVoiceOwner } from "./voiceAccess";
 import { explicitVoiceApproval } from "./voicePlan";
 import { AgataRuntime, configureAgataLoader } from "./agata/runtime";
@@ -109,6 +109,7 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) throw new ChatError("INVALID_CURSOR", 400);
     const admin = isBenchmarkAdmin((req.user as any)?.email);
     await svc.results?.sync(user, id, admin);
+    await svc.syncDocumentReminders?.(user, id);
     res.json(await svc.repo.messages(user, id, before, admin));
   }));
   r.get("/conversations/:id/messages/:messageId", handle(async (req, svc, user, res) => {
@@ -132,6 +133,18 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
     await svc.speech.stream(user, (req.user as any).email, requestId.parse(req.params.id),
       requestId.parse(req.params.messageId), speechInput.parse(req.body), res);
+  }));
+  r.get("/conversations/:id/messages/:messageId/read-aloud", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
+    res.json(await svc.speech.readAloudManifest(user, (req.user as any).email,
+      requestId.parse(req.params.id), requestId.parse(req.params.messageId)));
+  }));
+  r.post("/conversations/:id/messages/:messageId/read-aloud", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);
+    await svc.speech.stream(user, (req.user as any).email, requestId.parse(req.params.id),
+      requestId.parse(req.params.messageId), readAloudInput.parse(req.body), res, "read_aloud");
   }));
   r.post("/conversations/:id/voice-latency", handle(async (req, svc, user, res) => {
     voiceOwner(req);

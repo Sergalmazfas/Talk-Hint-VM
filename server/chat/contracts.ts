@@ -31,6 +31,7 @@ export const MIME_TYPES = ["text/plain", "image/png", "image/jpeg", "application
 export type MessageInput = z.infer<typeof sendMessage>;
 export type AttachmentInput = z.infer<typeof uploadAttachment>;
 export type Message = {
+  presentation?: ReturnType<typeof import("./answerPresentation").answerPresentation>;
   id: string; userId: string; conversationId: string; sequence: number;
   clientRequestId: string; role: string; text: string; status: string;
   attachmentIds: string[]; createdAt: string; errorCode?: string | null;

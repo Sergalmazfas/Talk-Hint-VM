@@ -7,6 +7,7 @@ import { ChatError, requestId } from "./contracts";
 import { ChatVoiceBudget } from "./voiceBudget";
 import { normalizeChatSpeech, speechLanguage } from "./speechText";
 import { isChatVoiceOwner, requireChatVoiceOwner, chatVoiceAvailable } from "./voiceAccess";
+import { checkSpeechRange, readAloudEnabled, normalizedReadAloud, speechPlainText, speechSegments } from "./readAloud";
 export { isChatVoiceOwner } from "./voiceAccess";
 
 export const CHAT_SPEECH_MODEL = "eleven_flash_v2_5";
@@ -14,6 +15,7 @@ export const CHAT_SPEECH_MODEL = "eleven_flash_v2_5";
 export const CHAT_SPEECH_SELECTED_VOICE: string | null = "EXAVITQu4vr4xnSDxMaL";
 export const speechInput = z.object({ requestId, offset: z.number().int().min(0),
   length: z.number().int().min(1).max(600) }).strict();
+export const readAloudInput = speechInput.extend({ playbackId: requestId }).strict();
 export const latencyInput = z.object({
   requestId, messageId: requestId,
   speechEndToVadMs: z.number().min(0).max(120000),
@@ -35,13 +37,40 @@ export class ChatSpeech {
       model: CHAT_SPEECH_MODEL, reason: this.voice ? null : "VOICE_NOT_SELECTED",
       dailyLimitUsd: 5, format: "pcm_s16le_24000_mono" };
   }
-  async stream(user: string, email: string, conversation: string, messageId: string,
-    input: z.infer<typeof speechInput>, res: Response) {
+  readAloudCapabilities(owner: boolean) {
+    return { available: owner && readAloudEnabled() && !!this.voice && !!process.env.ELEVENLABS_API_KEY,
+      reason: !owner ? "VOICE_OWNER_ONLY" : !readAloudEnabled() ? "READ_ALOUD_DISABLED"
+        : !this.voice ? "VOICE_NOT_SELECTED" : !process.env.ELEVENLABS_API_KEY ? "ELEVENLABS_KEY_MISSING" : null,
+      model: CHAT_SPEECH_MODEL, dailyLimitUsd: 5, revision: 1, systemVoiceFallback: "explicit_choice" };
+  }
+  private async savedAnswer(user: string, conversation: string, message: string) {
+    const row = (await this.db.query(`SELECT a.text,a.status FROM chat_messages a
+      JOIN chat_conversations c ON c.id=a.conversation_id AND c.user_id=a.user_id
+      WHERE a.id=$1 AND a.user_id=$2 AND a.conversation_id=$3 AND a.role='assistant'
+        AND COALESCE(a.usage->>'visibility','user')<>'admin'
+        AND COALESCE(a.usage->>'documentHidden','false')<>'true'
+        AND COALESCE(a.usage->>'agataSuperseded','false')<>'true'`,
+    [message, user, conversation])).rows[0];
+    if (!row) throw new ChatError("NOT_FOUND", 404);
+    if (row.status !== "complete") throw new ChatError("VOICE_REPLY_INTERRUPTED", 409);
+    return row;
+  }
+  async readAloudManifest(user: string, email: string, conversation: string, message: string) {
     requireChatVoiceOwner(isChatVoiceOwner(email));
+    if (!readAloudEnabled()) throw new ChatError("READ_ALOUD_DISABLED", 503);
+    const row = await this.savedAnswer(user, conversation, message);
+    return speechSegments(row.text);
+  }
+  async stream(user: string, email: string, conversation: string, messageId: string,
+    input: z.infer<typeof speechInput> & { playbackId?: string }, res: Response, purpose: "voice" | "read_aloud" = "voice") {
+    requireChatVoiceOwner(isChatVoiceOwner(email));
+    if (purpose === "read_aloud" && !readAloudEnabled()) throw new ChatError("READ_ALOUD_DISABLED", 503);
+    if (purpose === "read_aloud") readAloudInput.parse(input);
     if (!this.voice) throw new ChatError("VOICE_NOT_SELECTED", 409);
     if (!process.env.ELEVENLABS_API_KEY) throw new ChatError("ELEVENLABS_KEY_MISSING", 503);
     // Only persisted assistant text from a recent OWNED voice turn, never arbitrary client text.
-    const row = (await this.db.query(`SELECT a.text,a.status,u.text AS user_text FROM chat_messages a
+    const row = purpose === "read_aloud" ? await this.savedAnswer(user, conversation, messageId)
+      : (await this.db.query(`SELECT a.text,a.status,u.text AS user_text FROM chat_messages a
       LEFT JOIN chat_messages u ON u.conversation_id=a.conversation_id AND u.client_request_id=a.client_request_id
         AND u.user_id=a.user_id AND u.role='user'
       WHERE a.id=$1 AND a.user_id=$2 AND a.conversation_id=$3 AND a.role='assistant'
@@ -50,13 +79,17 @@ export class ChatSpeech {
     [messageId, user, conversation])).rows[0];
     if (!row) throw new ChatError("NOT_FOUND", 404);
     if (!["generating", "complete"].includes(row.status)) throw new ChatError("VOICE_REPLY_INTERRUPTED", 409);
-    if (input.offset + input.length > row.text.length) throw new ChatError("VOICE_TEXT_NOT_READY", 409);
-    const raw = row.text.slice(input.offset, input.offset + input.length);
+    checkSpeechRange(row.text, input.offset, input.length);
+    const slice = row.text.slice(input.offset, input.offset + input.length);
+    const raw = purpose === "read_aloud" ? speechPlainText(slice) : slice;
     if (!raw.trim()) throw new ChatError("VOICE_EMPTY_TEXT", 400);
     const language = speechLanguage(`${row.text} ${row.user_text ?? ""}`);
-    const text = normalizeChatSpeech(raw, language);
+    const text = purpose === "read_aloud" ? normalizedReadAloud(slice, language) : normalizeChatSpeech(raw, language);
     // Reserve the FINAL expanded input, not the shorter raw digits.
-    try { await this.budget.reserve(user, input.requestId, messageId, input.offset, text, this.voice); }
+    try {
+      if (purpose === "read_aloud") await this.budget.reserve(user, input.requestId, `read-aloud:${messageId}:${input.playbackId}`, input.offset, text, this.voice, true);
+      else await this.budget.reserve(user, input.requestId, messageId, input.offset, text, this.voice);
+    }
     catch (error) {
       await this.budget.notifyIfNeeded(user, email).catch(() => {});
       throw error;

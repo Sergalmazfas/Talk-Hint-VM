@@ -8,6 +8,8 @@ import { isPlanAcknowledgement, planAcknowledgementReply } from "./planAcknowled
 import { PersonalHistory } from "./personalHistory";
 import { UserMemory, professionInMemory } from "./memory/store";
 import { memoryNotice, type MemoryAction } from "./memory/contracts";
+import { answerPresentation, readableAnswersEnabled } from "./answerPresentation";
+import { DocumentReminders } from "./documentReminders";
 
 function camel(row: any): any {
   return Object.fromEntries(Object.entries(row).map(([k, v]) => [
@@ -21,6 +23,9 @@ function publicMessage(row: any): Message {
   if (usage?.documentHidden) return { ...camel(visible), text: "Документ скрыт.",
     attachmentIds: [], action: null, status: "complete" };
   return { ...camel(visible), ...(usage?.event ? { event: usage.event } : {}),
+    ...(readableAnswersEnabled() && row.role === "assistant" && row.status === "complete"
+      && !usage?.documentHidden && !usage?.agataSuperseded && usage?.visibility !== "admin"
+      ? { presentation: answerPresentation(visible.text ?? "", usage?.documentIds) } : {}),
     ...(memoryAction ? { memoryAction: { ...memoryAction, status: status!, notice: memoryNotice(status!) } } : {}),
     ...(usage?.context ? { context: usage.context } : {}) };
 }
@@ -37,6 +42,8 @@ export class ChatRepository {
     const r = await this.pool.query("SELECT user_context FROM users WHERE id=$1", [user]);
     return professionInMemory(this.pool as any, user, r.rows[0]?.user_context);
   }
+  async professionScenario(user: string) { return new UserMemory(this.pool).scenario(user); }
+  async syncDocumentReminders(user: string, conversation: string) { return new DocumentReminders(this.pool).sync(user, conversation); }
   private async transaction<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     const c = await this.pool.connect();
     try { await c.query("BEGIN"); const result = await fn(c); await c.query("COMMIT"); return result; }

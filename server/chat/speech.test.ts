@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { once, EventEmitter } from "node:events";
 import express from "express";
 import { ChatSpeech, CHAT_SPEECH_MODEL, CHAT_SPEECH_SELECTED_VOICE,
-  speechInput, latencyInput, isChatVoiceOwner } from "./speech";
+  speechInput, readAloudInput, latencyInput, isChatVoiceOwner } from "./speech";
 import { voiceDay, VOICE_DAILY_MICRO_USD, VOICE_MICRO_USD_PER_CHAR } from "./voiceBudget";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -21,6 +21,40 @@ function fixture(row: any = { text: "Hello! Still streaming.", status: "generati
   return { db, service, fetcher };
 }
 describe("Owner-only Flash, no paid requests in tests", () => {
+  it("offers a separate read-aloud manifest for complete OLD saved answers without generating audio", async () => {
+    const {service,db,fetcher}=fixture({text:"hello ".repeat(300),status:"complete"});
+    const manifest=await service.readAloudManifest("u",owner,"c","r");
+    expect(manifest.segments.length).toBeGreaterThan(1);
+    expect(db.query.mock.calls[0][0]).not.toContain("interval");
+    expect(db.query.mock.calls[0][0]).toContain("documentHidden");
+    expect(db.query.mock.calls[0][0]).toContain("agataSuperseded");
+    expect(db.query.mock.calls[0][0]).toContain("visibility");
+    expect(service.budget.reserve).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("does not accept arbitrary text or a missing playback ID on the new API", () => {
+    expect(readAloudInput.safeParse({...input,playbackId:input.requestId}).success).toBe(true);
+    expect(readAloudInput.safeParse({...input,text:"injected",playbackId:input.requestId}).success).toBe(false);
+    expect(readAloudInput.safeParse(input).success).toBe(false);
+  });
+  it("does not read interrupted/partial saved answers and can disable only read-aloud", async () => {
+    const {service,fetcher}=fixture({text:"partial",status:"interrupted"});
+    await expect(service.readAloudManifest("u",owner,"c","r")).rejects.toThrow("VOICE_REPLY_INTERRUPTED");
+    vi.stubEnv("CHAT_READ_ALOUD_ENABLED","false");
+    await expect(service.readAloudManifest("u",owner,"c","r")).rejects.toThrow("READ_ALOUD_DISABLED");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("budgets normalized read-aloud under an exclusive playback session, not the legacy voice resource", async () => {
+    const {service,fetcher}=fixture({text:"PO: 00189",status:"complete"},vi.fn(async()=>new Response(null,{status:422})));
+    const res=Object.assign(new EventEmitter(),{writableFinished:false});
+    await expect(service.stream("u",owner,"c","r",{...input,length:9,playbackId:input.requestId},res as any,"read_aloud"))
+      .rejects.toThrow("CHAT_SPEECH_HTTP_422");
+    expect(service.budget.reserve).toHaveBeenCalledWith("u",input.requestId,`read-aloud:r:${input.requestId}`,0,
+      "PO: zero zero one eight nine",voice,true);
+    vi.mocked(service.budget.reserve).mockRejectedValue(Error("READ_ALOUD_BUSY"));
+    await expect(service.stream("u",owner,"c","r",{...input,length:9,playbackId:input.requestId},res as any,"read_aloud"))
+      .rejects.toThrow("READ_ALOUD_BUSY");
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
   it("pins Flash and keeps every live voice off before the owner's choice", async () => {
     expect(CHAT_SPEECH_MODEL).toBe("eleven_flash_v2_5");
     expect(CHAT_SPEECH_SELECTED_VOICE).toBe("EXAVITQu4vr4xnSDxMaL");

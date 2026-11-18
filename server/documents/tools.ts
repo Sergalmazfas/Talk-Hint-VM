@@ -9,11 +9,19 @@ export const DOCUMENT_TOOLS = [
     parameters: { type: "object", properties: { offset: { type: "integer", minimum: 0, maximum: 10000 } }, additionalProperties: false } },
   { name: "read_user_document", description: "Read own visible saved document fields, sources and review warnings. Not call disclosure permission.",
     parameters: { type: "object", properties: { documentId: { type: "string" } }, required: ["documentId"], additionalProperties: false } },
+  { name: "compare_user_documents", description: "Compare two OWN saved documents by literal fields/labels, with sources. Unknown is not agreement; differing text is not proof of a factual conflict.",
+    parameters: { type: "object", properties: { documentIds: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 2 },
+      fields: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 15 } },
+    required: ["documentIds", "fields"], additionalProperties: false } },
+  { name: "schedule_document_reminder", description: "Save ONE in-chat reminder for an OWN saved document deadline. dueAt must be an exact ISO timestamp with offset found verbatim in the saved field or current user's text. Missing time/zone: ask, never guess. Delivered once when this chat is opened/refreshed, NOT background push/calendar/email.",
+    parameters: { type: "object", properties: { documentId: { type: "string" }, fieldId: { type: "string" },
+      dueAt: { type: "string" }, quote: { type: "string" } },
+      required: ["documentId", "fieldId", "dueAt", "quote"], additionalProperties: false } },
   { name: "forget_user_document", description: "Hide one owned document ONLY after an explicit current user command to forget/delete it. Original deletion after 30 days. No table changes. latest=true means last document ATTACHED IN THIS conversation, not another conversation.",
     parameters: { type: "object", properties: { documentId: { type: "string" }, latest: { type: "boolean" },
       quote: { type: "string" } }, required: ["quote", "latest"], additionalProperties: false } },
 ].map(t => ({ ...t, type: "function" as const, strict: false }));
-export const DOCUMENT_WRITE_TOOLS = new Set(["recognize_user_documents", "choose_document_type", "forget_user_document"]);
+export const DOCUMENT_WRITE_TOOLS = new Set(["recognize_user_documents", "choose_document_type", "forget_user_document", "schedule_document_reminder"]);
 export const DOCUMENT_PAID_TOOLS = new Set(["recognize_user_documents", "choose_document_type"]);
 export const DOCUMENT_INSTRUCTIONS = `
 DOCUMENT SPECIALIST, same for chat and Agata:

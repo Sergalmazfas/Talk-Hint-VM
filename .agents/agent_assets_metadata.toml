@@ -5549,3 +5549,17 @@ mtime_ms = 1795009552203
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/39647843-a97c-4ff7-a27a-0585df11e183/f0233cbf-086e-4cc8-aac5-f1962b0837e1"
 storage_version_token = "1795010212597852"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "FcBjvgh375qBOOnz_awdc"
+uri = "file://docs/chat-readable-answers-dev-report.txt"
+type = "text"
+title = "Сервер чата: отчёт перед Publish"
+description = "Что сделано, 723 теста, дополнительные проверки, SQL, ограничения и порядок одной iOS-сборки."
+logical_id = "4963b842-3cad-473c-b7b3-9c017094fab6"
+content_hash = "sha256:b7b6645f73def60e877df8046dee992fe3e6769551a396a2312315322f8a293c"
+size = 15203
+mtime_ms = 1795014190238
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4963b842-3cad-473c-b7b3-9c017094fab6/58c57313-482a-46d0-a905-aad7eba3196b"
+storage_version_token = "1795014254863128"
+content_type = "text/plain"

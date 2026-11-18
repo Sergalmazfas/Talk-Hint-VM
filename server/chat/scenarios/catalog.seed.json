@@ -1,0 +1,43 @@
+[
+  {
+    "id":"truck_driver","version":"1","title":"Трак-драйвер",
+    "fields":[
+      {"id":"unit","label":"Номер трака","required":true,"question":"Какой unit трака?","why":"Идентификация при обращении."},
+      {"id":"mc","label":"MC","required":true,"question":"Какой MC?","why":"Идентификация перевозчика."},
+      {"id":"usdot","label":"USDOT","required":true,"question":"Какой USDOT?","why":"Идентификация перевозчика."},
+      {"id":"ownership","label":"Свой трак / лизинг","required":false,"question":"Свой трак или лизинг?","why":"Только если важно для дела."},
+      {"id":"work","label":"Как работает","required":false,"question":"Как работаете?","why":"Только если важно для дела."},
+      {"id":"base","label":"База","required":false,"question":"Где ваша база?","why":"Места рядом с базой."},
+      {"id":"languages","label":"Языки","required":false,"question":"Какие языки?","why":"Подготовка разговора."}
+    ],
+    "scenarios":[{"version":1,"documentFocus":["rate con","BOL","POD"],
+      "displayFields":["брокер","номер рейса","адрес и окно погрузки","адрес и окно доставки","PO/Reference","телефоны","вес","ставка","мили"],
+      "comparisonFields":["pickup_address","delivery_address","po","appointment","seal","pallets"],
+      "compatibilityQuestions":[{"condition":"tarps/V-boards указаны, подтверждённая техника van","question":"Уточнить у диспетчера, применимо ли требование к этой технике."}],
+      "optionalCalculations":["$/mi","сравнение с прошлыми рейсами — только по запросу, числа кодом"],
+      "daySequence":["доставка","BOL","перегон","погрузка"],
+      "boundaries":["Не искать и не бронировать грузы","Порядок дня — только из известных событий, не обязательная схема работы"]}]
+  },
+  {
+    "id":"massage_therapist","version":"1","title":"Массажист",
+    "fields":[
+      {"id":"work","label":"Как работает","required":false,"question":"В салоне или на выезде?","why":"Только если важно для дела."},
+      {"id":"base","label":"База","required":false,"question":"В каком городе работаете?","why":"Только для текущей задачи."},
+      {"id":"languages","label":"Языки","required":false,"question":"Какие языки?","why":"Подготовка общения."}
+    ],
+    "scenarios":[{"version":1,"documentFocus":["запись клиента","договор с салоном","лицензия"],
+      "displayFields":["имя клиента","время","адрес","указанные противопоказания","процент салона","график","срок продления лицензии"],
+      "comparisonFields":["address","appointment"],"compatibilityQuestions":[],
+      "optionalCalculations":["процент/сумма — только по запросу, числа кодом"],"daySequence":[],
+      "boundaries":["Противопоказания клиента — не диагноз и не здоровье владельца","Частные сведения не попадают в каталог"]}]
+  },
+  {
+    "id":"custom","version":"1","title":"Своя профессия",
+    "fields":[
+      {"id":"profession","label":"Профессия","required":true,"question":"Как называется ваша профессия?","why":"Название со слов пользователя, не предположение."},
+      {"id":"work","label":"Как работает","required":false,"question":"Как устроена ваша работа?","why":"Только если важно для дела."},
+      {"id":"base","label":"База","required":false,"question":"Где работаете?","why":"Только для текущей задачи."},
+      {"id":"languages","label":"Языки","required":false,"question":"Какие языки?","why":"Для текущего общения."}
+    ],"scenarios":[]
+  }
+]

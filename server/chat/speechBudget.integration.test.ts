@@ -29,6 +29,15 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Dev PostgreSQL voice spendin
     await first.record(id, "interrupted_charge_reserved");
     expect((await first.status(user)).conservativeReservedUsd).toBe(0.00048);
   });
+  it("allows one read-aloud stream across processes, blocks legacy overlap and never retries unknown audio",async()=>{
+    const a=new ChatVoiceBudget(pool),b=new ChatVoiceBudget(pool);
+    const id=randomUUID(),resource=`read-aloud:reply:${randomUUID()}`;
+    await a.reserve(user,id,resource,0,"Hello","voice",true);
+    await expect(b.reserve(user,randomUUID(),"old-voice-overlap",0,"Hello","voice")).rejects.toThrow("READ_ALOUD_BUSY");
+    await expect(b.reserve(user,randomUUID(),"read-aloud:other",0,"Hello","voice",true)).rejects.toThrow("READ_ALOUD_BUSY");
+    await a.record(id,"failed_unknown_charge_reserved");
+    await expect(b.reserve(user,randomUUID(),resource,0,"Hello","voice",true)).rejects.toThrow("VOICE_AUDIO_ALREADY_REQUESTED");
+  });
   it("cannot exceed $5 with concurrent requests and sends one stubbed alert only", async () => {
     const mail = { bindingFor: vi.fn(async () => ({ recipient: "owner@example.invalid", connection_id: "test" })),
       sendNotice: vi.fn(async () => "fake-gmail-id") };

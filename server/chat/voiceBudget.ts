@@ -30,7 +30,7 @@ export class ChatVoiceBudget {
       blocked: row?.blocked === 1, mailStatus: row?.alert_state ?? "not_needed",
       note: "conservative reservation at $0.08/1000 characters; not provider invoice" };
   }
-  async reserve(user: string, id: string, resource: string, offset: number, text: string, voice: string) {
+  async reserve(user: string, id: string, resource: string, offset: number, text: string, voice: string, exclusive = false) {
     const day = voiceDay(), key = `${user}:${day}`;
     const fingerprint = createHash("sha256").update(JSON.stringify([resource, offset, text, voice, "eleven_flash_v2_5"])).digest("hex");
     const characters = Array.from(text).length, cost = characters * VOICE_MICRO_USD_PER_CHAR;
@@ -38,6 +38,10 @@ export class ChatVoiceBudget {
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`chat-voice:${user}`]);
+      if ((await client.query(`SELECT 1 FROM chat_voice_requests WHERE user_id=$1
+        AND ($2::boolean OR resource_key LIKE 'read-aloud:%') AND state IN ('reserved','sending')
+        AND created_at>now()-interval '35 seconds' LIMIT 1`, [user,exclusive])).rowCount)
+        throw new ChatError("READ_ALOUD_BUSY", 409);
       const prior = (await client.query(`SELECT id,input_hash FROM chat_voice_requests
         WHERE id=$1 OR (user_id=$2 AND resource_key=$3 AND text_offset=$4)`, [id, user, resource, offset])).rows[0];
       if (prior) throw new ChatError(prior.input_hash === fingerprint

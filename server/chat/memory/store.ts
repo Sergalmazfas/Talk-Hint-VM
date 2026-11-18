@@ -5,6 +5,7 @@ import { ChatError } from "../contracts";
 import { professionCardFromProfile } from "../../../shared/taskIntake";
 import { cardInput, descriptionInput, memoryInput, memoryNotice, memoryWritesEnabled,
   TRUCK_DRIVER_TEMPLATE, type MemoryAction, type MemoryPatch, type MemorySnapshot } from "./contracts";
+import { professionSeeds, scenarioData, withPackagedScenarios } from "../scenarios/catalog";
 
 const legacy = () => ({ status: "active", source: null, certainty: null, revision: null });
 /** Work profession stays outside account-wide user_context, which live Hint already consumes. */
@@ -84,9 +85,25 @@ export class UserMemory {
   async templates() {
     // Built-in versioned seed is a data fallback for a new installation; no startup INSERT/DDL.
     const rows = (await this.pool.query("SELECT id,version,definition FROM profession_templates ORDER BY id LIMIT 100")).rows;
-    return [...(rows.some(r => r.id === TRUCK_DRIVER_TEMPLATE.id) ? [] : [
-      { id: TRUCK_DRIVER_TEMPLATE.id, version: TRUCK_DRIVER_TEMPLATE.version, definition: TRUCK_DRIVER_TEMPLATE },
-    ]), ...rows];
+    return [...professionSeeds.filter(d => !rows.some(r => r.id === d.id))
+      .map(definition => ({ id: definition.id, version: definition.version, definition })),
+      ...rows.map(row => ({ ...row,definition:withPackagedScenarios(row.definition) }))];
+  }
+  async scenario(user: string) {
+    const row = (await this.pool.query(`SELECT s.state,k.title FROM user_memory_states p
+      JOIN user_memory_states s ON s.user_id=p.user_id AND s.kind='card' AND s.record_id=p.state->>'professionCardId'
+      JOIN knowledge_cards k ON k.user_id=s.user_id AND k.id=s.record_id
+      WHERE p.user_id=$1 AND p.kind='profile' AND p.record_id=$1 AND s.state->>'status'='active'
+      AND s.state->>'certainty'='confirmed' AND k.profile_scope='work'`, [user])).rows[0];
+    if (!row?.state?.templateId) return null;
+    const template = (await this.templates()).find(t => t.id === row.state.templateId)?.definition;
+    // A free-text renamed/edited card cannot keep asserting a prior profession's scenario.
+    if (!template || template.title !== row.title || row.state.profession?.profession !== template.title) return null;
+    try { return scenarioData(template); }
+    catch {
+      console.warn("[Chat] invalid profession scenario; common policy remains active",{professionId:template.id});
+      return null;
+    }
   }
   async list(user: string, conversation: string, args: unknown) {
     const { offset, versionOffset } = z.object({
@@ -171,8 +188,10 @@ export class UserMemory {
           await add("card", input.replaceCardId, old.content, "inactive",
             { profession: old.state.profession ?? { profession: old.content.title } });
         }
-        const profession = { profession: template.title, requirements };
-        const value = cardInput.parse({ title: template.title, cardType: "company", profileScope: "work",
+        const title = template.id === "custom" ? fields.profession?.trim() : template.title;
+        if (!title) throw new ChatError("MEMORY_PROFESSION_NAME_REQUIRED",422);
+        const profession = { profession: title, requirements };
+        const value = cardInput.parse({ title, cardType: "company", profileScope: "work",
           body: template.fields.filter(f => fields[f.id]?.trim()).map(f => `${f.label}: ${fields[f.id].trim()}`).join("\n") || template.title });
         await add("card", id, value, "active", { profession, templateId: template.id,
           missingFields: template.fields.filter(f => f.required && !fields[f.id]?.trim()).map(f => f.id) });

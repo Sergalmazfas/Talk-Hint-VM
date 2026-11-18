@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { documentDefinition, type DocumentDefinition, type Extraction } from "./contracts";
 import type { Classification } from "./recognition";
+import { shortDocumentSummary } from "./presentation";
+import { readableAnswersEnabled } from "../chat/answerPresentation";
 
 /** Templates describe data, never permissions, recipients, SQL or tools. */
 const fields = [
@@ -23,6 +25,7 @@ export function generalDefinition(classification: Classification): DocumentDefin
   });
 }
 export function documentSummary(type: DocumentDefinition, result: Extraction, saved: boolean) {
+  if (readableAnswersEnabled()) return shortDocumentSummary(type, result, saved);
   const number = result.fields.number?.needsReview ? null : result.fields.number?.value;
   const heading = saved ? `Сохранил: ${type.title}${number == null ? "" : ` ${number}`}`
     : `Документ: ${type.title}. Личная память ещё не сохранена. Карточка в чате — нажмите «Сохранить».`;

@@ -151,29 +151,45 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("documents — real Dev PG, s
     expect((await service.catalog.active(other)).some(t => t.title === title)).toBe(false);
     expect(await service.catalog.version(learned.id, 1, other)).toBeNull();
   });
-  it("the normal chat attachment path persists the archive before the model and never sends the PDF/image twice", async () => {
+  it("an explicit attachment question uses saved sources, answers first and never sends PDF/image twice", async () => {
     classification = { typeId: null, confidence: .96, typeName: "Rate con", category: "cargo" };
     const p = await pair();
     const generate = vi.fn(async function* (history: any[], attachments: unknown[]) {
       expect(attachments).toHaveLength(0);
       expect(history.at(-1).text).toContain("Сохранил: Rate con");
-      yield { text: "Краткая сводка по извлечённым данным.", complete: true };
+      yield { text: "Номер: 000123.", complete: true };
     });
     const chat = new ChatService(repo, { available: () => true, generate } as any, {} as any);
     chat.documents = service;
     chat.download = async (_user, id) => ({ attachment: { id, mimeType: "image/png" } as any, bytes: files.get(id)! });
     const sent = await chat.send(user, p.conversation, sendMessage.parse({
-      clientRequestId: randomUUID(), text: "Вот документ", attachmentIds: p.ids,
+      clientRequestId: randomUUID(), text: "Какой ключевой номер в документе?", attachmentIds: p.ids,
     }));
     await vi.waitFor(async () => expect((await repo.one(user, p.conversation, sent.reply.id)).status).toBe("complete"), { timeout: 5000 });
     const message = await repo.one(user, p.conversation, sent.reply.id);
-    expect(message.text).toContain("Сохранил: Rate con");
+    expect(message.text).toBe("Номер: 000123.");
     expect(message.memoryAction).toBeUndefined();
     expect(classify).toHaveBeenCalledOnce(); expect(extract).toHaveBeenCalledOnce(); expect(generate).toHaveBeenCalledOnce();
     const stored = (await pool.query("SELECT id FROM user_documents WHERE user_id=$1 AND content_hash=$2",
       [user, (await import("./contracts")).digestBytes(files.get(p.ids[0])!)])).rows[0];
     await service.control(user, p.conversation, stored.id, "forget");
     await expect(repo.one(user, p.conversation, sent.reply.id)).rejects.toThrow("NOT_FOUND");
+  });
+  it("an attachment alone returns the short archive summary without another chat-model request",async()=>{
+    classification={typeId:null,confidence:.96,typeName:"Rate con",category:"cargo"};
+    const p=await pair(),generate=vi.fn(async function*(){throw Error("No second model call for default summary");});
+    const chat=new ChatService(repo,{available:()=>true,generate} as any,{} as any);
+    chat.documents=service;
+    chat.download=async(_user,id)=>({attachment:{id,mimeType:"image/png"} as any,bytes:files.get(id)!});
+    const sent=await chat.send(user,p.conversation,sendMessage.parse({
+      clientRequestId:randomUUID(),text:"",attachmentIds:p.ids,
+    }));
+    await vi.waitFor(async()=>expect((await repo.one(user,p.conversation,sent.reply.id)).status).toBe("complete"),{timeout:5000});
+    const answer=await repo.one(user,p.conversation,sent.reply.id);
+    expect(answer.text.startsWith("Сохранил: Rate con")).toBe(true);
+    expect(answer.text.split("\n").length).toBeLessThanOrEqual(10);
+    expect(answer.presentation?.documentIds).toHaveLength(1);
+    expect(generate).not.toHaveBeenCalled();
   });
   it("an explicit spoken/text forget command hides the last document in this conversation, never another conversation", async () => {
     classification = { typeId: null, confidence: .95, typeName: "BOL", category: "cargo" };

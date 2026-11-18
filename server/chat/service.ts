@@ -22,6 +22,9 @@ import { batchInput, documentError, documentRecognitionEnabled } from "../docume
 import type { Tables } from "../tables/service";
 import { TABLE_MIMES, TABLE_LIMITS } from "../tables/contracts";
 import { tablesEnabled } from "../tables/limits";
+import { readableAnswersEnabled } from "./answerPresentation";
+import { defaultDocumentSummaryRequest } from "../documents/presentation";
+import { documentRemindersEnabled } from "./documentReminders";
 
 export class ChatService {
   results?: ChatResults;
@@ -29,6 +32,7 @@ export class ChatService {
   agata?: AgataRuntime;
   documents?: DocumentService;
   tables?: Tables;
+  async syncDocumentReminders(user: string, conversation: string) { await this.repo.syncDocumentReminders?.(user, conversation); }
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
@@ -61,6 +65,8 @@ export class ChatService {
         confirmationButtons: false, cargoIngestion: false },
       places: { available: new GooglePlacesSearch().available(), provider: "Google Maps", pricesVerified: false },
       voice: { available: !!process.env.OPENAI_API_KEY },
+      readAloud: this.speech?.readAloudCapabilities?.(voiceOwner) ?? { available: false },
+      documentReminders: { available:documentRemindersEnabled(),delivery: "in_chat_when_open", backgroundPush: false, requiresExactTimeAndZone: true },
       voiceMode: { available: chatVoiceAvailable(voiceOwner) && this.provider.available(),
         speech: voiceOwner ? this.speech?.capabilities() ?? { available: false, reason: "VOICE_NOT_SELECTED" }
           : { available: false, reason: "VOICE_OWNER_ONLY" } },
@@ -117,7 +123,7 @@ export class ChatService {
         const timer = setTimeout(() => controller.abort(), 29 * 60_000); timer.unref();
         try {
           const result = await this.documents!.batch(user, conversation, pair.message.id, { attachmentIds: input.attachmentIds }, controller.signal);
-          const summary = result.results.map(r => `${r.documentId ?? r.attachmentId}: ${
+          const summary = result.results.map(r => `${readableAnswersEnabled() ? "" : `${r.documentId ?? r.attachmentId}: `}${
             r.error ?? r.summary ?? (r.duplicate ? "Точный дубль, без нового распознавания." : r.status === "needs_type"
               ? "Нужно выбрать тип в разделе «Документы»." : "Карточка в чате. Нажмите «Сохранить».")}`).join("\n");
           await this.repo.save(user, pair.reply.id, summary, "complete", null,
@@ -190,15 +196,24 @@ export class ChatService {
         const summaries = recognized.results.map(r => r.error
           ? `Документ не обработан: ${r.error}` : r.hidden ? "Документ скрыт; повторная загрузка его не восстановила."
           : r.summary ?? `Документ: ${r.status}. Повторных платных запросов нет.`).join("\n\n");
-        text = summaries + "\n\n";
+        const defaultSummary = defaultDocumentSummaryRequest(source.text);
+        text = readableAnswersEnabled() && !defaultSummary ? "" : summaries + "\n\n";
         await this.repo.save(user, reply, text, "generating", null, evidence);
         // Feed the one persisted extraction to the chat, never the PDF/images for a second paid reading.
         source.text += `\n\nServer document processing result DATA (already processed; do not repeat recognition):\n${summaries}`;
+        source.text += `\nDocument references DATA for read_user_document: ${JSON.stringify(
+          recognized.results.flatMap(r => r.documentId ? [{documentId:r.documentId,status:r.status}] : []))}`;
         for (let i = loaded.length - 1; i >= 0; i--) if (documents.includes(loaded[i])) loaded.splice(i, 1);
+        if (readableAnswersEnabled() && defaultSummary && loaded.length === 0) {
+          // Attaching a document alone asks for its short saved-data summary, not another model reply.
+          await this.repo.save(user, reply, text.trim(), "complete", null, evidence);
+          return;
+        }
       }
       const professionCard = await this.repo.professionCard?.(user);
+      const professionScenario = readableAnswersEnabled() ? await this.repo.professionScenario?.(user) : undefined;
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
-        { language, professionCard, documentTools: !!this.documents, tableTools: !!this.tables && tablesEnabled(),
+        { language, professionCard, professionScenario, documentTools: !!this.documents, tableTools: !!this.tables && tablesEnabled(),
           personalHistory: this.repo.personalHistory?.(user, conversation, reply,
           history.find(m => m.sequence === userSequence)?.id, voice ? "agata" : "chat"),
           onDocumentStart: async () => {

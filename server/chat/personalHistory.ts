@@ -7,6 +7,8 @@ import { UserMemory, professionInMemory } from "./memory/store";
 import { MEMORY_TOOLS } from "./memory/contracts";
 import { DOCUMENT_TOOLS } from "../documents/tools";
 import { documentRuntime } from "../documents/runtime";
+import { compareDocuments } from "../documents/comparison";
+import { DocumentReminders } from "./documentReminders";
 
 const kinds = ["chat_message", "secretary_task", "hint_call", "hint_plan"] as const;
 const readKinds = [...kinds, "knowledge_card"] as const;
@@ -114,11 +116,20 @@ export class PersonalHistory {
           const input = z.object({ documentId: z.string().uuid() }).strict().parse(args);
           return documents.read(user, conversation, input.documentId);
         }
+        if (name === "compare_user_documents") {
+          const input = z.object({ documentIds: z.array(z.string().uuid()).length(2),
+            fields: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/)).min(1).max(15) }).strict().parse(args);
+          const [a,b] = await Promise.all(input.documentIds.map(id => documents.read(user, conversation, id)));
+          if (!a.document.result || !b.document.result) throw new ChatError("DOCUMENT_NOT_SAVED", 409);
+          return { documentIds: input.documentIds, comparison: compareDocuments(a.document.result, b.document.result, input.fields) };
+        }
         if (!reply || !sourceMessage) throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
         if (!(await this.pool.query(`SELECT id FROM chat_messages WHERE id=$1 AND user_id=$2 AND conversation_id=$3
           AND role='assistant' AND status='generating' AND lease_until>now()`, [reply, user, conversation])).rowCount)
           throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
         if (name === "recognize_user_documents") return documents.batch(user, conversation, sourceMessage, args, signal);
+        if (name === "schedule_document_reminder")
+          return new DocumentReminders(this.pool).schedule(user, conversation, sourceMessage, args);
         if (name === "forget_user_document") {
           const input = z.object({ documentId: z.string().uuid().optional(), latest: z.boolean(),
             quote: z.string().min(1).max(400) }).strict().parse(args);
