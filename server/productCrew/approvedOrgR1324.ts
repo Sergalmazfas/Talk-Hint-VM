@@ -15,7 +15,7 @@ export const approvedOrgHashes = {
   "chatterbox-project-head": "dc704eb8e9cf9ae755fc4699da0bb118d49f9c6296096a4063d99e3eeb0e4c8d",
   "chatterbox-qa": "a687836b9bc1daaa14f4b9ba39e5fea6b5842cf42cac73f889f6b2d683e42e55",
   "chatterbox-review-engineer": "84333d6993a8ba8cf99e824ae22f1a09fe9b3cb27355d851e659d82b70f39fe9",
-  "chatterbox-table-specialist": "795cad9dfec059d2589d7ee6c099239e6e9ed42df9e78bf91bef7488e99311be",
+  "chatterbox-table-specialist": "03adecee7c34270ae862bb61a69e66e43826b9ba592170ac275be9cf0a6c50a4",
   "head-product": "10094d78387485ece0067c90c403cc1376971b6caa7048f53db11f82166ab0e8",
   "hint-call-prep-master": "e3ae6163af2c8c1804a31fb7b6f9d15395cdc0e0c852f04bcdcd0a97d45a29fd",
   "operations-role": "2c2ccc25a186f0fe98ad297fd532833cb4973206edd4687bfd27df3365134bf2",

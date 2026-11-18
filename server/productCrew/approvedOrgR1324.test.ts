@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import approvedHead from "./approvedOrgR1324.fixture.json";
+import approvedTables from "../../docs/org-r1324/roles/chatterbox-table-specialist.json";
 import approvedExisting from "./approvedOrgR1324.existing.fixture.json";
 import canonicalPrep from "../../shared/hintCallPrepProfile.json";
-import { approvedOrgHashes, orgHash, orgTextHash, orgNames } from "./approvedOrgR1324";
+import { approvedOrgHashes, orgHash, orgTextHash, orgNames, createApprovedOrgRole } from "./approvedOrgR1324";
 import { buildTeamChange } from "./teamChanges";
 import { initialModel } from "../projectModel/seed";
 import { applyCommand } from "../projectModel/domain";
@@ -72,6 +73,28 @@ const args = (revision: number) => ({ revision, requestId: randomUUID(),
   managerId: "head-product", approvedRoleJson: JSON.stringify(approvedHead) });
 
 describe("fixed owner-approved Chatterbox package", () => {
+  it("replaces only Kostya's hash-lock with the approved table duties and two owner corrections", () => {
+    expect(orgHash(approvedTables)).toBe(approvedOrgHashes["chatterbox-table-specialist"]);
+    expect(approvedTables.actions).toHaveLength(8);
+    expect(approvedTables.check_criteria).toContain("Удаление по команде пользователя — сначала скрытие; окончательное стирание — только отдельной явной командой пользователя");
+    expect(approvedTables.prohibitions).toContain("Не выдумывает цифры и суммы; числа — только из вычислителя кода");
+    expect(approvedTables.prohibitions).not.toContain("не выдумывает цифры");
+    let s = fixture();
+    const head = createApprovedOrgRole(s, { id: approvedHead.role_id, title: approvedHead.title,
+      mode: "chatterbox", managerId: "head-product", approvedRoleJson: JSON.stringify(approvedHead) });
+    s = head.commands.reduce((state, command) => applyCommand(state, command, "owner"), s);
+    const a = { id: approvedTables.role_id, title: approvedTables.title, mode: "chatterbox",
+      managerId: approvedTables.manager_id, approvedRoleJson: JSON.stringify(approvedTables) };
+    const created = createApprovedOrgRole(s, a);
+    const result = created.commands.reduce((state, command) => applyCommand(state, command, "owner"), s);
+    const profile = JSON.parse(result.documents.find(d => d.id === "DOC-PLANNED-chatterbox-table-specialist")!.text);
+    expect(profile).toMatchObject({ enabled: false, model: null, prompt: null, executor: null, status: "proposed" });
+    expect(profile.duties).toHaveLength(8);
+    expect(profile.orgPackage.source.check_criteria).toEqual(approvedTables.check_criteria);
+    const outdated = structuredClone(approvedTables); outdated.check_criteria.pop();
+    expect(() => createApprovedOrgRole(s, { ...a, approvedRoleJson: JSON.stringify(outdated) })).toThrow();
+    expect(created.commands.some(c => c.type === "createDocument")).toBe(true);
+  });
   it("pins Secretary intake and existing-role fixtures too", () => {
     for (const p of approvedExisting)
       expect(orgHash(p)).toBe(approvedOrgHashes[p.role_id as keyof typeof approvedOrgHashes]);
