@@ -5423,3 +5423,17 @@ mtime_ms = 1794975884545
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/66fdb00c-0e7a-4ca0-9450-d108e6d682f0/476ba7e3-c7f6-49a9-9f2b-e5b1698b6019"
 storage_version_token = "1794975902577757"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "gtTrUEJoz9hp-G2rPfF0x"
+uri = "file://generated-artifacts/TalkHint_Chatterbox_Org_Proposal_r1324_owner_corrections.zip"
+type = "unspecified"
+title = "Оргмодель r1324 — ZIP с поправками владельца"
+description = "Все шесть поправок: 16 должностных JSON, структура, каталог образов, решения по Глебу и Ване, отчёт и проверки. Только предложения, без записи в new-country."
+logical_id = "06e6abfd-34a6-4057-80d7-32593e82c1db"
+content_hash = "sha256:eb41310debfe7cb6af9f52391213ce60ea900005bb2ff8a7c8f8886e11db3747"
+size = 35280
+mtime_ms = 1794976581825
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/06e6abfd-34a6-4057-80d7-32593e82c1db/283ced72-b026-4eef-9b85-7c42664b4c45"
+storage_version_token = "1794976590348111"
+content_type = "application/octet-stream"
