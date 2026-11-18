@@ -10,6 +10,7 @@ import { actionChainGaps, inputSupplier } from "../../shared/actionChainCoverage
 import { getPassportChapterPacket } from "../../shared/passportChapter";
 import { documentVolumeLength, documentVolumeManifest } from "../projectModel/documentVolumes";
 import { teamChangeInputs, buildTeamChange, projectionManagers } from "./teamChanges";
+import { orgHash } from "./approvedOrgR1324";
 import { secretaryDepartment } from "./secretaryDepartment";
 import { authorizeSecretaryDepartmentBatch } from "../projectModel/transactionBatch";
 import { effectiveOwnerProductPolicy } from "./ownerProductPolicy";
@@ -108,12 +109,18 @@ export class ProductCrewService {
       secretaryDepartment: secretaryDepartment(state.documents, data.nodes),
       roles: data.nodes.filter(n => n.kind === "role" && (!a.roleId || n.id === a.roleId)).map(n => ({
         ...n,
+        nodeSnapshotHash: orgHash(n),
         inheritedProhibitions: companyPolicy ? [companyPolicy.employeeProhibition] : [],
         employeeProfiles: state.documents.flatMap(d => {
           try {
             const p = JSON.parse(d.text);
             return p.visualPassport?.roleId === n.id ? [{ documentId: d.id,
               version: p.version, mode: p.mode ?? null, planned: p.plannedRole === true,
+              selectedName: p.visualPassport.selectedName ?? null,
+              ownerSelectionStatus: p.visualPassport.ownerSelectionStatus ?? null,
+              enabled: typeof p.enabled === "boolean" ? p.enabled : null,
+              orgPackageId: p.orgPackage?.id ?? null,
+              orgSourceHash: p.orgPackage?.hash ?? null,
               nameProposal: p.visualPassport.nameProposal ?? null,
               knowledgeBookDocumentId: p.knowledgeBookDocumentId ?? null,
               promptDocumentId: p.promptDocumentId ?? null }] : [];

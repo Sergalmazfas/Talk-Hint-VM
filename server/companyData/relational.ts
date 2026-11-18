@@ -251,7 +251,7 @@ export function project(root: ProjectModelState, workspace: string, schema: Sche
         if (["DOC-PLAB-PROMPT-PROPOSAL", "DOC-PLG-QA-PROMPT-PROPOSAL"].includes(d.id)) {
           role.mode = "hint"; role.mode_source = `owner:2026-10-28:${d.id}`;
         }
-        if (["company", "hint", "secretary", "translator", "copilot"].includes(j.mode)) {
+        if (["company", "hint", "secretary", "translator", "copilot", "chatterbox"].includes(j.mode)) {
           role.mode = j.mode; role.mode_source = `document:${d.id}`;
         }
         const ps = { workspace_id: workspace, hypothesis_id: h.id,
@@ -262,7 +262,10 @@ export function project(root: ProjectModelState, workspace: string, schema: Sche
         const unsetHintPrepCharacter = d.id === "DOC-HINT-CALL-PREP-MASTER" &&
           j.format === hintPrepProfile.format && roleId === hintPrepProfile.visualPassport.roleId &&
           Number.isSafeInteger(j.version) && j.version >= 1 &&
-          v.nameProposal === hintPrepProfile.visualPassport.nameProposal &&
+          (v.nameProposal === hintPrepProfile.visualPassport.nameProposal ||
+            (v.nameProposal === "Ваня Хинтович" && v.selectedName === "Ваня Хинтович" &&
+              v.nameStatus === "accepted" && v.ownerSelectionStatus === "accepted" &&
+              j.orgPackage?.id === "r1324_owner_corrections_named")) &&
           v.character === undefined &&
           j.character?.status === hintPrepProfile.character.status &&
           Object.keys(j.character).length === 1;

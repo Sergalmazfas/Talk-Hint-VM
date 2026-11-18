@@ -221,7 +221,13 @@ describe("production MCP protocol boundary", () => {
     expect(initialized.result.instructions).not.toContain("Расходы, production, публикация");
     const list = await (await request(token, "tools/list")).json() as any;
     const names = list.result.tools.map((t: any) => t.name);
-    expect(names).toHaveLength(28); expect(names).toContain("update_structure"); expect(names).not.toContain("review_result");
+    expect(names).toHaveLength(29); expect(names).toContain("update_structure"); expect(names).not.toContain("review_result");
+    const plannedSchema = list.result.tools.find((t: any) => t.name === "create_planned_role").inputSchema;
+    expect(plannedSchema.properties.mode.enum).toEqual(["secretary", "copilot", "translator", "chatterbox"]);
+    expect(plannedSchema.properties.approvedRoleJson.maxLength).toBe(40000);
+    const patchSchema = list.result.tools.find((t: any) => t.name === "apply_approved_org_role_patch").inputSchema;
+    expect(patchSchema.properties.roleId.enum).toHaveLength(6);
+    expect(patchSchema.additionalProperties).toBe(false);
     for (const name of ["append_journal_entries", "append_knowledge_lessons", "bind_employee_knowledge_book"])
       expect(names).toContain(name);
     const lessonSchema = list.result.tools.find((t: any) => t.name === "append_knowledge_lessons")
@@ -230,7 +236,7 @@ describe("production MCP protocol boundary", () => {
     expect(lessonSchema.properties.acceptedAt).toEqual({ type: "null" });
     expect(lessonSchema.additionalProperties).toBe(false);
     expect(names).toContain("approve_secretary_name");
-    for (const name of ["apply_owner_product_change_policy", "create_planned_role", "update_role_title", "update_employee_sections", "set_projection_manager", "replace_employee_profile", "add_competitor", "update_maria_profile", "create_secretary_department_structure"])
+    for (const name of ["apply_approved_org_role_patch", "apply_owner_product_change_policy", "create_planned_role", "update_role_title", "update_employee_sections", "set_projection_manager", "replace_employee_profile", "add_competitor", "update_maria_profile", "create_secretary_department_structure"])
       expect(names).toContain(name);
     const character = list.result.tools.find((t: any) => t.name === "update_team_character");
     expect(character.inputSchema.properties.traits).toMatchObject({ minItems: 3, maxItems: 3 });
@@ -248,7 +254,7 @@ describe("production MCP protocol boundary", () => {
     expect(denied.result.isError).toBe(true); expect(JSON.parse(denied.result.content[0].text).status).toBe(403);
   });
   it("denies each new write tool to anonymous, read-only and non-owner credentials", async () => {
-    for (const name of ["apply_owner_product_change_policy", "create_planned_role", "update_role_title", "update_employee_sections", "set_projection_manager", "replace_employee_profile", "add_competitor", "update_maria_profile", "create_secretary_department_structure"]) {
+    for (const name of ["apply_approved_org_role_patch", "apply_owner_product_change_policy", "create_planned_role", "update_role_title", "update_employee_sections", "set_projection_manager", "replace_employee_profile", "add_competitor", "update_maria_profile", "create_secretary_department_structure"]) {
       const params = { name, arguments: {} };
       expect((await request("", "tools/call", params)).status).toBe(401);
       expect((await request(readToken, "tools/call", params)).status).toBe(403);

@@ -11,6 +11,7 @@ import { applyOwnerProductPolicyInput, ownerProductPolicyCommands } from "./owne
 import { createHintPrepRole, createHintPrepRoleInput } from "./hintCallPrepRole";
 import { approveSecretaryNameCommands, approveSecretaryNameInput } from "./approveSecretaryName";
 import { knowledgeAppendInputs, knowledgeAppendCommands } from "./knowledgeAppend";
+import { approvedRoleJsonInput, approvedOrgPatchInput, createApprovedOrgRole, patchApprovedOrgRole } from "./approvedOrgR1324";
 
 const text = (n: number) => z.string().trim().min(1).max(n);
 const key = text(120);
@@ -19,6 +20,7 @@ const base = { revision: z.number().int().min(0), requestId: z.string().uuid(),
   reason: text(3000), ownerDecisionRef: text(1000) };
 export const teamChangeInputs = {
   ...knowledgeAppendInputs,
+  apply_approved_org_role_patch: approvedOrgPatchInput,
   approve_secretary_name: approveSecretaryNameInput,
   create_hint_call_prep_role: createHintPrepRoleInput,
   apply_owner_product_change_policy: applyOwnerProductPolicyInput,
@@ -28,7 +30,8 @@ export const teamChangeInputs = {
     sourceVersion: z.number().int().min(1),
     profileHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
   create_planned_role: z.object({ ...base, id: key, title: text(240),
-    mode: z.enum(["secretary", "copilot", "translator"]), managerId: key }).strict(),
+    mode: z.enum(["secretary", "copilot", "translator", "chatterbox"]), managerId: key,
+    approvedRoleJson: approvedRoleJsonInput.optional() }).strict(),
   update_role_title: z.object({ ...base, roleId: key, title: text(240), mode }).strict(),
   set_projection_manager: z.object({ ...base, projectionId: z.enum(["employee-katya"]), managerId: key }).strict(),
   replace_employee_profile: z.object({ ...base, roleId: key, sourceDocumentId: key,
@@ -54,6 +57,9 @@ export function projectionManagers(documents: ProjectModelState["documents"]) {
 }
 /** Pure command builder. No storage, provider calls, activation or arbitrary patches. */
 export function buildTeamChange(state: ProjectModelState, name: keyof typeof teamChangeInputs, a: any) {
+  if (name === "apply_approved_org_role_patch") return patchApprovedOrgRole(state, a);
+  if (name === "create_planned_role" && (a.mode === "chatterbox" || a.approvedRoleJson !== undefined))
+    return createApprovedOrgRole(state, a);
   if (name === "append_journal_entries" || name === "append_knowledge_lessons" || name === "bind_employee_knowledge_book")
     return knowledgeAppendCommands(state, name, a);
   if (name === "approve_secretary_name") return approveSecretaryNameCommands(state, a);

@@ -5437,3 +5437,31 @@ mtime_ms = 1794976581825
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/06e6abfd-34a6-4057-80d7-32593e82c1db/283ced72-b026-4eef-9b85-7c42664b4c45"
 storage_version_token = "1794976590348111"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "SXsdJKmaZx2ZS1fHVqNOp"
+uri = "file://docs/org-r1324-publish.md"
+type = "text"
+title = "Оргмодель — отчёт перед Publish"
+description = "Что готово в Dev, проверки, риски и порядок штатной записи после Publish владельцем."
+logical_id = "16807233-4dc1-4f1d-9757-36e9c9c19e9f"
+content_hash = "sha256:1c10a2e6ee73a5a49c5b969d1b174e5f1148e22dbffb7a68a0339b1247d35097"
+size = 9864
+mtime_ms = 1794978320901
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/16807233-4dc1-4f1d-9757-36e9c9c19e9f/1aaec244-e086-4a66-bc9b-530a94ada40d"
+storage_version_token = "1794978532037062"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "q_tjNSfXbGr28bRVTbqIB"
+uri = "file://generated-artifacts/TalkHint_Org_r1324_approved_names_ready_to_publish.zip"
+type = "unspecified"
+title = "r1324 — пакет с утверждёнными именами"
+description = "16 должностных JSON с фиксированными хэшами, карта структуры, каталог образов и Dev-отчёт. В new-country ещё не записано."
+logical_id = "b519b4f2-1ae3-48be-b494-7b8cd5a7475b"
+content_hash = "sha256:f7ce6ea3bc85e1a601afb447d9b8b2fab8e2fe25f6d9ec14a3bead4c16197e1d"
+size = 39020
+mtime_ms = 1794978502681
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b519b4f2-1ae3-48be-b494-7b8cd5a7475b/b3ebed3e-78ec-4cf9-bd9a-76b3537db893"
+storage_version_token = "1794978533280711"
+content_type = "application/octet-stream"
