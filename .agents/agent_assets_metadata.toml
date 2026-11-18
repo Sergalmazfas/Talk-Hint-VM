@@ -5395,3 +5395,31 @@ mtime_ms = 1794967282404
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/a8133e2a-7bdd-48a7-ae44-118f8ad8678c/2c631041-8b6c-470e-9839-d114f13fbf8b"
 storage_version_token = "1794967318662609"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "wxwcLxjUnOqn5P2BlvyqW"
+uri = "file://generated-artifacts/TalkHint_Chatterbox_Org_Proposal_r1324.zip"
+type = "unspecified"
+title = "Оргструктура «Болтун» — JSON-пакет для Claude"
+description = "13 должностных JSON, каталог Агаты/Hinty, карта связей, отдельный вопрос Глеба и отчёт. Только предложения, в модель не записано."
+logical_id = "2070d9e2-6689-495f-9c3d-1e5c9b0708aa"
+content_hash = "sha256:e2821fb8b546fc4939315e66f2c44c1947d2d9b056a66f4c2e69cf44151d503f"
+size = 27900
+mtime_ms = 1794975893329
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2070d9e2-6689-495f-9c3d-1e5c9b0708aa/639ba7d6-dd87-4a74-b67b-545643e7c27e"
+storage_version_token = "1794975901846614"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "H3auZibxyLSgtgIjYWU4K"
+uri = "file://generated-artifacts/chatterbox-org-proposal/README.md"
+type = "text"
+title = "Короткий отчёт по оргструктуре"
+description = "Что предлагается изменить, ревизия 1324 → 1324 и нерешённые вопросы. Без изменений продукта."
+logical_id = "66fdb00c-0e7a-4ca0-9450-d108e6d682f0"
+content_hash = "sha256:641bd7b54904a7b88f32a0a9653c90b722ac456fab8bb9149b825604b6658bc5"
+size = 7714
+mtime_ms = 1794975884545
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/66fdb00c-0e7a-4ca0-9450-d108e6d682f0/476ba7e3-c7f6-49a9-9f2b-e5b1698b6019"
+storage_version_token = "1794975902577757"
+content_type = "text/markdown"
