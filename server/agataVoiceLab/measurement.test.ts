@@ -112,6 +112,31 @@ function environment() {
 }
 
 describe("real browser preflight lifecycle without paid or recording APIs", () => {
+  it("first output attachment preserves the microphone epoch; replacement invalidates it", async () => {
+    const e = environment(); await e.probe.start();
+    const before = e.events.filter(event => event.kind === "invalidated").length;
+    e.probe.attachSdkOutput({} as AnalyserNode);
+    expect(e.events.filter(event => event.kind === "invalidated")).toHaveLength(before);
+    e.probe.attachSdkOutput({} as AnalyserNode);
+    expect(e.events.filter(event => event.kind === "invalidated")).toHaveLength(before + 1);
+    e.probe.stop();
+  });
+  it("collects T0 then first remote sound T5 on one clock without recording", async () => {
+    const e = environment(); await e.probe.start();
+    for (let i = 0; i < 6; i++) e.tick();
+    e.input.getFloatTimeDomainData.mockImplementation(values => values.fill(0));
+    for (let i = 0; i < 20; i++) e.tick();
+    const end = e.events.find(event => event.kind === "speech_end");
+    expect(end?.atMs).toBe(192);
+    e.probe.attachSdkOutput({ context: { state: "running" },
+      getFloatTimeDomainData: (values: Float32Array) => values.fill(0.1) } as unknown as AnalyserNode);
+    for (let i = 0; i < 3; i++) e.tick();
+    const start = e.events.find(event => event.kind === "output_start");
+    expect(start?.epoch).toBe(end?.epoch);
+    expect(start?.atMs).toBe(864);
+    expect(start!.atMs - end!.atMs).toBe(672);
+    e.probe.stop();
+  });
   it("does nothing on construction; start is an explicit operation, mic is not monitored to speaker", async () => {
     const e = environment(); expect(e.media.getUserMedia).not.toHaveBeenCalled();
     expect(e.ctx.resume).not.toHaveBeenCalled();

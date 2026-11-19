@@ -14,6 +14,7 @@ import { LabAgents } from "./agents";
 import { publishedBaseline } from "./baseline";
 import { voiceMark, summarizeVoiceTurns, type VoiceMark } from "./metrics";
 import { SERIES_CAP_USD, type LiveTurn, type LiveVariant, type LiveStatus, type LiveSessionReport } from "../../shared/agataVoiceLive";
+import { StableTurnGate } from "./stableTurn";
 
 type Installed = ReturnType<typeof loadLabCompilation>;
 type Running = {
@@ -87,7 +88,11 @@ export class VoiceLabLive {
     const admission = await this.ledger.admitLab(user, series, variant, request, agent);
     await this.pool.query("UPDATE chat_agata_sessions SET evidence=evidence||$2::jsonb WHERE id=$1",
       [admission.id, JSON.stringify({ labRuntimeNonce: this.runtimeNonce, labSnapshot: this.installed!.manifests[variant] })]);
-    const provider = new AgataProvider(this.agents.api);
+    // Session override only: no agent reconfiguration, identical for A/B.
+    const provider = new AgataProvider({ request: (path: string, body: any) =>
+      this.agents.api.request(path, { ...body, agent_override: { agent: {
+        ...body?.agent_override?.agent, end_call_after_silence_ms: 600_000,
+      } } }) } as any);
     let call: any;
     try {
       call = await provider.create(agent, admission);
@@ -156,9 +161,14 @@ export class VoiceLabLive {
       return old;
     }
     if (s.turns.length >= 1000) labError("AGATA_LAB_TURN_LIMIT", 429);
-    if (s.last?.turn.outcome === "incomplete") s.last.turn.outcome = "cancelled";
+    if (s.last?.turn.outcome === "incomplete") {
+      s.last.turn.outcome = "cancelled";
+      s.last.turn.cancellationReason = s.last.turn.userTurnCount === userTurns.length
+        ? "same_user_turn_revision" : "new_user_turn";
+    }
     const turn: LiveTurn = { turn: randomUUID(), responseId: event.response_id, epoch: s.turns.length + 1,
-      variant: s.row.evidence.variant, outcome: "incomplete", warmup: false, marks: [], tools: [] };
+      variant: s.row.evidence.variant, outcome: "incomplete", warmup: false, marks: [], tools: [],
+      userTurnCount: userTurns.length };
     const mark = (point: "T1" | "T2" | "T3" | "T4") => {
       if (!turn.marks.some(m => m.point === point)) turn.marks.push({ turn: turn.turn, responseId: turn.responseId,
         epoch: turn.epoch, point, clock: "server", milliseconds: performance.now(), uncertaintyMs: 1, source: "server_event" });
@@ -210,12 +220,33 @@ export class VoiceLabLive {
       get readyState() { return socket.readyState; },
       send: rawSend, close: (code: number, reason: string) => socket.close(code, reason),
       on: (name: string, listener: (...args: any[]) => any) => {
-        socket.on(name as any, (...args: any[]) => {
-          if (name !== "message") return listener(...args);
+        if (name !== "message") { socket.on(name as any, listener); return proxy; }
+        const deliver = (event: any) => {
+          if (s.stopping || socket.readyState !== 1) return;
           let scope: ModelScope | undefined;
-          try { scope = this.scope(s, JSON.parse(args[0].toString())); }
+          try { scope = this.scope(s, event); }
           catch { socket.close(1008, "Invalid laboratory event"); return; }
-          if (scope) modelScope.run(scope, () => listener(...args)); else listener(...args);
+          if (event.turntaking === "user_turn" && s.last?.turn.outcome === "incomplete") {
+            s.last.turn.cancellationReason = "user_turn_signal";
+            this.changed(s);
+          }
+          const data = Buffer.from(JSON.stringify(event));
+          if (scope) modelScope.run(scope, () => listener(data)); else listener(data);
+        };
+        const gate = s.row.evidence.variant === "B" ? new StableTurnGate(deliver, reason => {
+          // Counters only, no transcripts or conversation hashes retained.
+          const counts = s.row.evidence.labStabilization ??= {};
+          counts[reason] = (counts[reason] ?? 0) + 1;
+          void this.pool.query("UPDATE chat_agata_sessions SET evidence=evidence||$2::jsonb WHERE id=$1",
+            [s.row.id, JSON.stringify({ labStabilization: counts })]).catch(() => {});
+        }) : undefined;
+        socket.on("close", () => gate?.dispose());
+        socket.on("error", () => gate?.dispose());
+        socket.on("message", data => {
+          let event: any;
+          try { event = JSON.parse(data.toString()); }
+          catch { socket.close(1008, "Invalid laboratory event"); return; }
+          if (gate) gate.push(event); else deliver(event);
         });
         return proxy;
       },
@@ -294,6 +325,7 @@ export class VoiceLabLive {
         n + (r.state === "reported" ? 0 : r.committedMicro), 0) / 1e6,
       turns, statistics: summarizeVoiceTurns(turns),
       seriesBudget: await this.ledger.budgetForSeries(user, row.evidence.labSeries),
+      stabilization: row.evidence.labStabilization ?? {},
       ...(row.evidence.labReservation ? { budgetReservation: row.evidence.labReservation } : {}),
       activeTurn: active ? { turn: active.turn, responseId: active.responseId, epoch: active.epoch } : null,
       ...(reply ? { lastReply: reply.slice(-20000) } : {}), requestOutcomeUnknown: row.state === "unknown",
@@ -325,7 +357,10 @@ export class VoiceLabLive {
         } catch { await this.ledger.unknown(id, "stop_usage_unknown"); }
       }
       if (s) {
-        for (const turn of s.turns) if (turn.outcome === "incomplete") turn.outcome = "cancelled";
+        for (const turn of s.turns) if (turn.outcome === "incomplete") {
+          turn.outcome = "cancelled";
+          turn.cancellationReason ??= `session_stop:${reason}`;
+        }
         if (s.flush) { clearTimeout(s.flush); s.flush = undefined; }
         await this.persist(s);
         s.socket?.close(1000, "Laboratory session ended");

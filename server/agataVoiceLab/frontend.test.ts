@@ -57,7 +57,7 @@ function audio() {
   vi.stubGlobal("EventSource", class extends EventTarget { close = vi.fn(); });
   return { track, getUserMedia, ctx };
 }
-function network(initial: any = baseStatus, lost = false, capExpected = 2) {
+function network(initial: any = baseStatus, lost = false, capExpected = 10) {
   let status = initial;
   const net = vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};

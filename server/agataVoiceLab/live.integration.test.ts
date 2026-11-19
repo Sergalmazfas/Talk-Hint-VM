@@ -22,7 +22,8 @@ import { LabOpenAI } from "./modelTransport";
 
 it("plans full voice coverage without starving dialogue on a small budget", () => {
   expect(planLabReservation(2_000_000)).toEqual({ seconds: 222, reserve: 400_000, modelRoom: 1_600_000 });
-  expect(planLabReservation(100_000_000).seconds).toBe(3600);
+  expect(planLabReservation(100_000_000).seconds).toBe(600);
+  expect(planLabReservation(10_000_000)).toEqual({ seconds: 600, reserve: 1_030_000, modelRoom: 8_970_000 });
   expect(planLabReservation(530_000)).toEqual({ seconds: 60, reserve: 130_000, modelRoom: 400_000 });
   expect(() => planLabReservation(529_999)).toThrow();
   for (const available of [530_000, 600_000, 723_662, 1_276_338, 2_000_000, 100_000_000]) {
@@ -87,11 +88,12 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
   it("allows the owner's $100 Dev day beyond $5, without resetting costs on new approval", async () => {
     const f=await fixture(100);
     const a=await store.admitLab(f.user,f.series,"A",randomUUID(),"agent_lab_A");
-    expect(a.seconds).toBe(3600);
+    expect(a.seconds).toBe(600);
     await store.active(a.id,"call_fake");
     const meter=store.modelMeter(f.user,f.conversation,a.id);
     await meter.reserve({model:"gpt-6-sol",inputTokenBound:6000,outputTokenBound:6000,reserveMicro:75000});
-    expect((await store.budgetForSeries(f.user,f.series)).committedUsd).toBeGreaterThan(5);
+    expect((await store.budgetForSeries(f.user,f.series)).capUsd).toBe(100);
+    expect((await store.budgetForSeries(f.user,f.series)).committedUsd).toBeCloseTo(1.105);
     await expect(store.approve(f.user,randomUUID(),200)).rejects.toMatchObject({code:"AGATA_SESSION_UNRECONCILED"});
     await pool.query("UPDATE chat_agata_sessions SET state='ended',reserve_micro_usd=8000000 WHERE id=$1",[a.id]);
     await expect(store.approve(f.user,randomUUID(),5)).rejects.toMatchObject({code:"AGATA_LAB_LIMIT_BELOW_COMMITTED"});
@@ -228,8 +230,10 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     const runtime = new VoiceLabLive(pool, "https://voice-lab.example.replit.dev", agents);
     (runtime as any).installed = installed;
     const created = await runtime.create(f.user, f.series, variant, randomUUID());
-    expect(created.maxSeconds).toBe(3600);
-    expect(created.report.committedUsd).toBeGreaterThan(5);
+    expect(created.maxSeconds).toBe(600);
+    expect(created.report.committedUsd).toBeCloseTo(1.03);
+    expect(request.mock.calls.find(([path]) => path === "/v3/create-web-call")?.[1])
+      .toMatchObject({ agent_override: { agent: { max_call_duration_ms: 600000, end_call_after_silence_ms: 600000 } } });
     const row = await runtime.ledger.labOwn(f.user, created.id);
     const ticket = randomBytes(32).toString("base64url");
     await pool.query("UPDATE chat_agata_sessions SET ticket_hash=$2 WHERE id=$1",
@@ -263,6 +267,28 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     ]);
     expect((await runtime.report(f.user, created.id)).statistics).toEqual(expect.arrayContaining([expect.objectContaining({ variant, medianMs: 1500 })]));
     await expect(runtime.report("other", created.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // Same substantive scene: B must actually shrink this request, not only a greeting.
+    socket.emit("message", Buffer.from(JSON.stringify({ interaction_type: "response_required", response_id: 2,
+      transcript: [{ role: "user", content: "Привет!" }, { role: "agent", content: "Здравствуйте!" },
+        { role: "user", content: "Подготовь звонок на погрузку GAF, только план, не звони" }] })));
+    for (let i = 0; i < 100 && !socket.sent.some(r => r.response_id === 2 && r.content_complete); i++)
+      await new Promise(resolve => setTimeout(resolve, 20));
+    const substantive = (await runtime.report(f.user, created.id)).turns[1];
+    expect(substantive.outcome).toBe("complete");
+    expect(substantive.tools[0].names.length).toBe(variant === "A" ? 24 : 12);
+    expect(substantive.tools[0].route).toBe(variant === "A" ? "baseline" : "compact_voice");
+    if (variant === "B") expect(substantive.tools[0].instructionCharacters).toBeLessThan(6000);
+    if (variant === "B") {
+      const requestsBeforeRevision = model.requests.length;
+      for (const [responseId, content] of [[3, "У ворот"], [4, "У ворот четыре, уточни где ждать"]] as const)
+        socket.emit("message", Buffer.from(JSON.stringify({ interaction_type: "response_required", response_id: responseId,
+          transcript: [{ role: "user", content }] })));
+      for (let i = 0; i < 100 && !socket.sent.some(r => r.response_id === 4 && r.content_complete); i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+      expect(model.requests.length - requestsBeforeRevision).toBe(1);
+      expect((await runtime.report(f.user, created.id)).stabilization?.pending_response_revised).toBe(1);
+      expect(socket.sent.some(r => r.response_id === 3 && r.content)).toBe(false);
+    }
     const stopped = await runtime.stop(f.user, created.id);
     expect(stopped.state).toBe("ended");
     expect((await runtime.ledger.labOwn(f.user, created.id)).evidence).not.toHaveProperty("providerTranscript");

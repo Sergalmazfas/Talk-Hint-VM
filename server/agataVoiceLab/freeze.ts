@@ -106,6 +106,13 @@ export async function compilePublishedBaseline(options: {
       });
       builder.onLoad({ filter: /.*/, namespace: "published" }, args => {
         let contents = get(args.path).text;
+        if (options.live && args.path === "server/chat/agata/bridge.ts") {
+          // A/B session housekeeping only; response/model logic of A stays frozen.
+          if (!contents.includes('this.finish("silence_30s"), 30_000'))
+            throw Error("AGATA_LAB_IDLE_TRANSFORM_STALE");
+          contents = contents.replaceAll('this.finish("silence_30s"), 30_000',
+            'this.finish("silence_10m"), 600_000');
+        }
         if (options.live && options.candidate && args.path === "server/chat/agata/bridge.ts") {
           if ((contents.match(/await wait\(80\);/g) ?? []).length !== 1) throw Error("AGATA_LAB_CANDIDATE_BRIDGE_TRANSFORM_STALE");
           contents = contents.replace("await wait(80);", "await this.chat.repo.waitForChange(reply);");

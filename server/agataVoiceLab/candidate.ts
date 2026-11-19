@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { COMPACT_VOICE_INSTRUCTIONS, needsTextBrain, VOICE_READ_TOOLS } from "./voiceInstructions";
 
 export const candidateSwitches = z.object({
   firstPhrase: z.boolean(), simpleReasoning: z.boolean(),
@@ -28,24 +29,24 @@ export function prepareCandidate(input: {
 }) {
   const switches = candidateSwitches.parse(input.switches);
   const greeting = isSimpleGreeting(input.text, input.pendingCard, input.previousUserTurns);
-  // Empty greeting-only first turns cannot require tools; every substantive,
-  // ambiguous, multilingual or continuing task retains ALL already allowed tools.
-  const tools = input.variant === "B" && switches.compactInstructions && greeting ? [] : [...input.tools];
+  const compact = input.variant === "B" && switches.compactInstructions;
+  const textBrain = compact && needsTextBrain(input.text);
+  const tools = !compact || textBrain ? [...input.tools] : greeting ? []
+    : input.tools.filter(tool => VOICE_READ_TOOLS.has(tool.name));
   let effort = "low", reasoningApplied = false;
   if (input.variant === "B" && switches.simpleReasoning && greeting) {
     const minimum = ["none", "minimal"].find(e => input.supportedEfforts.includes(e));
     if (minimum) { effort = minimum; reasoningApplied = true; }
   }
-  // Remove only byte-identical repeated paragraphs; never summarize safeguards.
-  const instructions = input.variant === "B" && switches.compactInstructions
-    ? Array.from(new Set(input.instructions.split("\n\n"))).join("\n\n") : input.instructions;
+  const instructions = compact && !textBrain ? COMPACT_VOICE_INSTRUCTIONS : input.instructions;
   return {
     model: "gpt-6-sol" as const, effort, reasoningApplied,
     reasoningBlocked: input.variant === "B" && switches.simpleReasoning && greeting && !reasoningApplied,
     instructions, tools,
     evidence: { instructionsHash: sum(instructions), instructionCharacters: instructions.length,
       toolsHash: sum(tools), toolNames: tools.map(t => t.name),
-      toolBytes: Buffer.byteLength(JSON.stringify(tools)), greetingOnly: greeting },
+      toolBytes: Buffer.byteLength(JSON.stringify(tools)), greetingOnly: greeting,
+      route: textBrain ? "text_brain" : compact ? "compact_voice" : "baseline" },
     changes: input.variant === "A" ? { ...DEFAULT_SWITCHES, firstPhrase: false,
       simpleReasoning: false, compactInstructions: false, retellTuning: false } : switches,
   };

@@ -5,6 +5,7 @@ import type { LiveSessionReport, LiveStatus, LiveVariant } from "../../../shared
 import { AGATA_LIVE_BASE, SERIES_CAP_USD, MAX_LAB_CAP_USD, LAB_MAX_SECONDS, liveEndReason } from "../../../shared/agataVoiceLive";
 import ReportHistory from "@/components/agata-voice-lab/ReportHistory";
 import { BrowserSignalProbe, type ProbeState, type SignalEvent } from "@/lib/agata-voice-measurement";
+import { uniqueSpeechMeasurements } from "@/lib/agata-voice-live-pairing";
 import { savedRetellAdmission, retellError } from "@/lib/secretary-lab-retell";
 import {
   boundedSignals,
@@ -95,6 +96,7 @@ export default function AgataVoiceLab() {
   const seenTurnKeysRef = useRef<string[]>([]);
   const joinedSentRef = useRef(false);
   const turnAnchorsRef = useRef<LiveTurnAnchor[]>([]);
+  const sentSpeechIdsRef = useRef(new Set<string>());
   const sessionRef = useRef<any>(null);
   const sessionIdRef = useRef<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
@@ -111,7 +113,7 @@ export default function AgataVoiceLab() {
   const updateReport = useCallback((next: LiveSessionReport) => {
     if (mountedRef.current) {
       setReport(next);
-      if (isTerminal(next) && ["daily_budget_reached", "silence_30s", "session_limit", "lab_runtime_restarted"].includes(next.endReason ?? ""))
+      if (isTerminal(next) && ["daily_budget_reached", "silence_30s", "silence_10m", "session_limit", "lab_runtime_restarted"].includes(next.endReason ?? ""))
         setError("");
       if (next.seriesBudget) setStatus(current => current ? { ...current, series: next.seriesBudget } : current);
     }
@@ -212,14 +214,20 @@ export default function AgataVoiceLab() {
     const now = performance.now();
     turnAnchorsRef.current = turnAnchorsRef.current.filter((anchor) => now - anchor.receivedAtMs <= 31_000);
     localSignalsRef.current = localSignalsRef.current.filter((event) => now - event.atMs <= 31_000);
+    for (const mark of uniqueSpeechMeasurements(turnAnchorsRef.current, localSignalsRef.current)) {
+      const key = `${sessionIdRef.current}:${mark.turn}:${mark.responseId}:${mark.epoch}`;
+      if (!sessionIdRef.current || sentSpeechIdsRef.current.has(key)) continue;
+      sentSpeechIdsRef.current.add(key);
+      void fetch(`${AGATA_LIVE_BASE}/sessions/${encodeURIComponent(sessionIdRef.current)}/marks`, {
+        method: "POST", credentials: "include", headers: livePostHeaders, body: JSON.stringify({ marks: [mark] }),
+      }).then(response => readJson<unknown>(response)).catch(() => { sentSpeechIdsRef.current.delete(key); });
+    }
     const pairs = pairUniqueMeasurements(turnAnchorsRef.current, localSignalsRef.current);
-    const consumedSignals = new Set<string>();
-    const resolvedTurnKeys = new Set<string>();
     pairs.forEach(({ marks, localEpoch }: UniqueMeasurementPair) => {
       const key = `${marks[0].turn}:${marks[0].responseId}:${marks[0].epoch}`;
       if (sentTurnIdsRef.current.has(key)) return;
       sentTurnIdsRef.current.add(key);
-      resolvedTurnKeys.add(key);
+      const consumedSignals = new Set<string>();
       consumedSignals.add(`speech_end:${localEpoch}:${marks[0].milliseconds}:${marks[0].uncertaintyMs}`);
       consumedSignals.add(`output_start:${localEpoch}:${marks[1].milliseconds}:${marks[1].uncertaintyMs}`);
       const sessionId = sessionIdRef.current;
@@ -229,20 +237,17 @@ export default function AgataVoiceLab() {
         credentials: "include",
         headers: livePostHeaders,
         body: JSON.stringify({ marks: marks as VoiceMeasurementMark[] }),
-      }).then((response) => readJson<unknown>(response)).catch((cause) => {
+      }).then((response) => readJson<unknown>(response)).then(() => {
+        // Remove measurements only after the server acknowledged them.
+        localSignalsRef.current = localSignalsRef.current.filter(event =>
+          !consumedSignals.has(`${event.kind}:${event.epoch}:${event.atMs}:${event.samplingUncertaintyMs}`));
+        turnAnchorsRef.current = turnAnchorsRef.current.filter(anchor =>
+          `${anchor.turn}:${anchor.responseId}:${anchor.epoch}` !== key);
+      }).catch((cause) => {
+        sentTurnIdsRef.current.delete(key);
         if (mountedRef.current) setError(cause instanceof Error ? `Измерение не принято сервером: ${cause.message}` : "Измерение не принято сервером.");
       });
     });
-    if (consumedSignals.size) {
-      localSignalsRef.current = localSignalsRef.current.filter((event) =>
-        !consumedSignals.has(`${event.kind}:${event.epoch}:${event.atMs}:${event.samplingUncertaintyMs}`)
-      );
-    }
-    if (resolvedTurnKeys.size) {
-      turnAnchorsRef.current = turnAnchorsRef.current.filter((anchor) =>
-        !resolvedTurnKeys.has(`${anchor.turn}:${anchor.responseId}:${anchor.epoch}`)
-      );
-    }
   }, [updateReport]);
 
   const receiveSignal = useCallback((event: SignalEvent) => {
@@ -448,6 +453,7 @@ export default function AgataVoiceLab() {
       const session: any = client.createWebCall({
         agent_id: created.agentId,
         transcript: false,
+        audio: { emitRawAudioSamples: true },
         hooks: {
           onStatus: (sdkStatus: string) => {
             if (!mountedRef.current) return;
@@ -477,7 +483,7 @@ export default function AgataVoiceLab() {
             setError(retellError(cause));
             if (!stoppingRef.current) void stopCall();
           },
-          onAgentStartTalking: () => { if (mountedRef.current && sdkLiveRef.current) setVoiceState("speaking"); },
+          onAgentStartTalking: () => { attachSdkAnalyzer(); if (mountedRef.current && sdkLiveRef.current) setVoiceState("speaking"); },
           onAgentStopTalking: () => { if (mountedRef.current && sdkLiveRef.current) setVoiceState("listening"); },
           onAudio: () => attachSdkAnalyzer(),
         },
@@ -649,7 +655,7 @@ export default function AgataVoiceLab() {
                 {(["A", "B"] as const).map((choice) => (
                   <button key={choice} type="button" role="radio" aria-checked={variant === choice} aria-pressed={variant === choice}
                     className="al-variant" disabled={active || starting} onClick={() => setVariant(choice)}>
-                    <span className="al-variant-label">{choice}<small>{choice === "A" ? "BASELINE" : "LOW · TEST"}</small></span>
+                    <span className="al-variant-label">{choice}<small>{choice === "A" ? "ЭТАЛОН" : "КОРОТКИЙ ПРОМПТ"}</small></span>
                     <span className="al-variant-name">{choice === "A" ? "Текущий baseline · Retell sensitivity 0.85" : "Low reasoning · delivery, prompt и Retell test"}</span>
                   </button>
                 ))}
@@ -727,6 +733,10 @@ export default function AgataVoiceLab() {
                 {report.turns.map((turn) => (
                   <div className="al-baseline" key={`${turn.turn}-${turn.responseId}`} style={{ marginTop: 9 }}>
                     <span><strong>{turn.outcome}{turn.warmup ? " · warmup" : ""}</strong> · реплика {turn.turn} · T0/T5: {turn.marks.some((mark) => mark.point === "T0") ? "T0 " : "— "} / {turn.marks.some((mark) => mark.point === "T5") ? "T5" : "—"}</span>
+                    {turn.cancellationReason && <small>Причина отмены: {turn.cancellationReason}</small>}
+                    {turn.tools.map((round, index) => <small key={index}>
+                      {round.route ?? "прежний отчёт"} · {round.names.length} инструментов ({round.bytes} байт) · промпт {round.instructionCharacters} символов
+                    </small>)}
                   </div>
                 ))}
               </> : <div className="al-session-empty">Подтвердите лимит серии, затем выберите A или B и начните вызов.</div>}

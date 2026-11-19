@@ -38,6 +38,7 @@ export class LabOpenAI {
           requestOptions.signal?.aborted) throw Error("AGATA_LAB_MODEL_CONTRACT_REJECTED");
         scope.turn.tools.push({ names: body.tools.map((t: any) => t.name),
           bytes: Buffer.byteLength(JSON.stringify(body.tools)),
+          route: prepared.evidence.route,
           instructionsHash: createHash("sha256").update(body.instructions).digest("hex"),
           instructionCharacters: body.instructions.length, effort: body.reasoning.effort });
         if (scope.turn.tools.length > 10) throw Error("AGATA_LAB_ROUND_LIMIT");

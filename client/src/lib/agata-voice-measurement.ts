@@ -215,7 +215,9 @@ export class BrowserSignalProbe {
   /** For a future authenticated live SDK session. No SDK or call is started here. */
   attachSdkOutput(node: AnalyserNode | undefined) {
     if (this.sample.state !== "running") throw Error("AUDIO_PROBE_NOT_RUNNING");
-    this.clock.invalidate(this.env.now());
+    // First remote analyser attachment does not change the microphone clock.
+    // Dropping that epoch discarded T0 of the first real user utterance.
+    if (this.output && this.output !== node) this.clock.invalidate(this.env.now());
     this.output = node; this.sample.sdkOutputAttached = Boolean(node); this.publish();
   }
   /** Quiet local test tone, explicit separate gesture; not speech or a T5 sample. */

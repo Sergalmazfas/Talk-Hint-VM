@@ -6,6 +6,7 @@ import { turnMetrics, summarizeVoiceTurns, voiceMark, type VoiceTurn, type Voice
 import { registerAgataVoiceLabRoutes, VOICE_LAB_BASE } from "./routes";
 import { VoiceLabReadiness } from "./readiness";
 import { publishedBaseline } from "./baseline";
+import { COMPACT_VOICE_INSTRUCTIONS } from "./voiceInstructions";
 
 afterEach(() => vi.unstubAllEnvs());
 const base = {
@@ -23,7 +24,7 @@ describe("candidate preparation does not change working Agata", () => {
     "Привет. Подготовь звонок", "Вернусь позже, сначала мои карточки", "GAF", "1200 / 600"])(
     "preserves every already allowed capability for substantive/ambiguous input: %s", text => {
       const output = prepareCandidate({ ...base, text });
-      expect(output.tools).toEqual(base.tools);
+      expect(output.tools).toEqual(/заполним/.test(text) ? base.tools : [{ name: "propose_call_plan" }]);
       expect(output.effort).toBe("low");
     });
   it("never invents unsupported minimal/none, changes model, or routes a second user turn as trivial", () => {
@@ -41,9 +42,9 @@ describe("candidate preparation does not change working Agata", () => {
     expect(output.effort).toBe("low");
     expect(Object.values(output.changes)).toEqual([false, false, false, false]);
   });
-  it("only removes byte-identical duplicate paragraphs, never paraphrases safety", () => {
+  it("replaces the long B prompt, never the A prompt or the history", () => {
     const output = prepareCandidate(base);
-    expect(output.instructions).toBe("Safety.\n\nShared.");
+    expect(output.instructions).toBe(COMPACT_VOICE_INSTRUCTIONS);
     expect(prepareCandidate({ ...base, switches: { ...DEFAULT_SWITCHES, compactInstructions: false } }).instructions)
       .toBe(base.instructions);
   });

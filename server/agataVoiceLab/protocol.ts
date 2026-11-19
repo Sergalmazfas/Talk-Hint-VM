@@ -35,7 +35,7 @@ export const voiceLabProtocol = {
   },
   money: {
     paidCalls: 0, oldTestAllowanceReusable: false, separateSeriesApprovalRequired: true,
-    dailyCapUsd: 5, includes: ["Retell", "all model rounds including cancelled/unknown"],
+    dailyCapUsd: 10, includes: ["Retell", "all model rounds including cancelled/unknown"],
     unknown: "Keep reservation; stop, no automatic retry or second wallet.",
   },
   retention: { audio: "not recorded", transcripts: "no private corpus copied",

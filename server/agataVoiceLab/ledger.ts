@@ -71,7 +71,7 @@ export class VoiceLabLedger extends AgataStore {
       unknown: rows.some(r => r.evidence?.labSeries && r.evidence?.retellCostUnreported),
     };
   }
-  async approve(user: string, request: string, capUsd = SERIES_CAP_USD) {
+  async approve(user: string, request: string, capUsd = SERIES_CAP_USD, consent: "owner_button" | "owner_chat" = "owner_button") {
     if (!Number.isFinite(capUsd) || capUsd < 0.01 || capUsd > MAX_LAB_CAP_USD ||
       Math.abs(capUsd * 100 - Math.round(capUsd * 100)) > 0.000001) labError("AGATA_LAB_INVALID_LIMIT", 400);
     const capMicro = Math.round(capUsd * 1e6);
@@ -97,7 +97,7 @@ export class VoiceLabLedger extends AgataStore {
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
         VALUES($1,$2,$3,$4,$5,$6,'ended','agata_voice_lab_series',0,0,$7::jsonb)`,
       [id, user, conversation.id, request, digest(randomBytes(32).toString("base64url")), labDay(),
-        JSON.stringify({ labSeriesRoot: true, capMicro, consent: "owner_button", budgetScope: "dev_voice_day",
+        JSON.stringify({ labSeriesRoot: true, capMicro, consent, budgetScope: "dev_voice_day",
           modelBudgetRevision: 2, measurement: "signal_estimate_without_recording" })]);
       return id;
     });

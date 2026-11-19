@@ -31,6 +31,23 @@ export const MAX_BUFFERED_SIGNALS = 96;
 export const MAX_BUFFERED_TURNS = 32;
 const MAX_PAIR_AGE_MS = 30_000;
 
+/** Save T0 even when output is unavailable. Never invent a T5 to complete it. */
+export function uniqueSpeechMeasurements(turns: LiveTurnAnchor[], events: SignalEvent[]) {
+  const anchors = boundedTurns(turns), signals = boundedSignals(events);
+  const candidates = anchors.flatMap(anchor => {
+    const ends = signals.filter(event => event.kind === "speech_end" &&
+      (anchor.localEpoch === null || event.epoch === anchor.localEpoch) &&
+      event.atMs > (anchor.previousAnchorReceivedAtMs ?? anchor.sessionStartedAtMs ?? -Infinity) &&
+      event.atMs <= anchor.receivedAtMs + 40);
+    return ends.length === 1 ? [{ anchor, event: ends[0] }] : [];
+  });
+  return candidates.filter(candidate => candidates.filter(other => other.event === candidate.event).length === 1)
+    .map(({ anchor, event }): VoiceMeasurementMark => ({
+      turn: anchor.turn, responseId: anchor.responseId, epoch: anchor.epoch, point: "T0",
+      clock: "client", milliseconds: event.atMs, uncertaintyMs: event.samplingUncertaintyMs, source: "local_vad",
+    }));
+}
+
 /** Keep only bounded, scalar measurements; conversation content is never accepted. */
 export function boundedSignals(events: SignalEvent[]) {
   return events.slice(-MAX_BUFFERED_SIGNALS).filter((event) =>
