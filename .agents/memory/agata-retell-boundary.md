@@ -64,6 +64,17 @@ model; a separate narrowly scoped null PATCH followed by Get Agent cleared it.
 analysis fields after verifying its dedicated name, engine and remaining
 settings. Never apply this repair to a shared or production agent implicitly.
 
+Retell's complete Get Agent JSON hash is provenance, not a semantic readiness
+guard: object key order, metadata and omitted disabled-analysis fields can vary
+without changing the saved working settings.
+
+**Why:** the owner's repeat lab launch was blocked despite matching saved
+voice, language, transport and timing settings.
+
+**How to apply:** compare the saved working configuration canonically, retaining
+identity and real-drift checks. Normalize only known optional disabled fields;
+keep raw hashes as diagnostics, never silently accept actual setting changes.
+
 A reported round does not prove an interrupted multi-round generation is fully
 priced: a later request may already be in flight without usage.
 

@@ -617,7 +617,9 @@ export default function AgataVoiceLab() {
             <AlertTriangle className="al-alert-icon" size={19} />
             <div>
               <strong>Live-запуск пока не готов.</strong>
-              <p>{status?.error || "Сервер не сообщил причину готовности."} Настройка выполняется отдельно; эта страница не меняет конфигурацию.</p>
+              <p>{status?.error === "AGATA_LAB_PRODUCTION_BASELINE_CHANGED"
+                ? "Рабочие настройки production-Агаты отличаются от сохранённого эталона. Запуск остановлен, чтобы не сравнивать разные конфигурации; требуется проверка различий."
+                : status?.error || "Сервер не сообщил причину готовности."} Настройка выполняется отдельно; эта страница не меняет конфигурацию.</p>
               <button className="al-button" type="button" onClick={() => void loadStatus()}><RefreshCw size={14} /> Обновить готовность</button>
             </div>
           </section>

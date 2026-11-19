@@ -33,6 +33,13 @@ async function mount() {
   await act(async () => { root!.render(React.createElement(AgataVoiceLab)); });
 }
 const button = (name: string) => Array.from(host.querySelectorAll("button")).find(b => b.textContent?.includes(name))!;
+it("explains actual baseline drift without launching a paid call", async () => {
+  network({ ...baseStatus, ready: false, error: "AGATA_LAB_PRODUCTION_BASELINE_CHANGED" });
+  await mount();
+  expect(host.textContent).toContain("Рабочие настройки production-Агаты отличаются");
+  expect(host.textContent).not.toContain("AGATA_LAB_PRODUCTION_BASELINE_CHANGED");
+  expect(sdk.create).not.toHaveBeenCalled();
+});
 function audio() {
   const track = { stop: vi.fn(), addEventListener: vi.fn() };
   const getUserMedia = vi.fn(async () => ({ getTracks: () => [track] } as unknown as MediaStream));

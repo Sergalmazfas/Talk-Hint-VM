@@ -4,6 +4,7 @@ import { agataConfiguration, digest, sameAgent } from "../chat/agata/policy";
 import { publishedBaseline } from "./baseline";
 import { labError } from "./ledger";
 import { voiceLabDevOnly } from "./readiness";
+import { inspectAgentBaseline } from "./agentBaseline";
 
 export class LabAgents {
   private source?: Record<string, unknown>;
@@ -11,10 +12,16 @@ export class LabAgents {
   private async baseline() {
     if (!this.source) {
       const source = await this.api.request(`/get-agent/${publishedBaseline.agentId}`);
-      if (digest(JSON.stringify(source)) !== publishedBaseline.configHash) labError("AGATA_LAB_PRODUCTION_BASELINE_CHANGED");
+      this.checkBaseline(source);
       this.source = source;
     }
     return this.source!;
+  }
+  private checkBaseline(source: Record<string, unknown>) {
+    const check = inspectAgentBaseline(source);
+    // Hashes/field names only: never log provider bodies, URLs or credentials.
+    console.info("[agata-voice-lab] baseline", JSON.stringify(check));
+    if (!check.matches) labError("AGATA_LAB_PRODUCTION_BASELINE_CHANGED");
   }
   key(origin: string, variant: "A" | "B") { return origin + "/__agata-voice-lab/" + variant; }
   wanted(origin: string, variant: "A" | "B") {
@@ -68,7 +75,7 @@ export class LabAgents {
       [this.key(origin, variant), agent.agent_id, digest(JSON.stringify(wanted))]);
     }
     const after = await this.api.request(`/get-agent/${publishedBaseline.agentId}`);
-    if (digest(JSON.stringify(after)) !== publishedBaseline.configHash) labError("AGATA_LAB_PRODUCTION_BASELINE_CHANGED");
+    this.checkBaseline(after);
     return this.configured(origin);
   }
 }
