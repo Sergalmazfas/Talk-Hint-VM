@@ -20,8 +20,8 @@ in parallel; the owner Publishes the server BEFORE the dependent Mac build/run.
 iOS 15 remains required. The owner approved $5/user/day INCLUDING Retell and
 the chat model within Agata voice sessions; ordinary text chat must keep working
 when this limit closes voice. The historical $1 live-test allowance is not
-standing permission for later experiments. Each new A/B series requires its
-own explicit cap and Start; never silently reuse or expand old allowances.
+standing permission for later experiments. Voice-lab limits follow the
+owner-selected Dev-day rule below; never silently expand an allowance or Start.
 
 **Why:** explicit owner direction and combined-cost choice on 2026-11-16. Old installed clients still need
 the legacy endpoints until the separately approved native migration.
@@ -195,3 +195,22 @@ acoustic cause of a particular foreign-language transcript.
 audio before classifying a suspect input as echo, background, or actual
 code-switching. Basic-only storage may leave a live transcript snapshot but no
 recoverable audio; do not relax recording consent to fill that evidence gap.
+
+### Лимит и повторные пробы Dev-стенда
+
+Владелец сам выбирает дневной предел Retell + модели и может многократно
+запускать A/B и скачивать JSON прежних проб. Фиксированные $2 и потолок $5
+не должны ограничивать стенд. Обычная production-Агата сохраняет свой
+отдельный ранее согласованный предел $5.
+«Могу заплатить $100» не означает автоматически подтвердить или потратить
+$100: сумму выбирает и подтверждает владелец в интерфейсе; разговор
+запускается отдельной кнопкой.
+
+**Why:** владелец потребовал пользоваться стендом сколько нужно в рамках
+выбранного лимита. Первичная проверка — свободное общение, скорость,
+языки и перебивание, а не обязательная постановка задач.
+
+**How to apply:** разрешать последовательные новые пробы и безопасные
+повторы бесплатного подтверждения. Не обнулять уже учтённые расходы при
+новом лимите. Истинно неизвестный платный запрос не считать бесплатным
+и не повторять автоматически. Не расширять бюджет production.

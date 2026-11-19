@@ -50,7 +50,7 @@ function audio() {
   vi.stubGlobal("EventSource", class extends EventTarget { close = vi.fn(); });
   return { track, getUserMedia, ctx };
 }
-function network(initial: any = baseStatus, lost = false) {
+function network(initial: any = baseStatus, lost = false, capExpected = 2) {
   let status = initial;
   const net = vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
@@ -58,8 +58,9 @@ function network(initial: any = baseStatus, lost = false) {
     let result: any = {};
     if (url.endsWith("/status")) result = status;
     else if (url.endsWith("/series")) {
-      expect(body.capUsd).toBe(2); expect(body.consent).toBe(true);
-      status = approved; result = { seriesId: series, status };
+      expect(body.capUsd).toBe(capExpected); expect(body.consent).toBe(true);
+      status = {...approved,series:{...approved.series,capUsd:capExpected,availableUsd:capExpected}};
+      result = { seriesId: series, status };
     } else if (url.endsWith("/sessions") && init?.method === "POST") {
       if (lost) throw new TypeError("Network response lost");
       result = { id: session, agentId: "agent_lab_A", maxSeconds: 180, report: { ...ended, state: "active" },
@@ -77,7 +78,7 @@ it("loads readiness without microphone, consent, SDK or paid network side effect
   await mount();
   expect(host.textContent).toContain("gpt-6-sol");
   expect(button("Подтвердить лимит").disabled).toBe(true);
-  expect(net.mock.calls.every(([url, init]) => url === `${BASE}/status` && !init?.method)).toBe(true);
+  expect(net.mock.calls.every(([url, init]) => [BASE+"/status",BASE+"/reports"].includes(url) && !init?.method)).toBe(true);
   expect(probe.getUserMedia).not.toHaveBeenCalled(); expect(sdk.create).not.toHaveBeenCalled();
 });
 it("shows an admin error, never a fake ready state", async () => {
@@ -103,6 +104,72 @@ it("requires explicit cap consent, then one Start creates one SDK call; Stop rel
   expect(net.mock.calls.filter(([url]) => url.endsWith("/sessions"))).toHaveLength(1);
   expect(net.mock.calls.some(([url]) => url.endsWith("/joined"))).toBe(true);
   expect(net.mock.calls.some(([url]) => url.endsWith("/stop"))).toBe(true);
+});
+it.each(["known refusal","lost response"])("allows retry of free limit approval after %s, without any paid admission",async mode=>{
+  audio();const net=network();await mount();
+  await act(async()=> (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
+  if(mode==="known refusal")net.mockImplementationOnce(async()=>new Response(JSON.stringify({error:"AGATA_LAB_OWNER_CHAT_REQUIRED"}),{status:409}));
+  else net.mockRejectedValueOnce(new TypeError("Response lost"));
+  await act(async()=>button("Подтвердить лимит").click());
+  expect(button("Подтвердить лимит").disabled).toBe(false);
+  expect(host.textContent).toContain("можно повторить");
+  await act(async()=>button("Подтвердить лимит").click());
+  const approvals=net.mock.calls.filter(([url])=>url.endsWith("/series"));
+  expect(approvals).toHaveLength(2);
+  if(mode==="lost response")expect(JSON.parse(String(approvals[0][1]?.body)).clientRequestId)
+    .toBe(JSON.parse(String(approvals[1][1]?.body)).clientRequestId);
+  expect(net.mock.calls.some(([url])=>url.endsWith("/sessions"))).toBe(false);
+  expect(button("Начать вариант A")).toBeTruthy();
+});
+it("lets the owner choose $100, resets consent when editing, and does not start a call on approval",async()=>{
+  audio();const net=network(baseStatus,false,100);await mount();
+  await act(async()=> (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
+  const field=host.querySelector('input[type="number"]') as HTMLInputElement;
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(field,"100");
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  expect(button("Подтвердить лимит").disabled).toBe(true);
+  await act(async()=> (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
+  await act(async()=>button("Подтвердить лимит").click());
+  expect(host.textContent).toContain("$100.00");
+  expect(net.mock.calls.some(([url])=>url.endsWith("/sessions"))).toBe(false);
+  expect(sdk.create).not.toHaveBeenCalled();
+  expect(button("Начать вариант A").disabled).toBe(false);
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(field,"200");
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+  expect(button("Начать вариант A").disabled).toBe(true);
+  expect((host.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(false);
+});
+it("can stop A and start B with a fresh paid request key, without re-approving the day",async()=>{
+  audio();const net=network(approved);await mount();
+  await act(async()=>button("Начать вариант A").click());
+  await act(async()=>button("Остановить").click());
+  await act(async()=>{(host.querySelector('[role="radio"][aria-pressed="false"]') as HTMLButtonElement).click();});
+  await act(async()=>button("Начать вариант B").click());
+  const starts=net.mock.calls.filter(([url])=>url.endsWith("/sessions")).map(([,init])=>JSON.parse(String(init?.body)));
+  expect(starts.map(s=>s.variant)).toEqual(["A","B"]);
+  expect(starts[0].clientRequestId).not.toBe(starts[1].clientRequestId);
+  expect(net.mock.calls.some(([url])=>url.endsWith("/series"))).toBe(false);
+});
+it("downloads a previous trial's JSON after reloading the page without starting another call",async()=>{
+  const net=network(),original=net.getMockImplementation()!;
+  net.mockImplementation(async(url,init)=>url.endsWith("/reports")?new Response(JSON.stringify({
+    sessions:[{...ended,createdAt:"2026-11-18T23:00:00Z"}],nextCursor:null
+  })):original(url,init));
+  const create=vi.fn((_blob:Blob)=>"blob:fixture"),release=vi.fn();
+  vi.stubGlobal("URL",class extends URL {static createObjectURL=create;static revokeObjectURL=release;});
+  const click=vi.spyOn(HTMLAnchorElement.prototype,"click").mockImplementation(()=>{});
+  await mount();
+  await act(async()=>button("Скачать JSON").click());
+  expect(create).toHaveBeenCalledOnce();expect(create.mock.calls[0][0].type).toBe("application/json");
+  expect(click).toHaveBeenCalledOnce();expect(sdk.create).not.toHaveBeenCalled();
+  expect(net.mock.calls.some(([url,init])=>url.endsWith("/sessions")&&init?.method==="POST")).toBe(false);
+  // Revoke while the stub URL implementation is still installed.
+  await new Promise(resolve=>setTimeout(resolve,1050));
+  expect(release).toHaveBeenCalledOnce();
 });
 it("does not pay if local microphone setup fails", async () => {
   const probe = audio(), net = network(approved);

@@ -36,16 +36,16 @@ it("requires the explicit mutation header before loading providers or a wallet",
     .send({ clientRequestId: uuid, consent: true, capUsd: 2 })).status).toBe(403);
   expect(f.load).not.toHaveBeenCalled();
 });
-it.each([{ capUsd: 10, consent: true }, { capUsd: 2, consent: false },
+it.each([{ capUsd: -1, consent: true }, { capUsd: 0, consent: true }, { capUsd: 1.001, consent: true }, { capUsd: 2, consent: false },
   { capUsd: 2, consent: true, paidEnabled: true }])("rejects a forged series approval %j", async input => {
   const f = fixture();
   expect((await f.post("/series", { clientRequestId: uuid, ...input })).status).toBe(400);
   expect(f.runtime.approve).not.toHaveBeenCalled(); expect(f.runtime.create).not.toHaveBeenCalled();
 });
-it("records only the exact two-dollar approval without creating a paid call", async () => {
+it.each([2,100])("records the owner's selected $%s limit without creating a paid call", async capUsd => {
   const f = fixture();
-  expect((await f.post("/series", { clientRequestId: uuid, capUsd: 2, consent: true })).status).toBe(200);
-  expect(f.runtime.approve).toHaveBeenCalledWith("test_owner", uuid);
+  expect((await f.post("/series", { clientRequestId: uuid, capUsd, consent: true })).status).toBe(200);
+  expect(f.runtime.approve).toHaveBeenCalledWith("test_owner", uuid, capUsd);
   expect(f.runtime.create).not.toHaveBeenCalled();
 });
 it("does not accept a caller-selected production agent or call id", async () => {

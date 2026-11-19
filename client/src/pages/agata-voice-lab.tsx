@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RetellClient } from "retell-client-js-sdk";
 import { AlertTriangle, Check, CircleAlert, Download, Mic, RefreshCw, Square, Volume2 } from "lucide-react";
 import type { LiveSessionReport, LiveStatus, LiveVariant } from "../../../shared/agataVoiceLive";
-import { AGATA_LIVE_BASE, SERIES_CAP_USD } from "../../../shared/agataVoiceLive";
+import { AGATA_LIVE_BASE, SERIES_CAP_USD, MAX_LAB_CAP_USD, LAB_MAX_SECONDS } from "../../../shared/agataVoiceLive";
+import ReportHistory from "@/components/agata-voice-lab/ReportHistory";
 import { BrowserSignalProbe, type ProbeState, type SignalEvent } from "@/lib/agata-voice-measurement";
 import { savedRetellAdmission, retellError } from "@/lib/secretary-lab-retell";
 import {
@@ -35,7 +36,16 @@ const livePostHeaders = {
 async function readJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = body?.error ?? body?.code ?? `HTTP ${response.status}`;
+    const code = body?.error ?? body?.code;
+    const explanations:Record<string,string> = {
+      AGATA_LAB_LIMIT_BELOW_COMMITTED:"Новый лимит меньше уже учтённых расходов и резервов. Укажите большую сумму.",
+      AGATA_LAB_LIMIT_CHANGED:"Лимит изменился в другой вкладке. Нажмите «Обновить».",
+      AGATA_LAB_BUDGET_REACHED:"Остатка недостаточно для новой пробы и резерва модели. Можно увеличить и подтвердить дневной лимит.",
+      AGATA_DAILY_BUDGET_REACHED:"Дневной лимит стенда достигнут. После остановки пробы можно выбрать и подтвердить новый лимит.",
+      AGATA_SESSION_UNRECONCILED:"Предыдущая проба ещё активна или её расход не подтверждён. Остановите её и обновите отчёт.",
+      AGATA_LAB_SPEND_UNRECONCILED:"Retell ещё не подтвердил расход предыдущей пробы. Обновите её отчёт в истории; платный вызов автоматически не повторяется.",
+    };
+    const message = explanations[code] ?? code ?? `HTTP ${response.status}`;
     throw Object.assign(new Error(String(message)), { status: response.status, code: body?.error ?? body?.code });
   }
   return body as T;
@@ -52,14 +62,17 @@ function exportReport(report: LiveSessionReport) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `talkhint-agata-live-${report.id}.json`;
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function AgataVoiceLab() {
   const [status, setStatus] = useState<LiveStatus | null>(null);
   const [report, setReport] = useState<LiveSessionReport | null>(null);
   const [seriesId, setSeriesId] = useState("");
+  const [capInput, setCapInput] = useState(String(SERIES_CAP_USD));
   const [variant, setVariant] = useState<LiveVariant>("A");
   const [consent, setConsent] = useState(false);
   const [probeState, setProbeState] = useState<ProbeState>(initialProbeState);
@@ -89,7 +102,6 @@ export default function AgataVoiceLab() {
   const requestIdRef = useRef<string | null>(null);
   const admissionUncertainRef = useRef(false);
   const seriesRequestIdRef = useRef<string | null>(null);
-  const seriesUncertainRef = useRef(false);
   const approvingRef = useRef(false);
   const sentTurnIdsRef = useRef<Set<string>>(new Set());
   const stoppingRef = useRef(false);
@@ -113,7 +125,8 @@ export default function AgataVoiceLab() {
       }));
       if (!mountedRef.current) return;
       setStatus(next);
-      if (next.series?.id) setSeriesId(next.series.id);
+      setSeriesId(next.series?.id ?? "");
+      setCapInput(String(next.series?.capUsd ?? SERIES_CAP_USD));
       if (next.session) {
         updateReport(next.session);
         sessionIdRef.current = next.session.id;
@@ -241,7 +254,12 @@ export default function AgataVoiceLab() {
   }, [sendNewMarks]);
 
   const approveSeries = async () => {
-    if (!consent || approvingRef.current || seriesUncertainRef.current) return;
+    const capUsd = Number(capInput);
+    if (!consent || approvingRef.current) return;
+    if (!Number.isFinite(capUsd) || capUsd < 0.01 || capUsd > MAX_LAB_CAP_USD ||
+      Math.abs(capUsd * 100 - Math.round(capUsd * 100)) > 0.000001) {
+      setError("Укажите положительный лимит в долларах, не более двух знаков после запятой."); return;
+    }
     approvingRef.current = true;
     setApproving(true);
     setError("");
@@ -254,16 +272,21 @@ export default function AgataVoiceLab() {
           method: "POST",
           credentials: "include",
           headers: livePostHeaders,
-          body: JSON.stringify({ clientRequestId: requestId, capUsd: SERIES_CAP_USD, consent: true }),
+          body: JSON.stringify({ clientRequestId: requestId, capUsd, consent: true }),
         })
       );
       seriesRequestIdRef.current = null;
-      setSeriesId(result.seriesId);
+      setSeriesId(result.status.series?.id ?? result.seriesId);
       setStatus(result.status);
-      setNotice("Лимит серии зафиксирован сервером. Новый live-вызов не запущен.");
+      setCapInput(String(result.status.series?.capUsd ?? capUsd));
+      setConsent(false);
+      setNotice("Дневной лимит стенда подтверждён. Разговор начнётся только по кнопке «Начать».");
     } catch (cause) {
-      seriesUncertainRef.current = true;
-      setError(`${cause instanceof Error ? cause.message : "Не удалось создать серию."} Результат запроса может быть неизвестен; повтор выключен.`);
+      // This operation NEVER calls a paid provider. Reusing its request ID is
+      // safe even when the response was lost; keep the paid admission guard.
+      if (cause && typeof cause === "object" && "status" in cause && Number(cause.status) < 500)
+        seriesRequestIdRef.current = null;
+      setError(`${cause instanceof Error ? cause.message : "Ответ сервера не получен."} Подтверждение лимита можно повторить: оно бесплатное и не запускает разговор.`);
     } finally {
       approvingRef.current = false;
       setApproving(false);
@@ -327,7 +350,7 @@ export default function AgataVoiceLab() {
       }, receiveSignal);
       probeRef.current = probe;
       try {
-        await probe.start(300_000);
+        await probe.start(LAB_MAX_SECONDS * 1000);
       } catch (cause) {
         setVoiceState("idle");
         setError(cause instanceof Error ? cause.message : "Не удалось начать локальное измерение.");
@@ -605,7 +628,7 @@ export default function AgataVoiceLab() {
             <p className="al-hero-copy">A — исходная Агата. B — быстрая передача ответа, меньше инструментов для приветствия и другая чувствительность перебивания. Модель и голос те же. Инструменты работают на тестовых данных: реальных поручений и изменений памяти не будет. Результат сравниваем на слух.</p>
           </div>
           <aside className="al-hero-aside">
-            <span className="al-aside-label">Серверная сцена</span>
+            <span className="al-aside-label">Что проверяем</span>
             <strong className="al-aside-value">{status?.scene?.length ? status.scene.join(" · ") : "Не сообщена"}</strong>
             <span className="al-aside-note">{status?.model || "Модель не сообщена"} · {status?.voice || "голос не сообщён"}</span>
           </aside>
@@ -628,17 +651,25 @@ export default function AgataVoiceLab() {
                 ))}
               </div>
 
-              <div className="al-snapshot" style={{ marginTop: 14 }}>
-                <div className="al-snapshot-cell"><label>Лимит серии</label><strong>${SERIES_CAP_USD.toFixed(2)} максимум · Retell + gpt-6-sol</strong></div>
-                <div className="al-snapshot-cell"><label>Общий дневной лимит</label><strong>{money(budget?.limitUsd ?? status?.dailyLimitUsd)}</strong></div>
+              {seriesId && <div className="al-snapshot" style={{ marginTop: 14 }}>
+                <div className="al-snapshot-cell"><label>Подтверждённый лимит стенда на сегодня</label><strong>{seriesId ? money(status?.series?.capUsd) : "Не подтверждён"}</strong></div>
+                <div className="al-snapshot-cell"><label>Одна непрерывная проба</label><strong>До 60 минут в пределах остатка; повторных запусков сколько нужно</strong></div>
                 <div className="al-snapshot-cell"><label>Учтено и зарезервировано</label><strong>{money(committed)}</strong></div>
-                <div className="al-snapshot-cell"><label>Доступно · min серии / дня</label><strong>{money(available)}</strong></div>
-                <div className="al-snapshot-cell"><label>Резерв / модель</label><strong>Отдельно не сообщён · модель: ожидает подтверждения ({money(report?.modelUnknownUsd)}, не счёт)</strong></div>
-              </div>
+                <div className="al-snapshot-cell"><label>Остаток на сегодня</label><strong>{money(available)}</strong></div>
+                <div className="al-snapshot-cell"><label>Резерв / модель</label><strong>{report ? `Ожидает подтверждения: ${money(report.modelUnknownUsd)} (не счёт)` : "Вызов ещё не запущен"}</strong></div>
+              </div>}
 
-              <label className="al-local-note" style={{ alignItems: "flex-start", color: "#596c60", fontSize: 11 }}>
-                <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={!!seriesId || active || approving || starting} />
-                <span>Я согласен на платную серию с общим жёстким лимитом $2.00, включая Retell и gpt-6-sol. Это не одобряет дополнительные расходы и не повышает общий лимит $5/день.</span>
+              <label className="al-local-note" style={{fontSize:14,flexWrap:"wrap",color:"#42594a"}}>
+                Лимит Dev-стенда на сегодня, $
+                <input aria-label="Дневной лимит стенда в долларах" type="number" inputMode="decimal" min="0.01" max={MAX_LAB_CAP_USD} step="0.01"
+                  style={{fontSize:16,width:140,padding:8,border:"1px solid #9eafa4",borderRadius:8,background:"white"}}
+                  value={capInput} disabled={active || approving || starting}
+                  onChange={event => {setCapInput(event.target.value);setConsent(false);seriesRequestIdRef.current=null;}} />
+              </label>
+              <label className="al-local-note" style={{ alignItems: "flex-start", color: "#596c60", fontSize: 13 }}>
+                <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={active || approving || starting} />
+                <span>Разрешаю расходы Retell + модели до {money(Number(capInput))} за сегодня на стенде A+B.
+                  Это потолок, а не списание сразу. Уже учтённые расходы не обнуляются. Production-лимит не меняется.</span>
               </label>
 
               <div className="al-probe-status" role="status" aria-live="polite" style={{ marginTop: 14 }}>
@@ -651,12 +682,11 @@ export default function AgataVoiceLab() {
                 {probeState.inputDbfs !== null && <span>{probeState.inputDbfs.toFixed(1)} dBFS</span>}
               </div>
               <div className="al-probe-controls">
-                {!seriesId ? (
-                  <button className="al-button primary" type="button" onClick={() => void approveSeries()} disabled={!status?.ready || !consent || approving || seriesUncertainRef.current}>
-                    <Check size={15} />{approving ? "Фиксируем лимит…" : "Подтвердить лимит $2 и создать серию"}
-                  </button>
-                ) : (
-                  <button className="al-button primary" type="button" onClick={() => void startCall()} disabled={!status?.ready || active || starting || admissionUncertainRef.current || report?.requestOutcomeUnknown || available !== undefined && available <= 0}>
+                <button className="al-button" type="button" onClick={() => void approveSeries()} disabled={!status?.ready || !consent || approving || active || starting}>
+                  <Check size={15} />{approving ? "Фиксируем лимит…" : `Подтвердить лимит ${money(Number(capInput))}`}
+                </button>
+                {seriesId && (
+                  <button className="al-button primary" type="button" onClick={() => void startCall()} disabled={!status?.ready || active || starting || Number(capInput) !== status?.series?.capUsd || admissionUncertainRef.current || report?.requestOutcomeUnknown || available !== undefined && available <= 0}>
                     <Mic size={15} />{starting ? "Подключаем…" : `Начать вариант ${variant}`}
                   </button>
                 )}
@@ -665,7 +695,6 @@ export default function AgataVoiceLab() {
               </div>
               {admissionUncertainRef.current && <p className="al-probe-error">Результат платного допуска неизвестен. Повторный вызов заблокирован; сначала обновите страницу и проверьте серверное состояние.</p>}
               {report?.requestOutcomeUnknown && <p className="al-probe-error">Сервер сообщил о неопределённом результате платного запроса. Новый допуск заблокирован.</p>}
-              {seriesUncertainRef.current && <p className="al-probe-error">Результат создания серии неизвестен. Повторное подтверждение заблокировано.</p>}
               <p className="al-footer-copy">Локальный измеритель не записывает и не отправляет аудио. Разговорный аудиопоток передаётся Retell, текст — чат-модели. T0/T5 — приблизительные сигнальные оценки, не физическая задержка первого слышимого слова.</p>
             </div>
           </section>
@@ -697,6 +726,7 @@ export default function AgataVoiceLab() {
             </div>
           </section>
         </div>
+        <ReportHistory refreshKey={`${report?.id ?? ""}:${report?.state ?? ""}`} onDownload={exportReport} />
       </div>
     </main>
   );

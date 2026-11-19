@@ -33,7 +33,7 @@ export class LabConversation {
     if (!available) throw new this.ErrorType("MODEL_UNAVAILABLE", 503);
     if (Array.from(this.messagesById.values()).some(m => ["queued", "generating"].includes(m.status)))
       throw new this.ErrorType("CHAT_BUSY", 409);
-    if (this.requests.size >= 40) throw new this.ErrorType("AGATA_LAB_TURN_LIMIT", 429);
+    if (this.requests.size >= 1000) throw new this.ErrorType("AGATA_LAB_TURN_LIMIT", 429);
     const make = (role: string, text: string, status: string): Message => ({
       id: randomUUID(), userId: user, conversationId: conversation, sequence: ++this.sequence,
       clientRequestId: input.clientRequestId, role, text, status, attachmentIds: [], createdAt: new Date().toISOString(),

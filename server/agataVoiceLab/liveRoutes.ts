@@ -5,7 +5,7 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
 import { VoiceLabLive } from "./live";
 import { voiceLabDevOnly } from "./readiness";
-import { AGATA_LIVE_BASE as BASE, SERIES_CAP_USD } from "../../shared/agataVoiceLive";
+import { AGATA_LIVE_BASE as BASE, MAX_LAB_CAP_USD } from "../../shared/agataVoiceLive";
 import { labError } from "./ledger";
 
 let live: VoiceLabLive | undefined;
@@ -22,7 +22,8 @@ export async function getVoiceLive() {
   return live;
 }
 const id = z.string().uuid();
-const approve = z.object({ clientRequestId: id, capUsd: z.literal(SERIES_CAP_USD), consent: z.literal(true) }).strict();
+const approve = z.object({ clientRequestId: id, capUsd: z.number().finite().min(0.01).max(MAX_LAB_CAP_USD)
+  .refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 0.000001), consent: z.literal(true) }).strict();
 const start = z.object({ clientRequestId: id, seriesId: id, variant: z.enum(["A", "B"]) }).strict();
 function owner(req: Request) {
   const user = (req as any).user?.id;
@@ -56,9 +57,10 @@ export function registerVoiceLiveRoutes(app: Express, load = getVoiceLive) {
     };
   app.get(`${BASE}/status`, route((r, user) => r.status(user)));
   app.post(`${BASE}/series`, route(async (r, user, req) => {
-    const input = approve.parse(req.body), seriesId = await r.approve(user, input.clientRequestId);
+    const input = approve.parse(req.body), seriesId = await r.approve(user, input.clientRequestId, input.capUsd);
     return { seriesId, status: await r.status(user) };
   }));
+  app.get(`${BASE}/reports`, route((r,user,req) => r.reports(user, z.string().uuid().optional().parse(req.query.before))));
   app.post(`${BASE}/sessions`, route((r, user, req) => {
     const input = start.parse(req.body);
     return r.create(user, input.seriesId, input.variant, input.clientRequestId);

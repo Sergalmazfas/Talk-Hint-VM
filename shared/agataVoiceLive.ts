@@ -1,5 +1,8 @@
 export const AGATA_LIVE_BASE = "/api/admin/agata-voice-lab/live";
 export const SERIES_CAP_USD = 2;
+// Default only, not a spending authorization or a fixed owner allowance.
+export const MAX_LAB_CAP_USD = 1_000_000;
+export const LAB_MAX_SECONDS = 3600;
 export type LiveVariant = "A" | "B";
 export type LiveTurn = {
   turn: string; responseId: number; epoch: number; variant: LiveVariant;

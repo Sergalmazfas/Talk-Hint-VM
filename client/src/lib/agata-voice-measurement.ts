@@ -159,7 +159,7 @@ export class BrowserSignalProbe {
   private publish() { this.notify({ ...this.sample }); }
   /** Must be called from an explicit owner gesture. Auto-stops after 12 s. */
   async start(maxMilliseconds = 12_000) {
-    if (!Number.isSafeInteger(maxMilliseconds) || maxMilliseconds < 12_000 || maxMilliseconds > 300_000)
+    if (!Number.isSafeInteger(maxMilliseconds) || maxMilliseconds < 12_000 || maxMilliseconds > 3_600_000)
       throw Error("AUDIO_PROBE_DURATION_INVALID");
     if (["running", "requesting"].includes(this.sample.state)) return;
     const gen = ++this.generation;

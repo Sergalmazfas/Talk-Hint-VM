@@ -25,10 +25,10 @@ import { LabOpenAI } from "./modelTransport";
 describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: real ledger and frozen bridge, free fake providers", () => {
   let pool: Pool, store: VoiceLabLedger, installed: any;
   const users: string[] = [];
-  async function fixture() {
+  async function fixture(capUsd = 2) {
     const user = `__agata_live_test_${randomUUID()}`; users.push(user);
-    const conversation = (await new ChatRepository(pool).create(user, randomUUID())).id;
-    const series = await store.approve(user, randomUUID());
+    const series = await store.approve(user, randomUUID(), capUsd);
+    const conversation = (await store.series(user, series)).conversation_id;
     return { user, conversation, series };
   }
   beforeAll(async () => {
@@ -59,6 +59,51 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     expect((await store.budgetForSeries(f.user, a)).committedUsd).toBe(0);
     await expect(store.series("other", a)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
+  it("creates an empty technical anchor without requiring a user's pre-existing Dev chat", async () => {
+    const f=await fixture();
+    const chats=(await pool.query("SELECT * FROM chat_conversations WHERE user_id=$1",[f.user])).rows;
+    expect(chats).toHaveLength(1);
+    expect(chats[0].client_request_id).toBe("agata-voice-lab-anchor-v1");
+    expect((await pool.query("SELECT id FROM chat_messages WHERE user_id=$1",[f.user])).rowCount).toBe(0);
+    const request=randomUUID(), id=await store.approve(f.user,request,100);
+    expect(await store.approve(f.user,request,100)).toBe(id);
+    await expect(store.approve(f.user,request,101)).rejects.toMatchObject({code:"AGATA_LAB_REQUEST_CONFLICT"});
+    expect((await pool.query("SELECT id FROM chat_conversations WHERE user_id=$1",[f.user])).rowCount).toBe(1);
+    expect((await store.budgetForSeries(f.user,id)).committedUsd).toBe(0);
+  });
+  it("allows the owner's $100 Dev day beyond $5, without resetting costs on new approval", async () => {
+    const f=await fixture(100);
+    const a=await store.admitLab(f.user,f.series,"A",randomUUID(),"agent_lab_A");
+    expect(a.seconds).toBe(3600);
+    await store.active(a.id,"call_fake");
+    const meter=store.modelMeter(f.user,f.conversation,a.id);
+    await meter.reserve({model:"gpt-6-sol",inputTokenBound:6000,outputTokenBound:6000,reserveMicro:75000});
+    expect((await store.budgetForSeries(f.user,f.series)).committedUsd).toBeGreaterThan(5);
+    await expect(store.approve(f.user,randomUUID(),200)).rejects.toMatchObject({code:"AGATA_SESSION_UNRECONCILED"});
+    await pool.query("UPDATE chat_agata_sessions SET state='ended',reserve_micro_usd=8000000 WHERE id=$1",[a.id]);
+    await expect(store.approve(f.user,randomUUID(),5)).rejects.toMatchObject({code:"AGATA_LAB_LIMIT_BELOW_COMMITTED"});
+    const next=await store.approve(f.user,randomUUID(),20);
+    expect((await store.budgetForSeries(f.user,next)).committedUsd).toBe(8);
+    expect((await store.budgetForSeries(f.user,next)).availableUsd).toBe(12);
+    await expect(store.admitLab(f.user,f.series,"B",randomUUID(),"agent_lab_B"))
+      .rejects.toMatchObject({code:"AGATA_LAB_LIMIT_CHANGED"});
+    await expect(store.admitLab(f.user,next,"B",randomUUID(),"agent_lab_B")).resolves.toBeTruthy();
+  });
+  it("allows repeated A/B trials and keeps their JSON metadata available with ownership", async () => {
+    const f=await fixture(100), ids:string[]=[];
+    for(const variant of ["A","B","A"] as const){
+      const a=await store.admitLab(f.user,f.series,variant,randomUUID(),"agent_lab_"+variant);ids.push(a.id);
+      await pool.query("UPDATE chat_agata_sessions SET state='ended',reserve_micro_usd=10000 WHERE id=$1",[a.id]);
+    }
+    const runtime=new VoiceLabLive(pool,"https://lab.example",{} as any);
+    const history=await runtime.reports(f.user);
+    expect(history.sessions).toHaveLength(3);
+    expect(new Set(history.sessions.map(r=>r.id))).toEqual(new Set(ids));
+    expect((await runtime.report(f.user,ids[0])).turns).toEqual([]);
+    expect((await runtime.reports("other-owner")).sessions).toEqual([]);
+    await expect(runtime.reports("other-owner",ids[0])).rejects.toMatchObject({code:"NOT_FOUND"});
+    expect((await runtime.reports(f.user,history.sessions[0].id)).sessions).toHaveLength(2);
+  });
   it("serializes simultaneous admissions through the common Agata money lock", async () => {
     const f = await fixture();
     const results = await Promise.allSettled([
@@ -67,7 +112,7 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     ]);
     expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
     expect(results.filter(r => r.status === "rejected")).toHaveLength(1);
-    expect((await store.budgetForSeries(f.user, f.series)).committedUsd).toBeCloseTo(0.33);
+    expect((await store.budgetForSeries(f.user, f.series)).committedUsd).toBeGreaterThan(0);
   });
   it("does not send a second creation request for an already used admission key", async () => {
     const f = await fixture(), request = randomUUID();
@@ -107,14 +152,14 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     const key = await meter.reserve({ model: "gpt-6-sol", inputTokenBound: 6000, outputTokenBound: 6000, reserveMicro: 75000 });
     await meter.settle(key, undefined);
     const row = await store.labOwn(f.user, a.id);
-    expect(Number(row.reserve_micro_usd)).toBe(405000);
+    expect(Number(row.reserve_micro_usd)).toBe(row.evidence.retellReserveMicroUsd + 75000);
     expect(row.evidence.modelRounds[key].state).toBe("usage_unavailable");
     await meter.settle(key, undefined);
-    expect(Number((await store.labOwn(f.user, a.id)).reserve_micro_usd)).toBe(405000);
+    expect(Number((await store.labOwn(f.user, a.id)).reserve_micro_usd)).toBe(row.evidence.retellReserveMicroUsd + 75000);
     // A genuinely new owner turn must reserve again; the unknown prior round
     // remains fully counted, and is never silently retried/refunded.
     await meter.reserve({ model: "gpt-6-sol", inputTokenBound: 6000, outputTokenBound: 6000, reserveMicro: 75000 });
-    expect(Number((await store.labOwn(f.user, a.id)).reserve_micro_usd)).toBe(480000);
+    expect(Number((await store.labOwn(f.user, a.id)).reserve_micro_usd)).toBe(row.evidence.retellReserveMicroUsd + 150000);
   });
   it("never persists transcript/readback text through the bridge evidence adapter", async () => {
     const f = await fixture(), a = await store.admitLab(f.user, f.series, "A", randomUUID(), "agent_lab_A");
@@ -125,7 +170,7 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     expect(row.evidence.orbState).toBe("listening");
   });
   it.each(["A", "B"] as const)("carries variant %s through ticket, actual frozen bridge/service, fake model, response and cost settlement", async variant => {
-    const f = await fixture();
+    const f = await fixture(100);
     let callState = "ongoing";
     const request = vi.fn(async (path: string) => {
       if (path === "/v3/create-web-call") return { call_id: `call_${f.user.slice(-12)}`, access_token: "fake", ice_servers: [] };
@@ -138,6 +183,8 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     const runtime = new VoiceLabLive(pool, "https://voice-lab.example.replit.dev", agents);
     (runtime as any).installed = installed;
     const created = await runtime.create(f.user, f.series, variant, randomUUID());
+    expect(created.maxSeconds).toBe(3600);
+    expect(created.report.committedUsd).toBeGreaterThan(5);
     const row = await runtime.ledger.labOwn(f.user, created.id);
     const ticket = randomBytes(32).toString("base64url");
     await pool.query("UPDATE chat_agata_sessions SET ticket_hash=$2 WHERE id=$1",

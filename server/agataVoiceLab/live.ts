@@ -4,7 +4,7 @@ import { performance } from "node:perf_hooks";
 import type { Pool } from "pg";
 import type WebSocket from "ws";
 import { AgataProvider } from "../chat/agata/provider";
-import { digest, dailyLimit } from "../chat/agata/policy";
+import { digest } from "../chat/agata/policy";
 import { RetellApiError } from "../secretaryLab/retellApi";
 import { compilePublishedBaseline, loadLabCompilation } from "./freeze";
 import { LabOpenAI, modelScope, type ModelScope } from "./modelTransport";
@@ -52,23 +52,32 @@ export class VoiceLabLive {
     let error: string | undefined;
     try { await this.ensure(); } catch (e: any) { error = e?.code ?? "AGATA_LAB_SETUP_UNAVAILABLE"; }
     const root = (await this.pool.query(`SELECT * FROM chat_agata_sessions
-      WHERE user_id=$1 AND day=$2 AND evidence->>'labSeriesRoot'='true' ORDER BY created_at DESC LIMIT 1`, [user, labDay()])).rows[0];
+      WHERE user_id=$1 AND day=$2 AND evidence->>'labSeriesRoot'='true' ORDER BY created_at DESC,id DESC LIMIT 1`, [user, labDay()])).rows[0];
     const last = root ? (await this.pool.query(`SELECT id FROM chat_agata_sessions
       WHERE user_id=$1 AND evidence->>'labSeries'=$2 ORDER BY created_at DESC LIMIT 1`, [user, root.id])).rows[0] : undefined;
     const session = last ? await this.report(user, last.id) : undefined;
+    const budget = root ? await this.ledger.budgetForSeries(user, root.id) : undefined;
     return { ready: !!this.installed, ...(error ? { error } : {}), baselineCommit: publishedBaseline.commit,
-      model: "gpt-6-sol", voice: "retell-Merritt", seriesCapUsd: SERIES_CAP_USD, dailyLimitUsd: Math.min(5, dailyLimit() / 1e6),
+      model: "gpt-6-sol", voice: "retell-Merritt", seriesCapUsd: budget?.capUsd ?? SERIES_CAP_USD, dailyLimitUsd: budget?.capUsd ?? 0,
       ...(this.installed ? { agents: this.installed.ids } : {}),
-      ...(root ? { series: await this.ledger.budgetForSeries(user, root.id) } : {}),
-      commonBudget: await this.ledger.budget(user, labDay()),
+      ...(budget ? { series: budget, commonBudget: { ...budget, limitUsd: budget.capUsd } } : {}),
       ...(session ? { session } : {}),
-      scene: ["Приветствие на выбранном языке.", "Подготовь задачу о погрузке GAF. Сообщи свои исходные факты; стенд не знает реального адреса.",
-        "Уточнение места и времени; отсутствующие факты нельзя выдумывать.", "Спросить адрес и следующий шаг. Реального звонка не будет.",
-        "Контроль: «давай заполним мои карточки», естественная пауза, перебивание. По 5–10 реплик на A и B."],
+      scene: ["Свободное общение: скорость и естественность ответа.",
+        "Русский, испанский, английский и переключение языков.", "Естественные паузы и перебивание.",
+        "A и B — одна тема для сравнения. Постановка задач сейчас не обязательна; реальных действий нет."],
     };
   }
-  async approve(user: string, request: string) {
-    await this.ensure(); return this.ledger.approve(user, request);
+  async approve(user: string, request: string, capUsd = SERIES_CAP_USD) {
+    await this.ensure(); return this.ledger.approve(user, request, capUsd);
+  }
+  async reports(user: string, before?: string) {
+    if (before) await this.ledger.labOwn(user, before);
+    const rows = (await this.pool.query(`SELECT id,evidence->>'variant' AS variant,state,reserve_micro_usd,created_at
+      FROM chat_agata_sessions WHERE user_id=$1 AND evidence ? 'labSeries'
+      AND ($2::text IS NULL OR (created_at,id)<(SELECT created_at,id FROM chat_agata_sessions WHERE id=$2 AND user_id=$1))
+      ORDER BY created_at DESC,id DESC LIMIT 51`, [user, before ?? null])).rows;
+    return { sessions: rows.slice(0,50).map(r => ({id:r.id,variant:r.variant,state:r.state,
+      committedUsd:Number(r.reserve_micro_usd)/1e6,createdAt:r.created_at})), nextCursor: rows.length>50 ? rows[49].id : null };
   }
   async create(user: string, series: string, variant: LiveVariant, request: string) {
     await this.ensure();
@@ -146,7 +155,7 @@ export class VoiceLabLive {
       s.events.emit("turn", { turn: old.turn.turn, responseId: old.turn.responseId, epoch: old.turn.epoch });
       return old;
     }
-    if (s.turns.length >= 40) labError("AGATA_LAB_TURN_LIMIT", 429);
+    if (s.turns.length >= 1000) labError("AGATA_LAB_TURN_LIMIT", 429);
     if (s.last?.turn.outcome === "incomplete") s.last.turn.outcome = "cancelled";
     const turn: LiveTurn = { turn: randomUUID(), responseId: event.response_id, epoch: s.turns.length + 1,
       variant: s.row.evidence.variant, outcome: "incomplete", warmup: false, marks: [], tools: [] };
@@ -262,6 +271,9 @@ export class VoiceLabLive {
     let row = await this.ledger.labOwn(user, id);
     const s = this.running.get(id);
     if (!row.evidence?.labSeries) labError("AGATA_LAB_SCOPE_REJECTED", 403);
+    if (!s && row.call_id && ["active","admitting"].includes(row.state) &&
+      row.evidence.labRuntimeNonce !== this.runtimeNonce)
+      return this.stop(user, id, "lab_runtime_restarted");
     if (!s && row.call_id && (row.evidence.retellCostUnreported || row.state === "unknown") &&
       Date.now() - (this.lastReconcile.get(id) ?? 0) >= 5000) {
       this.lastReconcile.set(id, Date.now());
