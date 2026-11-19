@@ -1,13 +1,29 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { AgataStore } from "../chat/agata/store";
-import { digest, AGATA_RATE_MICRO_PER_MINUTE, AGATA_CALL_FEE_RESERVE_MICRO } from "../chat/agata/policy";
+import { digest, AGATA_RATE_MICRO_PER_MINUTE, AGATA_CALL_FEE_RESERVE_MICRO, AGATA_MODEL_HEADROOM_MICRO } from "../chat/agata/policy";
 import { validRoundQuote, type ChatRoundMeter } from "../chat/roundMeter";
 import { ChatError } from "../chat/contracts";
 import { SERIES_CAP_USD, MAX_LAB_CAP_USD, LAB_MAX_SECONDS, type LiveVariant } from "../../shared/agataVoiceLive";
 
 export const labDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
 export function labError(code: string, status = 409): never { throw new ChatError(code, status); }
+// Reserve the FULL provider-enforced duration, but do not allocate the whole
+// day to hypothetical future audio. Leave >=80% for dialogue rounds (including
+// unknown/cancelled usage). Small budgets may fund a minimum one-minute call
+// only if the existing minimum model headroom still fits.
+export function planLabReservation(available: number) {
+  const minimumVoice = AGATA_RATE_MICRO_PER_MINUTE + AGATA_CALL_FEE_RESERVE_MICRO;
+  const voiceBudget = Math.min(
+    Math.max(minimumVoice, Math.floor(available / 5)),
+    available - AGATA_MODEL_HEADROOM_MICRO,
+  );
+  const seconds = Math.min(LAB_MAX_SECONDS,
+    Math.floor((voiceBudget - AGATA_CALL_FEE_RESERVE_MICRO) * 60 / AGATA_RATE_MICRO_PER_MINUTE));
+  if (seconds < 60) labError("AGATA_LAB_BUDGET_REACHED", 429);
+  const reserve = Math.ceil(seconds * AGATA_RATE_MICRO_PER_MINUTE / 60) + AGATA_CALL_FEE_RESERVE_MICRO;
+  return { seconds, reserve, modelRoom: available - reserve };
+}
 const modelHeld = (e: any) => Object.values(e?.modelRounds ?? {}).reduce<number>((n, r: any) => n + r.committedMicro, 0);
 const durable = new Set(["turnKey", "handledTurnKeys", "replyId", "replyTranscriptStart", "userMessageId",
   "userTurnCount", "orbState", "closeIntent", "lastResponseError", "budgetExceeded", "voiceErrorCode"]);
@@ -107,9 +123,7 @@ export class VoiceLabLedger extends AgataStore {
       if (totals.legacy) labError("AGATA_MODEL_SPEND_UNRECONCILED");
       if (totals.unknown) labError("AGATA_LAB_SPEND_UNRECONCILED");
       const available = root.evidence.capMicro - totals.common;
-      const seconds = Math.min(LAB_MAX_SECONDS, Math.floor((available - 400_000 - AGATA_CALL_FEE_RESERVE_MICRO) * 60 / AGATA_RATE_MICRO_PER_MINUTE));
-      if (seconds < 60) labError("AGATA_LAB_BUDGET_REACHED", 429);
-      const reserve = Math.ceil(seconds * AGATA_RATE_MICRO_PER_MINUTE / 60) + AGATA_CALL_FEE_RESERVE_MICRO;
+      const { seconds, reserve, modelRoom } = planLabReservation(available);
       const id = randomUUID(), ticket = randomBytes(32).toString("base64url");
       await db.query(`INSERT INTO chat_agata_sessions
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
@@ -117,7 +131,9 @@ export class VoiceLabLedger extends AgataStore {
       [id, user, root.conversation_id, request, digest(ticket), root.day, agent, seconds, reserve,
         JSON.stringify({ labSeries: series, variant, joined: true, language: "ru", modelBudgetRevision: 2,
           retellReserveMicroUsd: reserve, modelRounds: {}, labTurns: [], modelInputMicroPerToken: 2.5,
-          modelOutputMicroPerToken: 10, reserveRetellMicroPerMinute: AGATA_RATE_MICRO_PER_MINUTE })]);
+          modelOutputMicroPerToken: 10, reserveRetellMicroPerMinute: AGATA_RATE_MICRO_PER_MINUTE,
+          labReservation: { policy: "dialogue-share-v1", voiceReservedUsd: reserve / 1e6,
+            modelRoomAtStartUsd: modelRoom / 1e6 } })]);
       return { id, ticket, seconds };
     });
   }

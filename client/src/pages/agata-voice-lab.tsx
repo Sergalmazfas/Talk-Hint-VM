@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { RetellClient } from "retell-client-js-sdk";
 import { AlertTriangle, Check, CircleAlert, Download, Mic, RefreshCw, Square, Volume2 } from "lucide-react";
 import type { LiveSessionReport, LiveStatus, LiveVariant } from "../../../shared/agataVoiceLive";
-import { AGATA_LIVE_BASE, SERIES_CAP_USD, MAX_LAB_CAP_USD, LAB_MAX_SECONDS } from "../../../shared/agataVoiceLive";
+import { AGATA_LIVE_BASE, SERIES_CAP_USD, MAX_LAB_CAP_USD, LAB_MAX_SECONDS, liveEndReason } from "../../../shared/agataVoiceLive";
 import ReportHistory from "@/components/agata-voice-lab/ReportHistory";
 import { BrowserSignalProbe, type ProbeState, type SignalEvent } from "@/lib/agata-voice-measurement";
 import { savedRetellAdmission, retellError } from "@/lib/secretary-lab-retell";
@@ -111,6 +111,8 @@ export default function AgataVoiceLab() {
   const updateReport = useCallback((next: LiveSessionReport) => {
     if (mountedRef.current) {
       setReport(next);
+      if (isTerminal(next) && ["daily_budget_reached", "silence_30s", "session_limit", "lab_runtime_restarted"].includes(next.endReason ?? ""))
+        setError("");
       if (next.seriesBudget) setStatus(current => current ? { ...current, series: next.seriesBudget } : current);
     }
   }, []);
@@ -469,7 +471,7 @@ export default function AgataVoiceLab() {
             }
           },
           onError: (cause: unknown) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || stoppingRef.current || !sessionIdRef.current) return;
             sdkLiveRef.current = false;
             setVoiceState("idle");
             setError(retellError(cause));
@@ -706,9 +708,12 @@ export default function AgataVoiceLab() {
             </div>
             <div className="al-card-content">
               {report ? <>
+                {isTerminal(report) && report.endReason && <p role="status">{liveEndReason(report.endReason)}</p>}
                 <div className="al-snapshot">
                   <div className="al-snapshot-cell"><label>Сессия</label><strong>{report.id}</strong></div>
-                  <div className="al-snapshot-cell"><label>Расход подтверждён</label><strong>{money(report.committedUsd)}</strong></div>
+                  <div className="al-snapshot-cell"><label>Учтено: расходы + резервы</label><strong>{money(report.committedUsd)}</strong></div>
+                  <div className="al-snapshot-cell"><label>Предел этой пробы</label><strong>{Math.floor(report.maxSeconds / 60)} мин {report.maxSeconds % 60} с</strong></div>
+                  {report.budgetReservation && <div className="al-snapshot-cell"><label>На ответы при старте, включая резервы</label><strong>{money(report.budgetReservation.modelRoomAtStartUsd)}</strong></div>}
                   <div className="al-snapshot-cell"><label>Неизвестная стоимость модели</label><strong>{money(report.modelUnknownUsd)}</strong></div>
                   <div className="al-snapshot-cell"><label>Худший T0 → T5</label><strong>{typeof selectedStatistics?.worstMs === "number" ? `${selectedStatistics.worstMs.toFixed(0)} мс · приблизительно` : "нет измерения"}</strong></div>
                   <div className="al-snapshot-cell"><label>Медиана T0 → T5</label><strong>{typeof selectedStatistics?.medianMs === "number" ? `${selectedStatistics.medianMs.toFixed(0)} мс · приблизительно` : "нет измерения"}</strong></div>

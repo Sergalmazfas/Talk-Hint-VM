@@ -15,10 +15,23 @@ vi.mock("openai", () => ({ default: class {
   } };
 } }));
 import { ChatRepository } from "../chat/repository";
-import { VoiceLabLedger } from "./ledger";
+import { VoiceLabLedger, planLabReservation } from "./ledger";
 import { VoiceLabLive } from "./live";
 import { compilePublishedBaseline, loadLabCompilation } from "./freeze";
 import { LabOpenAI } from "./modelTransport";
+
+it("plans full voice coverage without starving dialogue on a small budget", () => {
+  expect(planLabReservation(2_000_000)).toEqual({ seconds: 222, reserve: 400_000, modelRoom: 1_600_000 });
+  expect(planLabReservation(100_000_000).seconds).toBe(3600);
+  expect(planLabReservation(530_000)).toEqual({ seconds: 60, reserve: 130_000, modelRoom: 400_000 });
+  expect(() => planLabReservation(529_999)).toThrow();
+  for (const available of [530_000, 600_000, 723_662, 1_276_338, 2_000_000, 100_000_000]) {
+    const p = planLabReservation(available);
+    expect(p.reserve + p.modelRoom).toBe(available);
+    expect(p.reserve).toBe(Math.ceil(p.seconds * 100_000 / 60) + 30_000);
+    expect(p.modelRoom).toBeGreaterThanOrEqual(400_000);
+  }
+});
 
 // Explicit Dev-DB integration only. Synthetic identities; fake Retell/OpenAI.
 // Default unit/Publish suites never depend on local Git ancestry or a database.
@@ -141,9 +154,41 @@ describe.runIf(process.env.AGATA_VOICE_LAB_DB_TESTS === "1")("live laboratory: r
     await store.active(b.id, "call_fake");
     const meter = store.modelMeter(f.user, f.conversation, b.id);
     const quote = { model: "gpt-6-sol", inputTokenBound: 60000, outputTokenBound: 6000, reserveMicro: 210000 };
-    const rounds = await Promise.allSettled([meter.reserve(quote), meter.reserve(quote)]);
-    expect(rounds.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const rounds = await Promise.allSettled([meter.reserve(quote), meter.reserve(quote), meter.reserve(quote)]);
+    expect(rounds.filter(r => r.status === "fulfilled")).toHaveLength(2);
     expect(rounds.filter(r => r.status === "rejected")).toHaveLength(1);
+  });
+  it.each(["A", "B"] as const)("survives the observed %s small-budget cancellation pattern without forgiving unknown costs", async variant => {
+    const f = await fixture();
+    if (variant === "A") {
+      const previous = await store.admitLab(f.user, f.series, "B", randomUUID(), "agent_lab_B");
+      await pool.query("UPDATE chat_agata_sessions SET state='ended',reserve_micro_usd=314888 WHERE id=$1", [previous.id]);
+    }
+    const a = await store.admitLab(f.user, f.series, variant, randomUUID(), `agent_lab_${variant}`);
+    await store.active(a.id, "call_fake");
+    const meter = store.modelMeter(f.user, f.conversation, a.id);
+    const quote = { model: "gpt-6-sol", inputTokenBound: 48000, outputTokenBound: 6000, reserveMicro: 180000 };
+    const pattern = variant === "B" ? [false, true, true, true] : [true, false, false];
+    for (const [i, known] of pattern.entries()) {
+      const key = await meter.reserve(quote);
+      await meter.settle(key, known ? { usage: { input_tokens: 7903, output_tokens: 15 },
+        requestId: `req_lab_replay_${i}`, responseState: "response.completed" } : undefined);
+    }
+    // The next turn used to fail: fixed $0.40 headroom was exhausted.
+    await expect(meter.reserve(quote)).resolves.toBeTypeOf("string");
+    const row = await store.labOwn(f.user, a.id);
+    expect(Object.values<any>(row.evidence.modelRounds).filter(r => r.state === "usage_unavailable")
+      .reduce((sum, r) => sum + r.committedMicro, 0)).toBe(pattern.filter(v => !v).length * quote.reserveMicro);
+    expect(Number(row.reserve_micro_usd) - row.evidence.retellReserveMicroUsd).toBeGreaterThan(400_000);
+    expect(row.evidence.labReservation.policy).toBe("dialogue-share-v1");
+    // Real unknown costs can still consume the cap. Never erase them to keep talking.
+    let rejected = false;
+    for (let i = 0; i < 20; i++) {
+      try { await meter.reserve(quote); }
+      catch (e: any) { expect(e.code).toBe("AGATA_DAILY_BUDGET_REACHED"); rejected = true; break; }
+    }
+    expect(rejected).toBe(true);
+    expect((await store.budgetForSeries(f.user, f.series)).committedUsd).toBeLessThanOrEqual(2);
   });
   it("retains unknown usage at its full quote without converting an interruption into a free round", async () => {
     const f = await fixture(), a = await store.admitLab(f.user, f.series, "A", randomUUID(), "agent_lab_A");

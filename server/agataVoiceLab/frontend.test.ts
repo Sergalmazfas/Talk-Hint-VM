@@ -81,6 +81,22 @@ it("loads readiness without microphone, consent, SDK or paid network side effect
   expect(net.mock.calls.every(([url, init]) => [BASE+"/status",BASE+"/reports"].includes(url) && !init?.method)).toBe(true);
   expect(probe.getUserMedia).not.toHaveBeenCalled(); expect(sdk.create).not.toHaveBeenCalled();
 });
+it.each([
+  ["daily_budget_reached", "Остановлено защитой бюджета"],
+  ["silence_30s", "Разговор завершён после 30 секунд тишины"],
+  ["session_limit", "Достигнута максимальная длительность"],
+])("shows authoritative %s instead of claiming a connection failure", async (endReason, expected) => {
+  audio();
+  const net = network({ ...approved, session: { ...ended, endReason,
+    budgetReservation: { policy: "dialogue-share-v1", voiceReservedUsd: 0.4, modelRoomAtStartUsd: 1.6 } } });
+  await mount();
+  expect(host.textContent).toContain(expected);
+  expect(host.textContent).toContain("Учтено: расходы + резервы");
+  expect(host.textContent).not.toContain("Расход подтверждён");
+  expect(host.textContent).not.toContain("Check your connection");
+  expect(net.mock.calls.some(([url, init]) => url.endsWith("/sessions") && init?.method === "POST")).toBe(false);
+  expect(sdk.create).not.toHaveBeenCalled();
+});
 it("shows an admin error, never a fake ready state", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Admin access required" }), { status: 403 })));
   await mount();

@@ -294,6 +294,7 @@ export class VoiceLabLive {
         n + (r.state === "reported" ? 0 : r.committedMicro), 0) / 1e6,
       turns, statistics: summarizeVoiceTurns(turns),
       seriesBudget: await this.ledger.budgetForSeries(user, row.evidence.labSeries),
+      ...(row.evidence.labReservation ? { budgetReservation: row.evidence.labReservation } : {}),
       activeTurn: active ? { turn: active.turn, responseId: active.responseId, epoch: active.epoch } : null,
       ...(reply ? { lastReply: reply.slice(-20000) } : {}), requestOutcomeUnknown: row.state === "unknown",
     };
