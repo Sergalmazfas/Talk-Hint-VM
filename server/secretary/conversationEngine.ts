@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { PhoneOpeningGate, PHONE_OPENING_POLICY } from "./opening";
 import { createHash } from "node:crypto";
 import { buildSecretaryInstructions } from "./agent";
-import { confirmedSecretaryOwnerName } from "./ownerIdentity";
+import { confirmedSecretaryOwnerName, briefSecretaryOpeningEnabled } from "./ownerIdentity";
 import { SECRETARY_REASONING_MODEL } from "./voice";
 import { SECRETARY_TEST_CONTEXT, secretaryTestContextPrompt } from "../secretaryLab/testContext";
 import type { LabTokenUsage } from "../../shared/secretaryLabCost";
@@ -100,7 +100,8 @@ export class SecretaryConversationEngine {
     events: [] as Array<{ type: string; at: string; error?: ReturnType<typeof import("./navigationError").navigationError> }>, connected: false,
     usage: { requests: 0, measuredRequests: 0, input: 0, cachedInput: 0, output: 0 } as LabTokenUsage,
     phoneRuntime: null as null | { variant: "C" | "legacy"; conversationVersion?: import("./phoneRollout").PhoneConversationVersion; promptMode: "compact" | "full";
-      fallbackReason: string | null; promptHash: string; promptChars: number; reasoning: string; maxOutput: number },
+      fallbackReason: string | null; promptHash: string; promptChars: number; reasoning: string; maxOutput: number;
+      openingPolicy?: "brief-purpose-v1" | "legacy" },
   };
   readonly instructions: string;
   configurePhoneConversation(version: import("./phoneRollout").PhoneConversationVersion) {
@@ -112,12 +113,15 @@ export class SecretaryConversationEngine {
   private ledger = new Map<string, any>();
   private voicemailInstructions = "";
   private skipVoicemail = false;
+  private readonly briefOpening: boolean;
   constructor(owner: string, assignment: string, private stream: EngineStream = streamSecretaryResponse,
     private telephone = false, personality?: PersonalityBinding, facts: OutgoingContext["cards"] = [],
     private telephoneTools?: TelephoneTools,
-    labOverride?: { instructions: string; model: string }, phoneVariant: "C" | "legacy" = "legacy") {
+    labOverride?: { instructions: string; model: string }, phoneVariant: "C" | "legacy" = "legacy",
+    briefOpening = briefSecretaryOpeningEnabled()) {
     if (labOverride && (telephone || process.env.NODE_ENV !== "development"))
       throw Error("Speed experiment is Dev-only and never telephone");
+    this.briefOpening = telephone && phoneVariant === "C" && briefOpening;
     this.report.personality = personality ? { id: personality.personalityId, name: personality.snapshot.name,
       version: personality.version, mode: personality.mode } : null;
     const characterName = personality?.snapshot.name;
@@ -136,7 +140,8 @@ export class SecretaryConversationEngine {
       if (telephoneTools) this.report.context.permissions = [
         "conversation", "prepare_call_end", "press_digits", "request_menu_help", "confirm_menu_reached",
       ];
-      this.instructions = applyPersonality(buildSecretaryInstructions(assignment, confirmedSecretaryOwnerName(owner), characterName) +
+      this.instructions = applyPersonality(buildSecretaryInstructions(assignment, confirmedSecretaryOwnerName(owner), characterName,
+        this.briefOpening) +
         outgoingFactsPrompt(facts) +
         "\nThis is the owner's authorized telephone call, not a test or a fictional business. " +
         "Use only the confirmed assignment and facts supplied by the other party. No calendar, email, SMS or other business actions are connected. " +
@@ -147,7 +152,8 @@ export class SecretaryConversationEngine {
         (telephoneTools ? IVR_INSTRUCTIONS : "") +
         "Current time: " + new Date().toISOString(), personality);
       if (phoneVariant === "C") {
-        const prompt = selectPhonePrompt(this.instructions, owner, assignment, personality, facts);
+        const prompt = selectPhonePrompt(this.instructions, owner, assignment, personality, facts,
+          new Date().toISOString(), this.briefOpening);
         this.instructions = prompt.instructions;
         this.report.model = "gpt-6-sol";
         // Keep dependency-injected streams for offline transport/tool tests.
@@ -156,7 +162,7 @@ export class SecretaryConversationEngine {
             model: "gpt-6-sol", reasoning: "low", maxOutput: 300, cacheKey: prompt.cacheKey });
         this.report.phoneRuntime = { variant: "C", promptMode: prompt.mode,
           fallbackReason: prompt.reason, promptHash: prompt.hash, promptChars: prompt.chars,
-          reasoning: "low", maxOutput: 300 };
+          reasoning: "low", maxOutput: 300, openingPolicy: this.briefOpening ? "brief-purpose-v1" : "legacy" };
         if (prompt.reason) this.record("compact_fallback_full_prompt");
       } else {
         if (this.stream === streamSecretaryResponse)
@@ -248,7 +254,9 @@ export class SecretaryConversationEngine {
     if (this.telephone && !vm && !openingToolOnly &&
         !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?"))
       input.push({ role: "developer", content:
-        "The completed first speech has no explicit recording/IVR/voicemail markers. Give the trusted introduction NOW, once, including for a company-only or unclear greeting. Do not wait for a personal name or stay silent. Do not invent who answered; preserve all disclosure and safety rules." });
+        this.briefOpening
+          ? "The existing opening gate permits a reply. Follow the trusted brief purpose-first policy NOW: one short authorized question, then listen. Do not re-verify a business already identified by the speaker; verify only when unknown, conflicting or required for sensitive disclosure. Never invent who answered; preserve all identity, disclosure and safety rules."
+          : "The completed first speech has no explicit recording/IVR/voicemail markers. Give the trusted introduction NOW, once, including for a company-only or unclear greeting. Do not wait for a personal name or stay silent. Do not invent who answered; preserve all disclosure and safety rules." });
     if (!this.telephone)
       input.push({ role: "developer", content: "Current TEST action ledger: " + JSON.stringify(this.report.actions) });
     if (reminder) input.push({ role: "developer", content: "Briefly check if the caller is still there; do not invent a request or end for silence." });

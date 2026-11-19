@@ -71,6 +71,8 @@ it("rejects mixing the prompt-only variant with waiting/manners or non-C profile
   }
 });
 it("manners v1 retains promoted C model/reasoning/stream/clarification and only adds the new policy", async () => {
+  // Archived experiment: compare with its original C opening, not the new style.
+  vi.stubEnv("SECRETARY_BRIEF_OPENING_ENABLED", "false");
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
   setup(); network.create.mockImplementation(() => response());
   const base = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,
@@ -88,6 +90,7 @@ it("manners v1 retains promoted C model/reasoning/stream/clarification and only 
   expect(next.report.phoneRuntime?.conversationVersion).toBe("streaming-v1");
 });
 it("live v2 preserves C transport while replacing only trusted introduction instructions", async () => {
+  vi.stubEnv("SECRETARY_BRIEF_OPENING_ENABLED", "false");
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-11T12:00:00Z"));
   setup(); network.create.mockImplementation(() => response());
   const base = speedEngine("fixture", "Owner-approved call plan. Ask price.", "C", undefined,

@@ -8,7 +8,7 @@ import {
 } from "../translation/cloneSpeech";
 import type { SecretaryVoiceProvider } from "./voice";
 import { OpenAISecretaryLiveSession } from "./liveAudio";
-import { secretaryIntroductionPolicy, type ConfirmedSecretaryOwnerName } from "./ownerIdentity";
+import { secretaryIntroductionPolicy, briefSecretaryIntroductionPolicy, type ConfirmedSecretaryOwnerName } from "./ownerIdentity";
 import { SecretaryNativePlayback } from "./nativePlayback";
 
 const OPENAI_MODEL = process.env.SECRETARY_REALTIME_MODEL || "gpt-realtime";
@@ -104,7 +104,7 @@ export function configureSecretaryAgentForTests(services: {
   cartesiaSynthesizer = services?.cartesiaSynthesizer ?? synthesizeCartesiaCloneSpeech;
 }
 
-export function buildSecretaryInstructions(instruction: string, ownerName?: ConfirmedSecretaryOwnerName, characterName?: string): string {
+export function buildSecretaryInstructions(instruction: string, ownerName?: ConfirmedSecretaryOwnerName, characterName?: string, briefOpening = false): string {
   return [
     "You are an automated telephone secretary speaking on behalf of the person who authorized this specific call.",
     "Follow the other party's language: Russian, English or Spanish. The owner's task language does not force the call language. If the preference is ambiguous, ask briefly. Use the trusted introduction policy below.",
@@ -123,7 +123,7 @@ export function buildSecretaryInstructions(instruction: string, ownerName?: Conf
     "Authorized task context:",
     instruction.trim().slice(0, 4_000),
     "",
-    secretaryIntroductionPolicy(ownerName, characterName),
+    (briefOpening ? briefSecretaryIntroductionPolicy : secretaryIntroductionPolicy)(ownerName, characterName),
   ].join("\n");
 }
 

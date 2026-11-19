@@ -5647,3 +5647,17 @@ mtime_ms = 1795039584530
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6011d74a-5c30-462b-93a1-d80b9574264c/d69c2e77-948b-4d36-ad42-78a8041ef125"
 storage_version_token = "1795039594505871"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "Rq5ztGrLWcLf3witGx1OK"
+uri = "file://generated-artifacts/katya-brief-opening/katya-brief-opening-dev-review.zip"
+type = "unspecified"
+title = "Катя — короткое начало: пакет Dev для проверки"
+description = "Отчёт, фактический diff, исходники, proposed-урок и результаты 182 бесплатных тестов. Не опубликовано; iOS и миграций нет."
+logical_id = "164f9f59-6bbb-41e8-8c03-3af13f63ece0"
+content_hash = "sha256:179240d96c91709a333cfb07dade06f00acc591c2a1b49c0f09c2820849640f3"
+size = 110048
+mtime_ms = 1795130142427
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/164f9f59-6bbb-41e8-8c03-3af13f63ece0/7bb53783-92bc-4586-8300-1e2d44b66072"
+storage_version_token = "1795130170102938"
+content_type = "application/octet-stream"

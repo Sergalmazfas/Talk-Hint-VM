@@ -10,7 +10,7 @@ import { bindPhoneRollout, changePhoneVariant, claimCReview, rolloutState, selec
 import { phoneMetrics, phoneSpeechTiming } from "./phoneMetrics";
 import { initialState } from "../aiCrew/domain";
 import { IVR_INSTRUCTIONS } from "./ivr";
-import { secretaryIntroductionPolicy } from "./ownerIdentity";
+import { secretaryIntroductionPolicy, briefSecretaryIntroductionPolicy } from "./ownerIdentity";
 import { CResponseBuffer } from "../secretaryLab/cResponseBuffer";
 import { RetellEngineRegistry } from "../secretaryLab/retellEngine";
 
@@ -61,7 +61,7 @@ describe("Reviewed telephone C without lab budgets, scripts or synthetic speech"
       "prepare_call_end", "press_digits", "request_menu_help", "confirm_menu_reached",
     ]);
     expect(body.instructions).toContain(IVR_INSTRUCTIONS);
-    expect(body.instructions).toContain(secretaryIntroductionPolicy(undefined));
+    expect(body.instructions).toContain(briefSecretaryIntroductionPolicy(undefined));
     expect(text.join("")).toBe("Ready.");
     expect(e.report.usage).toMatchObject({ input: 100, cachedInput: 50, output: 3 });
     expect(e.report.phoneRuntime).toMatchObject({ variant: "C", promptMode: "compact", fallbackReason: null });
@@ -71,7 +71,8 @@ describe("Reviewed telephone C without lab budgets, scripts or synthetic speech"
     const full = makeEngine("legacy", plan).instructions;
     const e = makeEngine("C", plan);
     // The only volatile old prompt field is its runtime clock.
-    expect(e.instructions.replace(/Current time: [^\n]+/, "CLOCK"))
+    expect(e.instructions.replace(briefSecretaryIntroductionPolicy(undefined), secretaryIntroductionPolicy(undefined))
+      .replace(/Current time: [^\n]+/, "CLOCK"))
       .toBe(full.replace(/Current time: [^\n]+/, "CLOCK"));
     // The existing checklist normalizer may split oversized raw input.
     // Exact equality above proves fallback preserves the whole legacy prompt.
@@ -107,7 +108,7 @@ describe("Reviewed telephone C without lab budgets, scripts or synthetic speech"
       expect(p.mode).toBe("compact"); expect(p.reason).toBeNull();
       expect(p.chars).toBe(length); expect(p.instructions).toContain(plan);
       expect(p.instructions).toContain(IVR_INSTRUCTIONS);
-      expect(p.instructions).toContain(secretaryIntroductionPolicy(undefined));
+      expect(p.instructions).toContain(briefSecretaryIntroductionPolicy(undefined));
       expect(p.cacheKey).toBe(base.cacheKey);
     }
     const over = selectPhonePrompt(full, "fixture-owner", "x".repeat(9001 - base.chars), undefined, [], now);

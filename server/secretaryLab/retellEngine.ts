@@ -110,16 +110,19 @@ export class RetellEngineRegistry {
   reserve(owner: string, instruction: string, id: string, personality?: PersonalityBinding, facts: OutgoingContext["cards"] = []) {
     const ticket = randomBytes(32).toString("hex");
     if (this.options.phone && this.options.createEngine) throw Error("Lab engine factory cannot enter telephone");
+    const phoneProfile = this.options.phone ? this.options.phoneProfile?.(id) : undefined;
+    const phoneConversationVersion = phoneProfile === "C"
+      ? this.options.phoneConversationVersion?.(id) ?? "C-reserve" : undefined;
     const engine = this.options.createEngine?.(owner, instruction, id, personality) ??
       new SecretaryConversationEngine(owner, instruction, this.stream, this.options.phone, personality, facts,
         this.options.phone ? this.options.telephoneTools?.(id) : undefined, undefined,
-        this.options.phone ? this.options.phoneProfile?.(id) : undefined);
+        phoneProfile, phoneConversationVersion === "C-reserve" ? false : undefined);
     const entry: Entry = { id, ticket, engine,
       responseId: -1, epoch: 0, handled: new Set(), introduced: false, closed: false,
       expiresAt: Date.now() + (this.options.phone ? SECRETARY_CALL_LIMIT_MS : 300_000) };
     if (this.options.phone && engine.report.phoneRuntime?.variant === "C") {
       // Freeze at admission: rollback affects the NEXT call, never an active one.
-      entry.phoneConversationVersion = this.options.phoneConversationVersion?.(id) ?? "C-reserve";
+      entry.phoneConversationVersion = phoneConversationVersion ?? "C-reserve";
       engine.configurePhoneConversation(entry.phoneConversationVersion);
     }
     if (!this.options.phone && process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1" &&

@@ -96,7 +96,8 @@ export function speedEngine(owner: string, instruction: string, variant: SpeedVa
     telephone: rehearsal?.productionRules, runtimeUtc: new Date().toISOString(),
   });
   const engine = rehearsal?.productionRules
-    ? new SecretaryConversationEngine(owner, instruction, measured, true, personality, [], undefined, undefined, "C")
+    ? new SecretaryConversationEngine(owner, instruction, measured, true, personality, [], undefined, undefined, "C",
+      rehearsal?.liveV2 || rehearsal?.mannersV1 ? false : undefined)
     : new SecretaryConversationEngine(owner, instruction, measured, false, personality, [], undefined,
       compact ? { instructions: compact.instructions + (variant === "C" && (rehearsal?.waiting ?? true) ? WAITING_DEV_INSTRUCTIONS : "") +
           (rehearsal?.manners ? DEV_C_MANNERS : ""),

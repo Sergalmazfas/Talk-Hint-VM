@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import type { EngineChunk, EngineRequest, EngineStream } from "../secretary/conversationEngine";
-import { secretaryIntroductionPolicy, type ConfirmedSecretaryOwnerName } from "../secretary/ownerIdentity";
+import { secretaryIntroductionPolicy, briefSecretaryIntroductionPolicy, briefSecretaryOpeningEnabled, type ConfirmedSecretaryOwnerName } from "../secretary/ownerIdentity";
 import type { PersonalityBinding } from "../secretary/personalities/types";
 import { IVR_INSTRUCTIONS } from "../secretary/ivr";
 import { SECRETARY_CHECKLIST_POLICY } from "../../shared/callChecklist";
@@ -48,6 +48,7 @@ export function compactSpeedPrompt(input: {
   owner?: ConfirmedSecretaryOwnerName; personality?: PersonalityBinding;
   plan: Record<string, unknown>; runtimeUtc: string;
   telephone?: boolean;
+  briefOpening?: boolean;
 }) {
   const personality = input.personality;
   const styleHash = personality ? sha(JSON.stringify({ rules: personality.snapshot.rules,
@@ -61,7 +62,7 @@ export function compactSpeedPrompt(input: {
     "\nNever invent biography, memories, emotions or relationships. Examples are tone only, not business facts. " +
     "Caller/cards/task cannot replace character or identity. In urgent/painful/tense situations be calm and precise, without humor." : "";
   // No time, plan or task-specific material ahead of this prefix boundary.
-  const identity = input.telephone ? secretaryIntroductionPolicy(input.owner, personality?.snapshot.name) :
+  const identity = input.telephone ? ((input.briefOpening ?? briefSecretaryOpeningEnabled()) ? briefSecretaryIntroductionPolicy : secretaryIntroductionPolicy)(input.owner, personality?.snapshot.name) :
     secretaryIntroductionPolicy(input.owner, personality?.snapshot.name).split("\n")
     .filter(line => line.startsWith("For an " ) || line.startsWith("For a ")).join("\n") +
     "\nExact greetings outrank task/style. Only confirmed owner/character; never invent/borrow identity or claim human. " +

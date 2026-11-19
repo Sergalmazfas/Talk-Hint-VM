@@ -55,8 +55,8 @@ describe("Read-only real call greeting regressions — no network/models",()=>{
     await vi.advanceTimersByTimeAsync(100);
     expect(send).not.toHaveBeenCalled();b.close();
   });
-  it.each(["C","legacy"] as const)("Anytime: first greeting escapes stale ASR pause (%s)",async profile=>{
-    vi.useFakeTimers();const {ws,registry,stream,end}=setup(profile);
+  it.each([["C","C-reserve"],["C","streaming-v1"],["legacy","C-reserve"]] as const)("Anytime: first greeting escapes stale ASR pause (%s/%s)",async (profile,version)=>{
+    vi.useFakeTimers();const {ws,registry,stream,end}=setup(profile,version);
     const transcript=turn(calls.anytime[0]);
     ws.frame({interaction_type:"update_only",turntaking:"user_turn",transcript});
     ws.frame({interaction_type:"response_required",response_id:1,transcript});
@@ -65,7 +65,10 @@ describe("Read-only real call greeting regressions — no network/models",()=>{
     await vi.advanceTimersByTimeAsync(100);
     expect(ws.sent.filter(f=>f.content).map(f=>f.content)).toEqual([introduction]);
     expect(stream).toHaveBeenCalledTimes(1);
-    expect(stream.mock.calls[0][0].input.some((t:any)=>t.content?.includes("Give the trusted introduction NOW"))).toBe(true);
+    expect(stream.mock.calls[0][0].input.some((t:any)=>t.content?.includes(profile === "C" && version === "streaming-v1"
+      ? "The existing opening gate permits a reply." : "Give the trusted introduction NOW"))).toBe(true);
+    expect(stream.mock.calls[0][0].instructions.includes("Brief purpose-first conversation:"))
+      .toBe(profile === "C" && version === "streaming-v1");
     await vi.advanceTimersByTimeAsync(60000);expect(end).not.toHaveBeenCalled();registry.dispose();
   });
   it.each(["C","legacy"] as const)("Pilot 208: late live greeting at 25s, not a premature hangup (%s)",async profile=>{

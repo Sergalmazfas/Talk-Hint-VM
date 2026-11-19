@@ -6,6 +6,16 @@ export type KnowledgeLesson = {
 };
 /** Engineering records, not automatic changes to live prompts or employee skills. No personal transcripts. */
 export const recordedLessons: KnowledgeLesson[] = [
+  { id: "katya-brief-purpose-opening", section: "katya", date: "2026-11-19", case: "Магазин: вопрос о потерянной вещи",
+    status: "proposed",
+    happened: "Владелец сообщил о сбросах после длинного вступления. В присланном пересказе сотрудник уже назвал магазин, а Катя повторно уточнила компанию и начала длинное представление.",
+    cause: null,
+    corrected: "Разрешена узкая Dev-правка C: цель/один короткий вопрос в первой реплике, не проверять повторно уже названное нужное место; затем слушать. Сохранить проверку при сомнении, обязательные раскрытия и защиту личности.",
+    commit: null,
+    check: "Бесплатные сценарии: торопящийся магазин, неизвестное место, чувствительный запрос, вопрос об AI; компактный и полный C, отсутствие изменений legacy/IVR. Живая речь и отсутствие сбросов не проверены.",
+    sources: ["server/secretary/ownerIdentity.ts", "server/secretary/conversationEngine.ts",
+      "server/secretaryLab/speedExperiment.ts", "docs/katya-brief-opening-dev.md"],
+    note: "Урок записан до изменения runtime. Полной записи звонка нет; причина удалённого завершения неизвестна. В коде найдено прямое правило повторной проверки компании. Правку в Dev разрешил владелец; Publish/приёмки живого звонка нет." },
   { id: "agata-chat-transport", section: "chat_intake", date: "2026-11-16", case: "Агата — голосовой чат Retell",
     status: "proposed", happened: "Владелец выбрал Retell web call вместо отдельного STT/TTS голосового чата.",
     cause: "Нужен единый разговор с текущим мозгом, инструментами, историей и контролем подтверждения.",
