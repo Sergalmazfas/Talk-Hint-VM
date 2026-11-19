@@ -5661,3 +5661,17 @@ mtime_ms = 1795130142427
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/164f9f59-6bbb-41e8-8c03-3af13f63ece0/7bb53783-92bc-4586-8300-1e2d44b66072"
 storage_version_token = "1795130170102938"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "KgJOQc3EuoOAbDaF8zVms"
+uri = "file://generated-artifacts/chat-lab-publish-fix/chat-lab-publish-fix-review.zip"
+type = "unspecified"
+title = "Исправление миграции Publish — отчёт и доказательства"
+description = "Причина, исправление схемы, новый SQL Publish, проверка всех 7 таблиц в изолированной схеме с ROLLBACK, исходники и результаты тестов. Production не изменялся."
+logical_id = "5f7d2fab-adae-4bad-b565-55d7525bedd3"
+content_hash = "sha256:92ee834ab2f4fc870a7fe8c59c99fbd283f81c82fcc316b54f2b105ab1ba0b17"
+size = 16775
+mtime_ms = 1795132537427
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/5f7d2fab-adae-4bad-b565-55d7525bedd3/2d0a4ba3-c5f2-47da-b2cb-7d8d6fc92a91"
+storage_version_token = "1795132581000221"
+content_type = "application/octet-stream"

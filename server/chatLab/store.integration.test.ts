@@ -72,7 +72,17 @@ describe("real PostgreSQL ownership, atomic budget, persistence", () => {
       expect(columns.map(c => c.data_type)).toEqual(cfg.columns.map(c => c.getSQLType()));
       expect(columns.map(c => c.is_nullable)).toEqual(cfg.columns.map(c => c.notNull ? "NO" : "YES"));
       const indexes = (await pool!.query("SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename=$1 AND indexname NOT LIKE '%_pkey'", [cfg.name])).rows;
-      expect(indexes.map(i => i.indexname).sort()).toEqual(cfg.indexes.map(i => i.config.name).sort());
+      expect(indexes.map(i => i.indexname).sort()).toEqual([
+        ...cfg.indexes.map(i => i.config.name), ...cfg.uniqueConstraints.map(c => c.name),
+      ].sort());
+      const uniqueConstraints = (await pool!.query(
+        "SELECT conname, convalidated, condeferrable, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE contype='u' AND conrelid=$1::regclass",
+        [cfg.name])).rows;
+      expect(uniqueConstraints.map(c => c.conname).sort()).toEqual(cfg.uniqueConstraints.map(c => c.name).sort());
+      if (cfg.name === "chat_lab_runs") expect(uniqueConstraints).toEqual([{
+        conname: "chat_lab_runs_owner_id", convalidated: true, condeferrable: false,
+        definition: "UNIQUE (owner_id, id)",
+      }]);
       const fks = (await pool!.query("SELECT conname FROM pg_constraint WHERE contype='f' AND conrelid=$1::regclass", [cfg.name])).rows;
       expect(fks.length).toBe(cfg.foreignKeys.length);
       expect(fks.map(f => f.conname).sort()).toEqual(cfg.foreignKeys.map(f => f.getName()).sort());

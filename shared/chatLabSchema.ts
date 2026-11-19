@@ -1,4 +1,4 @@
-import { pgTable, text, integer, jsonb, timestamp, index, uniqueIndex, foreignKey } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, jsonb, timestamp, index, unique, uniqueIndex, foreignKey } from "drizzle-orm/pg-core";
 
 const entity = () => ({
   id: text("id").primaryKey(), ownerId: text("owner_id").notNull(), hash: text("hash").notNull(),
@@ -15,7 +15,9 @@ export const chatLabRuns = pgTable("chat_lab_runs", {
   heldMicros: integer("held_micros").notNull().default(0), spentMicros: integer("spent_micros").notNull().default(0),
   leaseUntil: timestamp("lease_until", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-}, t => [uniqueIndex("chat_lab_runs_owner_id").on(t.ownerId, t.id),
+// Publish must declare this identity inside CREATE TABLE, before child FKs.
+// A standalone redundant unique index was omitted from the initial Publish diff.
+}, t => [unique("chat_lab_runs_owner_id").on(t.ownerId, t.id),
   uniqueIndex("chat_lab_runs_owner_key").on(t.ownerId, t.hash),
   index("chat_lab_runs_owner_date").on(t.ownerId, t.createdAt)]);
 const child = () => ({ ...entity(), runId: text("run_id").notNull() });
