@@ -23,8 +23,8 @@ import { handleIncomingSocket } from "./incomingSecretary/runtime";
 import { handleIncomingDevSocket } from "./incomingSecretary/devMicrophone";
 import { confirmedSecretaryOwnerName } from "./secretary/ownerIdentity";
 import { db, pool } from "./db";
-import { SavedPlanOpening, claimSavedPlanOpening } from "./callPlans/opening";
-import { prepareSavedHintOpening } from "./prepare";
+import { SavedPlanOpening, claimSavedPlanOpening, approvedPlanOpening, isOpeningGreeting, needsNeutralOpening, NEUTRAL_HINT_OPENING } from "./callPlans/opening";
+import { canServeLibraryReply } from "./hintReplyPolicy";
 import { pendingCalls } from "@shared/schema";
 import type { DialogueEntry, DialogueLibrary } from "@shared/schema";
 import { eq } from "drizzle-orm";
@@ -1834,7 +1834,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // Utterance Gate - wait for end of speech before generating hints
     const utteranceGate = new UtteranceGate(async (speaker, text, utteranceId, confidence) => {
       // An opening generated after conversation has begun is no longer useful.
-      savedPlanOpening.invalidate();
+      if (speaker !== "GST" || !isOpeningGreeting(text)) savedPlanOpening.invalidate();
       // ===== ANTI-ECHO: drop the same speech echoed onto the opposite track =====
       // On speakerphone the mic captures the remote audio (and vice versa), so the
       // same words get transcribed on BOTH Deepgram tracks. Keep the first, drop the echo.
@@ -2051,6 +2051,34 @@ NEVER output JSON - only plain text with the phrase and translation.`);
         return;
       }
 
+      // No business pitch may be inferred from profession/history during an
+      // unplanned opening. This gate runs before ANY Brain/library request.
+      if (needsNeutralOpening(getUserGoal(streamUserId) || callGoalText,
+          fullConversation.some(turn => turn.speaker === "Owner" && !isOpeningGreeting(turn.text)), text)) {
+        const emitOpeningCaption = (caption: { translation: string }) => {
+          if (!streamClosed) uiBroadcast({ type: "guest_transcript", text, translation: caption.translation,
+            isFinal: true, isComplete: true, confidence, utteranceId, callSid });
+        };
+        if (callSettings.translationEnabled) {
+          void deliverGuestCaption(translateGuestText(text, currentLanguage, brainModelOverride), {
+            closed: () => streamClosed,
+            translationAllowed: async () => !!streamUserId &&
+              (await storage.getUserCallSettings(streamUserId)).translationEnabled,
+            emit: emitOpeningCaption,
+            failed: () => emitOpeningCaption({ translation: "" }),
+          }).catch(() => emitOpeningCaption({ translation: "" }));
+        } else emitOpeningCaption({ translation: "" });
+        if (!streamClosed && utteranceId === latestGuestUtteranceId) {
+          latencyRecorder.ready(utteranceId, "neutral_opening");
+          uiBroadcast({ type: "suggestion", en: NEUTRAL_HINT_OPENING.phraseEn,
+            translation: "", source: "neutral_opening", utteranceId, callSid });
+          latencyRecorder.sent(utteranceId, NEUTRAL_HINT_OPENING.phraseEn);
+        } else {
+          latencyRecorder.dropped(utteranceId, "stale_neutral_opening");
+        }
+        return;
+      }
+
       // ===== SPLIT: translation (caption) and suggestion are two independent
       // model calls fired in PARALLEL. The caption is broadcast as soon as the
       // small translation call resolves — it no longer waits for the slower
@@ -2138,7 +2166,13 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       const ownerGoal = getUserGoal(streamUserId);
       // A generic pre-authored library answer must not bypass the owner's specific
       // facts/disclosure policy. The grounded Brain selects prepared answers first.
-      const libraryHit = (wantSuggestion && !carried && !ownerOnly && !preparedPlanContext) ? matchDialogueLibrary(text, ownerGoal, detectedGoalType) : null;
+      const libraryCandidate = (wantSuggestion && !carried && !ownerOnly && !preparedPlanContext) ? matchDialogueLibrary(text, ownerGoal, detectedGoalType) : null;
+      const libraryHit = libraryCandidate && canServeLibraryReply({
+        en: libraryCandidate.entry.answer, goal: ownerGoal, guest: text,
+        ownerHasSpoken: fullConversation.some(turn => turn.speaker === "Owner"),
+      }) ? libraryCandidate : null;
+      if (libraryCandidate && !libraryHit)
+        log("[Dialogue] BYPASS reason=short_context_sensitive fallback=brain", "websocket");
       if (libraryHit) {
         log(`[Dialogue] HIT goal="${libraryHit.library.goalText.substring(0, 30)}" (${libraryHit.library.goalType}) type=${libraryHit.entry.type} trigger="${libraryHit.entry.trigger.substring(0, 30)}" — serving library line, skipping LLM`, "websocket");
       }
@@ -3105,12 +3139,39 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 const saved = await storage.getCallByCallSid(callSid);
                 if (streamClosed || saved?.userId !== streamUserId) return;
                 const snapshot = (saved.metadata as any)?.callPlan;
+                const storedGoal = (saved.metadata as any)?.goalText;
+                if (typeof storedGoal === "string" && storedGoal.trim() &&
+                    getUserGoal(streamUserId) === goalBeforePlan) {
+                  setUserGoal(streamUserId, storedGoal, (saved.metadata as any)?.goalIntakeOrigin || "prepare");
+                  callGoalText = storedGoal;
+                }
                 const parsed = callPlanSchema.safeParse(snapshot?.plan);
-                if (!parsed.success || parsed.data.executor !== "hint") return;
+                if (!parsed.success || parsed.data.executor !== "hint") {
+                  const owner = streamUserId, sid = callSid;
+                  const prepared = (saved?.metadata as any)?.hintOpening;
+                  const opening = storedGoal && typeof prepared?.phraseEn === "string"
+                    ? { phraseEn: prepared.phraseEn, translation: String(prepared.translation || "") }
+                    : NEUTRAL_HINT_OPENING;
+                  void callSettingsReady.then(() => savedPlanOpening.fallback(opening, {
+                    current: async () => !streamClosed && streamUserId === owner && callSid === sid &&
+                      (await storage.getUserCallSettings(owner)).liveHintsEnabled,
+                    claim: async () => !!pool && claimSavedPlanOpening(pool, owner, sid, null),
+                    send: ready => {
+                      uiBroadcast({ type: "suggestion", en: ready.phraseEn,
+                        translation: callSettings.translationEnabled ? ready.translation : "",
+                        source: "prepared_opening", callSid: sid, utteranceId: 0 });
+                      void storage.mergeCallMetadataByCallSid(sid, { preparedOpening: {
+                        planId: "neutral", status: "sent", source: storedGoal ? "prepare" : "neutral",
+                        delivery: "server_broadcast_not_display_proof", at: new Date().toISOString(),
+                      } }).catch(() => log("[CallPlanOpening] status persistence unavailable", "websocket"));
+                    },
+                  })).catch(() => log("[CallPlanOpening] neutral opening unavailable", "websocket"));
+                  return;
+                }
                 preparedPlanContext = callPlanContext(parsed.data);
                 // Do not let a late snapshot overwrite a newer explicit owner goal.
                 if (getUserGoal(streamUserId) === goalBeforePlan) {
-                  setUserGoal(streamUserId, parsed.data.goal);
+                  setUserGoal(streamUserId, parsed.data.goal, parsed.data.intakeOrigin || "app_chat");
                   callGoalText = parsed.data.goal;
                 }
                 const owner = streamUserId, sid = callSid, plan = parsed.data;
@@ -3123,7 +3184,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                       getUserGoal(owner) === plan.goal && settings.liveHintsEnabled;
                   },
                   claim: async () => !!pool && claimSavedPlanOpening(pool, owner, sid, snapshot.id),
-                  generate: prepareSavedHintOpening,
+                  generate: async approved => approvedPlanOpening(approved),
                   send: (opening, planId) => {
                     // Existing iOS suggestion protocol: bottom Hint banner, no
                     // new native event required. Opening is not a guest turn.

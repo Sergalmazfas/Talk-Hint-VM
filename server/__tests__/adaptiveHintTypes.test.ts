@@ -30,7 +30,7 @@ describe("ADAPTIVE_HINT_TYPE_RULES content (canonical policy scenarios)", () => 
   it("DIRECT: confirmed fact -> shortest reply, no CHOICE", () => {
     expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/DIRECT — the answer is already known/);
     expect(ADAPTIVE_HINT_TYPE_RULES).toContain('"Yes, I did."');
-    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/FEW words, not the maximum/);
+    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/give only the confirmed answer: one word/);
     // Known-state precedence: confirmed fact must be DIRECT, never CHOICE.
     expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/If the fact IS confirmed — use DIRECT, never CHOICE/);
   });
@@ -70,9 +70,9 @@ describe("ADAPTIVE_HINT_TYPE_RULES content (canonical policy scenarios)", () => 
   });
 
   it("adaptive length rule: shortest natural phrase, never long just because 25 words fit", () => {
-    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/Hint length must match the conversational need/);
-    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/Prefer the shortest natural phrase that lets the user continue/);
-    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/Never make a hint long just because 25 words are available/);
+    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/ONE thought or ONE question per hint, normally 3-10 words/);
+    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/Never pad an answer/);
+    expect(ADAPTIVE_HINT_TYPE_RULES).toMatch(/Never truncate a fact/);
   });
 
   it("native_helper is an instruction to the user, options are not facts, GOAL rules stay authoritative", () => {

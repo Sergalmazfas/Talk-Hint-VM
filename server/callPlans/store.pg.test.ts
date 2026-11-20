@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { CallPlanStore } from "./store";
 
 const plan = { goal: "Ask stock", ownerFacts: [], sayAsk: ["Stock?"], expectedQuestions: [],
-  unknowns: [], disclosurePolicy: { allowed: ["Tire"], forbidden: [] }, language: "en", executor: "hint" };
+  unknowns: [], disclosurePolicy: { allowed: ["Tire"], forbidden: [] }, language: "en", executor: "hint",
+  targetPhone: "+12025550123" };
 
 describe("durable call plan binding in PostgreSQL (temporary tables only)", () => {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -83,7 +84,7 @@ describe("durable call plan binding in PostgreSQL (temporary tables only)", () =
     expect(await store.bind("alice", "two")).toBeNull();
   });
   it("matches specific number before generic; other numbers and owners cannot steal it", async () => {
-    const generic = await store.save("alice", randomUUID(), plan);
+    const generic = await store.save("alice", randomUUID(), { ...plan, targetPhone: undefined });
     const specific = await store.save("alice", randomUUID(), { ...plan, targetPhone: "+12025550123" });
     await call("foreign", "bob");
     expect(await store.bind("bob", "foreign")).toBeNull();
@@ -91,7 +92,8 @@ describe("durable call plan binding in PostgreSQL (temporary tables only)", () =
     await call("exact");
     expect((await store.bind("alice", "exact")).id).toBe(specific.id);
     await call("other", "alice", "+12025550124");
-    expect((await store.bind("alice", "other")).id).toBe(generic.id);
+    expect(await store.bind("alice", "other")).toBeNull();
+    expect((await store.bind("alice", "other", { planId: generic.id, planHash: generic.planHash })).id).toBe(generic.id);
   });
   it("does not consume on incoming, Copilot, Translator or Secretary calls", async () => {
     await store.save("alice", randomUUID(), plan);
@@ -119,5 +121,40 @@ describe("durable call plan binding in PostgreSQL (temporary tables only)", () =
     await expect(store.bind("alice", "one")).rejects.toThrow("CALL_PLAN_HASH_MISMATCH");
     expect((await c.query("SELECT status FROM pg_temp.hint_call_plans")).rows[0].status).toBe("pending");
     expect((await c.query("SELECT metadata FROM pg_temp.calls")).rows[0].metadata.callPlan).toBeUndefined();
+  });
+  it("persists PREP goal/opening without stealing a different pending chat goal", async () => {
+    await store.save("alice", randomUUID(), plan);
+    await call("prep");
+    expect(await store.bind("alice", "prep", { goal: "Find my case", opening: "Has anyone found my case?" })).toBeNull();
+    const meta = (await c.query("SELECT metadata FROM pg_temp.calls")).rows[0].metadata;
+    expect(meta.goalText).toBe("Find my case");
+    expect(meta.hintOpening.phraseEn).toBe("Has anyone found my case?");
+    expect((await store.pending("alice"))).toHaveLength(1);
+  });
+  it("does not auto-consume an unseen plan after an explicit no-plan preflight", async () => {
+    await store.save("alice", randomUUID(), plan);
+    await call("plain");
+    expect(await store.bind("alice", "plain", { preflight: true })).toBeNull();
+    expect(await store.pending("alice")).toHaveLength(1);
+    expect((await c.query("SELECT metadata FROM pg_temp.calls")).rows[0].metadata.goalText).toBeUndefined();
+  });
+  it("keeps selected-plan retries idempotent but rejects changed hashes on the same call", async () => {
+    const saved = await store.save("alice", randomUUID(), plan);
+    await call("bound");
+    const intent = { planId: saved.id, planHash: saved.planHash, preflight: true };
+    const first = await store.bind("alice", "bound", intent);
+    expect(await store.bind("alice", "bound", intent)).toEqual(first);
+    await expect(store.bind("alice", "bound", { ...intent, planHash: "changed" }))
+      .rejects.toThrow("CALL_PLAN_SELECTION_CHANGED");
+  });
+  it("rejects stale, foreign, wrong-target and changed explicit selections before consuming", async () => {
+    const saved = await store.save("alice", randomUUID(), plan);
+    await call("one");
+    await expect(store.bind("alice", "one", { planId: saved.id, planHash: "bad" })).rejects.toThrow("SELECTION_CHANGED");
+    await call("wrong", "alice", "+12025550124");
+    await expect(store.bind("alice", "wrong", { planId: saved.id, planHash: saved.planHash })).rejects.toThrow("WRONG_TARGET");
+    await call("foreign", "bob");
+    await expect(store.bind("bob", "foreign", { planId: saved.id, planHash: saved.planHash })).rejects.toThrow("WRONG_TARGET");
+    expect((await store.pending("alice"))).toHaveLength(1);
   });
 });

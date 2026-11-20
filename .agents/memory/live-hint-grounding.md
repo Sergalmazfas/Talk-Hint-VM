@@ -19,3 +19,24 @@ offered two or three possible replies instead of inventing facts.
 
 **How to apply:** Preserve grounded alternatives when facts are missing. This
 confirmation applies to Hint, not to Secretary or its live audio monitoring.
+
+**Owner rule — call purpose:** A profession, profile card, contact name/number
+or past call is background, never the reason for the current call. Without an
+explicit current purpose, preparation asks briefly; a plain dial starts with a
+neutral opening, not a guessed pitch.
+
+**Why:** In a no-plan McDonald's call, Hint used the owner's AI-development
+background as a sales pitch. The owner required this separation.
+
+**How to apply:** Cover chat/PREP intake as well as every live suggestion source.
+Do not solve missing intent by guessing from stored cards.
+
+**Owner rule — presentation:** One current Hint stays at the bottom, including
+the prepared opening; translation is collapsible. A Guest greeting must not
+discard that opening.
+
+**Why:** The owner found the missing first phrase and multiple competing blocks
+unhelpful during the successful lost-case call.
+
+**How to apply:** Keep this call-specific display rule separate from transcripts
+and never infer that showing a phrase proves the owner said it.

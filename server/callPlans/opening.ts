@@ -3,14 +3,44 @@ import type { Pool } from "pg";
 
 export type PlanOpening = { phraseEn: string; translation: string };
 
+export const NEUTRAL_HINT_OPENING: PlanOpening = {
+  phraseEn: "Hi, may I ask you a quick question?",
+  translation: "",
+};
+
+/** The owner already approved these words. Prepare synchronously, before dialing,
+ * without another model request or making profession/context into call intent. */
+export function approvedPlanOpening(plan: CallPlan): PlanOpening {
+  const parsed = callPlanSchema.parse(plan);
+  if (parsed.executor !== "hint") throw Error("HINT_PLAN_REQUIRED");
+  if (parsed.language !== "en") return { ...NEUTRAL_HINT_OPENING };
+  const line = parsed.sayAsk.find(s => s.trim() && !/^\s*(?:if\b|when\b)/i.test(s))?.trim();
+  if (!line) return { ...NEUTRAL_HINT_OPENING };
+  const first = line.split(/(?<=[.!?])\s+(?=[A-Z])/)[0].trim();
+  return { phraseEn: first, translation: "" };
+}
+
+/** Greetings must not make the opening stale. Any substantive turn, including
+ * an unexpected question, still supersedes it. No model or company-name list. */
+export function isOpeningGreeting(text: string): boolean {
+  const normalized = text.toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(?:hello|hi|hey|good (?:morning|afternoon|evening))(?: there)?$/.test(normalized)) return true;
+  return normalized.split(" ").length <= 24 &&
+    /(?:how (?:can|may) i (?:help|assist)(?: you)?|how can we help(?: you)?|what can i (?:help|do) (?:you with|for you))$/.test(normalized);
+}
+
+export function needsNeutralOpening(goal: string, ownerHasSpoken: boolean, text: string) {
+  return !goal.trim() && !ownerHasSpoken && isOpeningGreeting(text);
+}
+
 /** Atomic, owner-scoped paid-work claim. Repeated Twilio stream starts and
  * process restarts cannot launch another opening generation for the same plan. */
-export async function claimSavedPlanOpening(pool: Pick<Pool, "query">, owner: string, sid: string, planId: string) {
+export async function claimSavedPlanOpening(pool: Pick<Pool, "query">, owner: string, sid: string, planId: string | null) {
   const result = await pool.query(`UPDATE calls SET metadata=coalesce(metadata,'{}'::jsonb)||
-    jsonb_build_object('preparedOpening',jsonb_build_object('planId',$3::text,'status','preparing','at',now()))
+    jsonb_build_object('preparedOpening',jsonb_build_object('planId',coalesce($3::text,'neutral'),'status','preparing','at',now()))
     WHERE user_id=$1 AND call_sid=$2 AND ended_at IS NULL
-      AND metadata#>>'{callPlan,id}'=$3
-      AND metadata#>>'{preparedOpening,planId}' IS DISTINCT FROM $3
+      AND (($3::text IS NULL AND metadata->'callPlan' IS NULL) OR metadata#>>'{callPlan,id}'=$3)
+      AND metadata#>>'{preparedOpening,planId}' IS DISTINCT FROM coalesce($3::text,'neutral')
     RETURNING id`, [owner, sid, planId]);
   return result.rows.length > 0;
 }
@@ -21,6 +51,16 @@ export class SavedPlanOpening {
   private started = false;
   private obsolete = false;
   invalidate() { this.obsolete = true; }
+  async fallback(opening: PlanOpening, deps: {
+    current: () => Promise<boolean>; claim: () => Promise<boolean>;
+    send: (opening: PlanOpening) => void;
+  }) {
+    if (this.started) return;
+    this.started = true;
+    if (!await deps.current() || this.obsolete) return;
+    if (!await deps.claim() || this.obsolete || !await deps.current()) return;
+    if (!this.obsolete) deps.send(opening);
+  }
   async start(snapshot: { id: string; plan: CallPlan }, deps: {
     current: () => Promise<boolean>;
     claim?: () => Promise<boolean>;

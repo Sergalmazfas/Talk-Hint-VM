@@ -18,6 +18,7 @@ import { documentRecognitionEnabled } from "../documents/contracts";
 import { UNIVERSAL_CHAT_INSTRUCTIONS } from "./universalInstructions";
 import { readableAnswersEnabled } from "./answerPresentation";
 import { AGATA_CHAT_INSTRUCTIONS } from "./agata/instructions";
+import { HINT_INTAKE_GROUNDING_RULES } from "../../shared/prompts";
 
 const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
 const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name),
@@ -41,6 +42,7 @@ structured card and uses Start in the existing native authorization flow.
 You never execute it; do not invent acceptance or results.
 Do not claim speech playback, profile memory or integrations that are unavailable.`;
 export const CHAT_INSTRUCTIONS = `You are TalkHint Chat, a concise helpful conversational assistant.
+${HINT_INTAKE_GROUNDING_RULES}
 You can converse and prepare a structured call plan for Hint or Secretary (Katya).
 Your plan tool ONLY proposes a plan for the owner's review. It never saves, approves, schedules or dials.
 You cannot execute calls, mailbox/calendar actions, direct profile/memory writes, payments or background actions.

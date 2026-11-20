@@ -5675,3 +5675,31 @@ mtime_ms = 1795132537427
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/5f7d2fab-adae-4bad-b565-55d7525bedd3/2d0a4ba3-c5f2-47da-b2cb-7d8d6fc92a91"
 storage_version_token = "1795132581000221"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lg52y0X0T5k6_3dMuaeGX"
+uri = "file://generated-artifacts/hint-case-opening/hint-review.json"
+type = "unspecified"
+title = "Hint — JSON проверки текущего и нового вариантов"
+description = "A/B, фактический usage, задержки, причины пропусков и границы проверки; без телефонных вызовов."
+logical_id = "2e14e22a-23ed-46a7-a063-b0c75101db3a"
+content_hash = "sha256:e6ef973e005066bceec5726a898f50524aeed7564bf1949c069b241a0738b6c6"
+size = 15860
+mtime_ms = 1795142227259
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2e14e22a-23ed-46a7-a063-b0c75101db3a/e97d7bac-b546-45cf-acc9-da1b870abcfd"
+storage_version_token = "1795142314980510"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "mapgSBvQ5Vtv8A619LiPV"
+uri = "file://generated-artifacts/hint-case-opening/hint-dev-lost-case-review.zip"
+type = "unspecified"
+title = "Hint — Dev-пакет для проверки"
+description = "Отчёт, JSON, патчи и исходники, результаты 205 тестов; черновик единственной iOS-передачи после серверного Publish."
+logical_id = "fb3defb2-d3ae-41ea-955d-1b403260f954"
+content_hash = "sha256:07779797583ee1b2ee60b72d059cc0efa186d6e15154110cc17ac9bfd6af6b54"
+size = 300057
+mtime_ms = 1795142230874
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fb3defb2-d3ae-41ea-955d-1b403260f954/4c747b54-a294-488a-944f-a153005a0715"
+storage_version_token = "1795142315735288"
+content_type = "application/octet-stream"

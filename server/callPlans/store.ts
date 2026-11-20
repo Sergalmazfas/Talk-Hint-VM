@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { callPlanSchema, checklistCallPlan, type CallPlan } from "../../shared/callPlan";
+import { approvedPlanOpening } from "./opening";
+
+export type HintCallIntent = { planId?: string; planHash?: string; goal?: string; opening?: string; translation?: string; preflight?: boolean };
 
 /** Source is audit metadata, excluded from the executable plan's established hash. */
 export const planHash = (plan: CallPlan) => {
@@ -23,7 +26,7 @@ export class CallPlanStore {
       return rows.map(row => {
         const plan = callPlanSchema.parse(row.plan);
         if (plan.executor !== "hint" || planHash(plan) !== row.plan_hash) throw new Error("CALL_PLAN_HASH_MISMATCH");
-        return { id: row.id, planHash: row.plan_hash, plan,
+        return { id: row.id, planHash: row.plan_hash, plan, opening: approvedPlanOpening(plan),
           createdAt: new Date(row.created_at).toISOString(), expiresAt: new Date(row.expires_at).toISOString() };
       });
     } finally { c.release(); }
@@ -60,22 +63,43 @@ export class CallPlanStore {
       return { id, status: "pending", planHash: hash, expiresAt: row.expires_at, reused: false };
     });
   }
-  async bind(owner: string, sid: string) {
+  async bind(owner: string, sid: string, intent: HintCallIntent = {}) {
     return this.transaction(owner, async c => {
       const call = (await c.query("SELECT * FROM calls WHERE user_id=$1 AND call_sid=$2", [owner, sid])).rows[0];
       if (!call || call.direction !== "outgoing" ||
           (call.metadata?.mode && call.metadata.mode !== "hint")) return null;
-      if (call.metadata?.callPlan) return call.metadata.callPlan;
+      if (call.metadata?.callPlan) {
+        if ((intent.planId && intent.planId !== call.metadata.callPlan.id) ||
+            (intent.planHash && intent.planHash !== call.metadata.callPlan.hash)) throw Error("CALL_PLAN_SELECTION_CHANGED");
+        return call.metadata.callPlan;
+      }
+      const explicitGoal = intent.goal?.trim().slice(0, 4000) || null;
+      const selected = Boolean(intent.planId || intent.planHash);
+      if (selected && (!intent.planId || !intent.planHash)) throw Error("CALL_PLAN_SELECTION_INCOMPLETE");
       const old = (await c.query("SELECT * FROM hint_call_plans WHERE user_id=$1 AND call_sid=$2", [owner, sid])).rows[0];
-      const row = old ?? (await c.query(`SELECT * FROM hint_call_plans
+      const row = old ?? (intent.preflight && !selected ? undefined : (await c.query(`SELECT * FROM hint_call_plans
         WHERE user_id=$1 AND status='pending' AND expires_at>now()
-        AND created_at<=$3 AND (target_phone=$2 OR target_phone IS NULL)
+        AND created_at<=$3
+        AND (($4::text IS NOT NULL AND id=$4 AND (target_phone=$2 OR target_phone IS NULL))
+          OR ($4::text IS NULL AND target_phone=$2))
+        AND ($5::text IS NULL OR plan->>'goal'=$5)
         ORDER BY (target_phone IS NOT NULL) DESC,created_at DESC,id LIMIT 1`,
-      [owner, call.to_number, call.started_at])).rows[0];
-      if (!row) return null;
+      [owner, call.to_number, call.started_at, intent.planId ?? null, explicitGoal])).rows[0]);
+      if (!row) {
+        if (selected) throw Error("CALL_PLAN_STALE_OR_WRONG_TARGET");
+        if (explicitGoal) await c.query(`UPDATE calls SET metadata=coalesce(metadata,'{}'::jsonb)||$3::jsonb
+          WHERE user_id=$1 AND call_sid=$2`, [owner, sid, JSON.stringify({
+          goalText: explicitGoal, goalIntakeOrigin: "prepare", mode: "hint",
+          ...(intent.opening?.trim() && intent.opening.length <= 600 ? {
+            hintOpening: { phraseEn: intent.opening.trim(), translation: intent.translation?.slice(0, 1200) || "" },
+          } : {}),
+        })]);
+        return null;
+      }
       const plan = callPlanSchema.parse(row.plan);
       const snapshot = { id: row.id, hash: planHash(plan), createdAt: new Date(row.created_at).toISOString(), boundAt: new Date().toISOString(), plan };
       if (snapshot.hash !== row.plan_hash) throw new Error("CALL_PLAN_HASH_MISMATCH");
+      if (selected && intent.planHash !== snapshot.hash) throw Error("CALL_PLAN_SELECTION_CHANGED");
       await c.query("UPDATE hint_call_plans SET status='consumed',call_sid=$2 WHERE id=$1", [row.id, sid]);
       await c.query(`UPDATE calls SET metadata=coalesce(metadata,'{}'::jsonb)||$3::jsonb
         WHERE user_id=$1 AND call_sid=$2`, [owner, sid, JSON.stringify({ callPlan: snapshot, goalText: plan.goal,

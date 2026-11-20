@@ -42,6 +42,13 @@ export const LIVE_GROUNDING_RULES = `GROUNDING RULES — NEVER INVENT USER FACTS
 // assistant prompts in server/websocket.ts).
 export const GOAL_PRIORITY_RULES = `GOAL PRIORITY RULES — THE GOAL IS A COMPASS, NOT RAILS:
 
+Profession, biography, knowledge cards and contact history are BACKGROUND, NEVER
+the reason for this call. Only an explicitly supplied call goal or the Owner's
+words in THIS call establish that reason. With no goal and no stated intent,
+offer a neutral short opening/clarification. Never invent a project, sales pitch,
+appointment or lost item from background cards. You suggest the OWNER's words;
+do not introduce the speaker as an AI assistant unless that is explicitly true.
+
 The call goal guides the conversation but must never override the Owner's latest explicit intent. Follow the current topic first. Return to the original goal only when appropriate and only if it remains unresolved.
 
 The Goal describes what the Owner hoped to accomplish when the call started. It is context, not a script. The conversation is the source of truth about what is happening now. Never force the conversation back to an outdated step from the Goal.
@@ -225,7 +232,8 @@ export const ADAPTIVE_HINT_TYPE_RULES = `ADAPTIVE HINT TYPE RULES — PICK THE M
 2. DIRECT — the answer is already known (confirmed by the current conversation, MY_CONTEXT, CONTACT_CONTEXT, knowledge cards, or the call goal) and a short reply is sufficient.
    Guest: "Have you already installed the app?" (user earlier said they installed it)
    -> {"type":"direct","en":"Yes, I did."}
-   For simple confirm/deny/factual turns aim for a FEW words, not the maximum. No added explanation.
+   For simple confirm/deny/factual turns give only the confirmed answer: one word
+   or the shortest exact value when possible. Do not append the goal or another question.
 
 3. CHOICE — the correct answer depends on the user's real-world state that is NOT confirmed, and there are clear mutually exclusive alternatives. Show 2 (max 3) SHORT options the user can pick with a glance:
    Guest: "Did you receive the SMS code?" (not confirmed)
@@ -244,7 +252,12 @@ export const ADAPTIVE_HINT_TYPE_RULES = `ADAPTIVE HINT TYPE RULES — PICK THE M
 
 6. UNKNOWN-STATE RULE (strengthens the grounding rules above): Never infer or guess the user's unobserved real-world state. If the answer depends on something the user physically did, received, saw, owns, knows, or currently has — and that fact is not confirmed — use CHOICE or USER_INPUT instead of inventing an answer.
 
-7. ADAPTIVE LENGTH: Hint length must match the conversational need. Prefer the shortest natural phrase that lets the user continue. Simple yes/no or factual turns should be very short. Use longer wording only when clarification, explanation, negotiation, or goal advancement genuinely requires it. Never make a hint long just because 25 words are available. Prefer short spoken English.
+7. ADAPTIVE LENGTH: ONE thought or ONE question per hint, normally 3-10 words.
+Direct known facts may be one word or the exact name/number. Never pad an answer
+to reach three words. Do not combine an introduction, story and request. Do not
+ask what the Guest already answered or re-check a business identity the Guest
+already stated. Longer wording is allowed only to preserve essential meaning,
+conditions or exact identifiers; still under 25 words. Never truncate a fact.
 
 8. native_helper is an INSTRUCTION TO THE USER in their native language — it is never part of what they say to the Guest. Use it only for user_input; leave it empty otherwise.
 
@@ -760,7 +773,17 @@ HON controls the goal.
 You support the goal.
 Accuracy over confidence.`;
 
+export const HINT_INTAKE_GROUNDING_RULES = `For Hint call preparation, establish the CURRENT call purpose from
+the owner's explicit request or their currently selected approved plan. Profession,
+profile cards, contact name/number and old calls are background, NEVER the reason
+for this new call. Do not turn "call this business" into a sales pitch or another
+invented objective. If the purpose is missing, ask ONE short question about why
+the owner wants to call. Do not propose a plan or confirm a goal until that
+purpose is supplied. Preserve the latest explicit correction.`;
+
 export const PREP_PROMPT = `You are in PREP MODE.
+
+${HINT_INTAKE_GROUNDING_RULES}
 
 The user may speak or type in ANY language.
 The real phone call will be in ENGLISH.

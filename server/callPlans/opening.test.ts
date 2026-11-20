@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SavedPlanOpening, savedPlanOpeningRequest, claimSavedPlanOpening } from "./opening";
+import { SavedPlanOpening, savedPlanOpeningRequest, claimSavedPlanOpening, approvedPlanOpening, isOpeningGreeting, needsNeutralOpening } from "./opening";
 import type { CallPlan } from "../../shared/callPlan";
 import { prepareSavedHintOpening, PREPARE_MODEL } from "../prepare";
 
@@ -37,7 +37,7 @@ describe("saved Hint plan opening (offline, no model/network)", () => {
     expect(await claimSavedPlanOpening({ query } as any, "owner", "sid", "plan-1")).toBe(true);
     const [sql, params] = query.mock.calls[0] as unknown as [string, string[]];
     expect(params).toEqual(["owner", "sid", "plan-1"]);
-    for (const required of ["user_id=$1", "call_sid=$2", "ended_at IS NULL", "'{callPlan,id}'=$3", "IS DISTINCT FROM $3", "RETURNING id"])
+    for (const required of ["user_id=$1", "call_sid=$2", "ended_at IS NULL", "'{callPlan,id}'=$3", "IS DISTINCT FROM coalesce", "RETURNING id"])
       expect(sql).toContain(required);
   });
   it("does not regenerate an opening on another media stream/process after an existing claim", async () => {
@@ -96,5 +96,33 @@ describe("saved Hint plan opening (offline, no model/network)", () => {
     expect(d.send).not.toHaveBeenCalled();
     expect(d.record).toHaveBeenCalledExactlyOnceWith("failed", "p");
     expect(d.generate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pre-dial approved opening and greeting gate", () => {
+  it("uses a complete approved first thought, without a second paid model", () => {
+    expect(approvedPlanOpening(plan).phraseEn).toBe("Hello, I am calling about load 0073979.");
+    expect(approvedPlanOpening({ ...plan, sayAsk: ["If found: hold it", "Has anyone found my case?"] }).phraseEn)
+      .toBe("Has anyone found my case?");
+  });
+  it.each(["Hello", "McDonald's, how may I help you?", "Cool assets. My name is Dawn. How can I help you?"])(
+    "does not cancel the opening on greeting: %s", text => expect(isOpeningGreeting(text)).toBe(true));
+  it.each(["What did you lose?", "Nobody found anything.", "Hello, your order was cancelled."])(
+    "does cancel on substantive speech: %s", text => expect(isOpeningGreeting(text)).toBe(false));
+  it("never invents call intent from profile/cards while greeting without a goal", () => {
+    expect(needsNeutralOpening("", false, "How may I help you?")).toBe(true);
+    expect(needsNeutralOpening("Find my case", false, "How may I help you?")).toBe(false);
+    expect(needsNeutralOpening("", true, "How may I help you?")).toBe(false);
+  });
+  it("retains the pending opening through a greeting, but not through owner speech", async () => {
+    for (const speaker of ["Guest", "Owner"]) {
+      const state = new SavedPlanOpening(), d = deps();
+      d.generate.mockImplementation(async () => {
+        if (speaker === "Owner" || !isOpeningGreeting("Hello")) state.invalidate();
+        return opening;
+      });
+      await state.start({ id: "p", plan }, d);
+      expect(d.send).toHaveBeenCalledTimes(speaker === "Guest" ? 1 : 0);
+    }
   });
 });

@@ -1831,10 +1831,22 @@ Return JSON: {"en": "phrase IN ENGLISH 5-10 words", "translation": "same phrase 
           }
           if (!copilotMode) {
             const { callPlans } = await import("./callPlans/runtime");
-            await (await callPlans()).bind(placingUserId, callSid);
+            await (await callPlans()).bind(placingUserId, callSid, {
+              preflight: req.body.HintPrepared === "1",
+              ...(typeof req.body.HintPlanId === "string" ? { planId: req.body.HintPlanId } : {}),
+              ...(typeof req.body.HintPlanHash === "string" ? { planHash: req.body.HintPlanHash } : {}),
+              ...(typeof req.body.HintGoal === "string" ? { goal: req.body.HintGoal } : {}),
+              ...(typeof req.body.HintOpening === "string" ? { opening: req.body.HintOpening } : {}),
+              ...(typeof req.body.HintOpeningTranslation === "string" ? { translation: req.body.HintOpeningTranslation } : {}),
+            });
           }
         } catch (e: any) {
           console.error("[TwiML Voice] Failed to create outgoing call record:", e.message);
+          // An explicitly selected plan must not degrade to a different plan or
+          // a call without its approved purpose. No callee is dialed on failure.
+          if (req.body.HintPlanId || req.body.HintPlanHash || req.body.HintGoal) {
+            return res.status(503).type("text/xml").send("<Response><Hangup/></Response>");
+          }
         }
       }
       

@@ -69,8 +69,8 @@ describe("unified owner call plan", () => {
     expect(stream).toContain("&& !preparedPlanContext");
     expect(stream).toContain("ownerContext + preparedPlanContext");
     expect(stream).toContain("tutorMemory: tutorMemoryBlock }) + preparedPlanContext");
-    expect(stream).toContain("setUserGoal(streamUserId, parsed.data.goal)");
-    expect(readFileSync("server/routes.ts", "utf8")).toContain(".bind(placingUserId, callSid)");
+    expect(stream).toContain("setUserGoal(streamUserId, parsed.data.goal, parsed.data.intakeOrigin");
+    expect(readFileSync("server/routes.ts", "utf8")).toContain(".bind(placingUserId, callSid, {");
     const lab = readFileSync("workers/hint_lab/pipeline.py", "utf8");
     expect(lab).toContain('if source.get("call_plan"):');
     expect(lab).toContain("qa_brief += PREPARATION_BRIEF");
