@@ -5703,3 +5703,17 @@ mtime_ms = 1795142230874
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fb3defb2-d3ae-41ea-955d-1b403260f954/4c747b54-a294-488a-944f-a153005a0715"
 storage_version_token = "1795142315735288"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "MmgzRJq0P7U_nQ2SyQaea"
+uri = "file://generated-artifacts/mac-chat-review/checkout/docs/claude-mac-ios-consolidated-handoff.md"
+type = "text"
+title = "Полное задание Claude: единая iOS-передача"
+description = "Hint, копирование и прослушивание ответов, Табличник, регрессия памяти и документов. Указаны готовое, недостающее, тесты и условия одной итоговой сборки."
+logical_id = "897e5dd6-395c-40a9-b7ce-11a346088296"
+content_hash = "sha256:5d5099999397b054674f04053ef396419ee1e8480e7ffb225316ea62d96e15d0"
+size = 29598
+mtime_ms = 1795227885030
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/897e5dd6-395c-40a9-b7ce-11a346088296/d13abff1-db4a-4514-a91a-085fde116031"
+storage_version_token = "1795227953311361"
+content_type = "text/markdown"
