@@ -6,7 +6,7 @@ import { WAITING_LAB_PLANS } from "../../shared/secretaryWaitingPlans";
 describe("rehearsal immutable plans and isolated profiles", () => {
   it("has tires, overnight parking and washing with explicit plans", () => {
     const scenes = defaultRehearsalScenes();
-    expect(scenes).toHaveLength(3);
+    expect(scenes).toHaveLength(4);
     expect(scenes[0].plan.goal).toContain("295/75R22.5");
     for (const scene of scenes) {
       expect(scene.plan.executor).toBe("secretary");
@@ -93,12 +93,12 @@ describe("rehearsal immutable plans and isolated profiles", () => {
   });
   it("pins profiles without claiming a code snapshot verifies production", () => {
     const versions = rehearsalVersions();
-    expect(versions.map(v => v.id)).toEqual(["production-C", "dev-C", "saved-dev-waiting", "saved-A", "manners-v1", "live-v2"]);
+    expect(versions.map(v => v.id)).toEqual(["production-C", "dev-C", "saved-dev-waiting", "saved-A", "manners-v1", "live-v2", "purpose-first-v2"]);
     expect(versions[0].productionVerified).toBe(false);
     expect(versions[0].waiting).toBe(false);
     expect(versions[1]).toMatchObject({ waiting: false, manners: false, noLoop: true, productionRules: true });
     expect(versions[2]).toMatchObject({ waiting: true, manners: true, noLoop: false, productionRules: false });
-    expect(new Set(versions.map(v => v.hash)).size).toBe(6);
+    expect(new Set(versions.map(v => v.hash)).size).toBe(7);
     expect(rehearsalVersions()).toEqual(versions);
   });
   it.each(["production", "test"])("rejects environment %s", mode => {

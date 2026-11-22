@@ -9,6 +9,8 @@ import { LIVE_V2_STYLE, LIVE_V2_IDENTITY, LIVE_V2_FIRST_REPLY } from "../rehears
 import { secretaryIntroductionPolicy } from "../secretary/ownerIdentity";
 import { PHONE_OPENING_POLICY } from "../secretary/opening";
 import { PHONE_C_NO_LOOP_POLICY } from "../secretary/cNoLoop";
+import { defaultRehearsalScenes, rehearsalInstruction } from "../rehearsal/catalog";
+import { PURPOSE_FIRST_CORE } from "../secretary/purposeFirst";
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.clearAllMocks(); });
 it("refuses experimental engines outside Dev and in a deployment", () => {
   vi.stubEnv("NODE_ENV", "production");
@@ -21,6 +23,24 @@ function setup() {
   vi.stubEnv("OPENAI_API_KEY", "unit-test-placeholder-not-a-credential");
   return speedEngine("fixture", "Fictional test: clarify the goal only", "C");
 }
+it("keeps the old rehearsal baseline frozen while the new stand uses actual approved first-phrase C", async () => {
+  setup();
+  vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "true");
+  const scene = defaultRehearsalScenes().find(s => s.id === "lost-case-opening")!;
+  const instruction = rehearsalInstruction(scene);
+  const before = speedEngine("47704265", instruction, "C", undefined,
+    { productionRules: true, waiting: false });
+  const after = speedEngine("47704265", instruction, "C", undefined,
+    { productionRules: true, waiting: false, purposeFirst: true });
+  expect(before.instructions).not.toContain(PURPOSE_FIRST_CORE);
+  expect(after.instructions).toContain(PURPOSE_FIRST_CORE);
+  expect(after.report.phoneRuntime).toMatchObject({ openingPolicy: "approved-first-phrase-v2",
+    conversationVersion: "streaming-v1" });
+  const emit = vi.fn();
+  await after.respond([{ role: "user", content: "How can I help you?" }], new AbortController().signal, emit);
+  expect(emit.mock.calls.map(c => c[0]).join("")).toBe(scene.plan.secretaryOpening!.firstPhrase);
+  expect(network.create).not.toHaveBeenCalled();
+});
 it("injects manners only for New Dev rehearsal; ordinary C and production-profile snapshot remain unchanged", () => {
   setup();
   const plain = speedEngine("fixture", "Fictional test", "C");
@@ -128,6 +148,8 @@ it("never permits live v2 together with manners/hold/no-loop experiments", () =>
 });
 it("reproduces the silent rehearsal full-prompt fallback and now streams without a money envelope", async () => {
   setup(); network.create.mockImplementation(() => response());
+  // Historical fallback/rollback remains supported; v2 no longer uses the oversized character.
+  vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "false");
   const e = speedEngine("fixture", "Owner supplied full plan. " + "Trusted condition. ".repeat(800), "C", undefined,
     { productionRules: true, waiting: false, noLoop: true, timed: true });
   expect(e.instructions.length).toBeGreaterThan(9000);

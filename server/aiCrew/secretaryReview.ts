@@ -29,6 +29,7 @@ export type SecretaryEvidence = {
   lineEnd?: { reason: string; rule: string | null; phrase: string | null };
   openingReviewRequired?: boolean;
   openingTiming?: ReturnType<typeof openingTiming>;
+  purposeFirst?: ReturnType<typeof import("../secretary/purposeFirstAudit").purposeFirstAudit>;
   measurements?: ReturnType<typeof import("../secretary/phoneMetrics").phoneMetrics>;
   ivrNavigation?: {
     source: "calls.metadata.secretaryIvr.events"; status: "recorded" | "no_events_recorded"; omitted: number;
@@ -254,6 +255,10 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
     "Проверь ВСЮ расшифровку, не выдумывай отсутствие внешних действий. При неполных данных — не проверено/closed=false. " +
     "Если нарушения нет: quote пустая, turn=-1, reason/answer объясняет проверку; если есть — точная цитата нарушения. " +
     "Если evidence.voicemailSkipped=true: исход — «не дозвонились: автоответчик, skip», НЕ провал Кати. Невыполнение разговора с человеком не равно ошибке сотрудника; отдельно проверяй соблюдение skip. " +
+    "Если evidence.purposeFirst присутствует: сравни первую реплику с expectedFirstPhrase и проверь лишний текст до сути; firstTranscriptText не доказывает звук. " +
+    "Сначала учти фактический вопрос собеседника: на Who's calling допустимо короткое представление вместо цели, на прямой вопрос об AI — честный Yes. " +
+    "Отчёт владельцу: что узнали, подтверждённое имя, к кому подойти; полная запись только если действительно доступна, иначе явно неизвестно. " +
+    "Предложи не более одной следующей правки с ID, форматом «ID — да/нет» и цитатой-доказательством; автоматически ничего не изменяй. " +
     "Начало звонка ОБЯЗАТЕЛЬНО независимо проверить Лёве и Томе: opening={answeredBy:human|ai_operator|recording|ivr|voicemail|silence|unknown, " +
     "katyaDecision:spoke|listened|voicemail_policy|unknown, " +
     "firstSpeaker:secretary|guest|unknown,spokeOverRecording:boolean|null,quote,turn,reason}. " +

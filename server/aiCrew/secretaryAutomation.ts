@@ -6,6 +6,7 @@ import { secretaryCharacters, secretaryEvidence, secretaryHash, queueSecretaryRe
 import { claimCReview, rolloutState } from "../secretary/phoneRollout";
 import { phoneMetrics, phoneSpeechTiming } from "../secretary/phoneMetrics";
 import { openingTiming } from "../secretary/opening";
+import { purposeFirstAudit } from "../secretary/purposeFirstAudit";
 import { RetellApi } from "../secretaryLab/retellApi";
 import { confirmedSecretaryOwnerName } from "../secretary/ownerIdentity";
 import { selectCallExpectations, callExpectation, normalizeSecretaryMeasurements } from "./expectations";
@@ -88,6 +89,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       evidence.openingReviewRequired = true;
       evidence.openingTiming = openingTiming(evidence.transcript,
         (call.metadata?.secretaryEngine ?? call.metadata?.retellPhone?.engine)?.playback);
+      evidence.purposeFirst = purposeFirstAudit(task.instruction, evidence.transcript);
       const model = await dependencies.model();
       characters = secretaryCharacters(model);
       evidence.expectations = selectCallExpectations(model, call.started_at);
@@ -100,6 +102,9 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
         try {
           const provider = await new RetellApi().request(`/v2/get-call/${providerId}`);
           measurements = phoneMetrics(engine, provider);
+          evidence.purposeFirst = purposeFirstAudit(task.instruction, evidence.transcript, {
+            reason: provider?.disconnection_reason, durationMs: provider?.duration_ms,
+          });
           if (Array.isArray(provider?.transcript_object))
             evidence.openingTiming = openingTiming(evidence.transcript, phoneSpeechTiming(provider.transcript_object));
         }
@@ -235,6 +240,10 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
         [`Ожидание → факт → сошлось/не сошлось/почему: Лёва ${JSON.stringify(author?.expectationChecks ?? [])}; Тома ${JSON.stringify(review?.expectationChecks ?? [])}`] :
         [`Сверка ожидания: не проверено — нет доступного числового ожидания, зафиксированного до звонка (${p.evidence.expectations?.status ?? "старая запись без снимка"}). Порог не выдумывался.`]),
       `Начало — Лёва: ${JSON.stringify(author?.opening ?? "не проверено")}; Тома: ${JSON.stringify(review?.opening ?? "не проверено")}`,
+      ...(p.evidence.purposeFirst?.expectedFirstPhrase ? [
+        `Первая фраза задачи / сохранённый текст (не доказательство звука): ${JSON.stringify(p.evidence.purposeFirst)}`,
+        `Одна правка владельцу: ${p.evidence.purposeFirst.improvement?.text ?? "нет доказанного отклонения первой фразы; не выдумывать исправление"}`,
+      ] : []),
       `IVR/DTMF — цифра, время отправки, исходное меню, afterTurn и результат (не доказательство принятия меню): ${JSON.stringify(p.evidence.ivrNavigation ?? "старая запись без снимка событий")}`,
       `Причина завершения, правило и услышанная фраза: ${JSON.stringify(p.evidence.lineEnd ?? null)}`,
       `Пункт → тип (say=сказать, ask=спросить, prohibition=запрет, unknown=не определено) → ответ/произнесено → закрыт: ${JSON.stringify(author?.dialogue?.checklist ?? "не проверено")}`,

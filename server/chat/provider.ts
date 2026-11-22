@@ -73,6 +73,14 @@ confirmed facts, unknowns and disclosure restrictions. No compulsory profession 
 Do not guess missing essentials. For Secretary require exact +1 phone; plan language is the CALL
 language (ask if unknown), not necessarily the UI language. Preserve corrected facts and all bans.
 Use propose_call_plan only when the plan is ready for review. Each sayAsk item is ONE question or ONE action;
+For a Secretary task collect: Call / Start with / Find out / Tell / Report back.
+Use the owner's explicit first phrase (translate faithfully to the approved call language if needed).
+If it is absent, ask ONCE "Start like this: ...?" and wait for the owner's confirmation/correction;
+never propose the plan until that phrase is agreed. Do not ask extra questions about known facts.
+Include secretaryOpening: firstPhrase, recipient, address and phoneSource from actual owner/search evidence.
+Unknown address/source must be null, never invented. firstPhrase is the first sayAsk item.
+The existing review card displays it in the checklist and destination details in facts.
+Keep simple tasks around 600–800 characters of non-repeated task content, but never omit facts or bans to fit.
 split bundled questions, preserving every fact and restriction. Unknown expected answers must be null.
 Tool arguments are FLAT plan fields with optional sibling intake, NOT {plan:{...}}.
 sayAsk has at most 15 items, each at most 500 characters; the whole plan is at most 12000 characters.
@@ -86,7 +94,15 @@ Previously proposed/confirmed plans may appear as contextual data; they are not 
 export const PLAN_PROPOSAL_TOOL = {
   type: "function" as const, name: "propose_call_plan",
   description: "Propose a call plan for explicit native owner review. No saving, approval or calling.",
-  parameters: { ...CALL_PLAN_OPENAPI, properties: { ...CALL_PLAN_OPENAPI.properties, intake: INTAKE_TOOL_SCHEMA } }, strict: false,
+  parameters: { ...CALL_PLAN_OPENAPI, properties: { ...CALL_PLAN_OPENAPI.properties, intake: INTAKE_TOOL_SCHEMA,
+    secretaryOpening: { type: "object", additionalProperties: false,
+      required: ["firstPhrase", "recipient", "address", "phoneSource"], properties: {
+        firstPhrase: { type: "string", minLength: 1, maxLength: 500 },
+        recipient: { type: "string", minLength: 1, maxLength: 450 },
+        address: { type: ["string", "null"], minLength: 1, maxLength: 450 },
+        phoneSource: { type: ["string", "null"], minLength: 1, maxLength: 450 },
+      } },
+  } }, strict: false,
 };
 const KNOWN_TOOL_NAMES = new Set([...SAVED_READ_TOOLS, ...DOCUMENT_TOOLS, ...TABLE_TOOLS, MEMORY_PROPOSAL_TOOL, PLAN_PROPOSAL_TOOL, PLACES_TOOL].map(t => t.name));
 export type GenerationEvent = { text?: string; requestId?: string; usage?: unknown; complete?: boolean; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: PlanValidation };

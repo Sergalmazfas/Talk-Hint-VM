@@ -78,4 +78,31 @@ describe("Owner-approved Dev mechanisms promoted to telephone C, with exact C re
     }
     expect(prompts[0]).toBe(prompts[1]);
   });
+  it.each(["streaming-v1", "C-reserve"] as const)("keeps %s on the same approved v2 opening with no bridge", async version => {
+    vi.useFakeTimers();
+    const registry = new RetellEngineRegistry(async function* () {
+      yield { type: "text", text: "A supported task answer." };
+      yield { type: "complete", output: [], tools: [] };
+    }, { phone: true, phoneProfile: () => "C", phoneConversationVersion: () => version });
+    registries.push(registry);
+    const instruction = "Owner-approved call plan.\n" + JSON.stringify({
+      goal: "Ask about a lost case", ownerFacts: [], sayAsk: ["Hi, I'm calling about a lost case."],
+      expectedQuestions: [], unknowns: [], disclosurePolicy: { allowed: [], forbidden: [] },
+      language: "en", executor: "secretary", targetPhone: "+19185550123", voicemail: "skip",
+      secretaryOpening: { firstPhrase: "Hi, I'm calling about a lost case.",
+        recipient: "Shop", address: null, phoneSource: null },
+    });
+    const r = registry.reserve("owner", instruction, version);
+    registry.registered(version, "call_fixture");
+    const ws = new Socket();
+    registry.attach(ws as any, `/retell-phone-engine/${r.ticket}/call_fixture`);
+    const entry = (registry as any).entries.get(version);
+    expect(entry.engine.report.phoneRuntime.openingPolicy).toBe("approved-first-phrase-v2");
+    expect(entry.buffer.deps.bridgeAllowed([])).toBe(false);
+    ws.emit("message", JSON.stringify({ interaction_type: "response_required", response_id: 1,
+      transcript: [{ role: "user", content: "How can I help you?" }] }));
+    await vi.advanceTimersByTimeAsync(2000);
+    const text = ws.sent.filter(f => f.response_id === 1).map(f => f.content ?? "").join("");
+    expect(text).toBe("Hi, I'm calling about a lost case.");
+  });
 });

@@ -76,10 +76,11 @@ export class RehearsalRuntime {
         const mannersV1 = version.id === MANNERS_V1_ID;
         const liveV2 = version.id === LIVE_V2_ID;
         rehearsalBindings.set(id, { waiting: version.waiting, buffered: version.speed === "C", manners: version.manners,
-          callLanguage: scene.plan.language, advanceCompletedTurn: version.id === "dev-C" || mannersV1 || liveV2,
-          retellStreaming: version.id === "dev-C" || mannersV1 || liveV2, mannersV1,
+           callLanguage: scene.plan.language, advanceCompletedTurn: version.id === "dev-C" || mannersV1 || liveV2 || version.id === "purpose-first-v2",
+           retellStreaming: version.id === "dev-C" || mannersV1 || liveV2 || version.id === "purpose-first-v2", mannersV1,
           create: (w, text) => speedEngine(w, text, version.speed, personality, {
             productionRules: version.productionRules, waiting: version.waiting, manners: version.manners, noLoop: version.noLoop, timed: true, mannersV1, liveV2,
+            purposeFirst: version.id === "purpose-first-v2",
           }) });
         return retellEngineRegistry.reserve(who, instruction, id);
       },

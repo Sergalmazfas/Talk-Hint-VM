@@ -17,9 +17,12 @@ import { MANNERS_V1_HASH, MANNERS_V1_POLICY, withMannersV1 } from "../rehearsal/
 import { LIVE_V2_HASH, LIVE_V2_STYLE, withLiveV2Style } from "../rehearsal/liveV2";
 
 export function speedEngine(owner: string, instruction: string, variant: SpeedVariant, personality?: PersonalityBinding,
-  rehearsal?: { productionRules: boolean; waiting: boolean; manners?: boolean; noLoop?: boolean; timed?: boolean; mannersV1?: boolean; liveV2?: boolean }) {
+  rehearsal?: { productionRules: boolean; waiting: boolean; manners?: boolean; noLoop?: boolean; timed?: boolean; mannersV1?: boolean; liveV2?: boolean; purposeFirst?: boolean }) {
   if (process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1") throw Error("SPEED_DEV_ONLY");
   const profile = speedProfiles[variant];
+  if (rehearsal?.purposeFirst && (variant !== "C" || !rehearsal.productionRules ||
+      rehearsal.waiting || rehearsal.manners || rehearsal.mannersV1 || rehearsal.liveV2 || rehearsal.noLoop))
+    throw Error("PURPOSE_FIRST_REHEARSAL_C_ONLY");
   const requestBudget = new SpeedRequestBudget(rehearsal?.timed ? null : variant === "C" ? 2_000_000 : 1_000_000);
   const metrics = { variant, requests: 0, usageRequests: 0, input: 0, output: 0,
     conservativeModelMicroUsd: 0, requestLog: [] as any[], requestBudget: requestBudget.snapshot(),
@@ -97,12 +100,13 @@ export function speedEngine(owner: string, instruction: string, variant: SpeedVa
   });
   const engine = rehearsal?.productionRules
     ? new SecretaryConversationEngine(owner, instruction, measured, true, personality, [], undefined, undefined, "C",
-      rehearsal?.liveV2 || rehearsal?.mannersV1 ? false : undefined)
+      rehearsal?.liveV2 || rehearsal?.mannersV1 ? false : undefined, rehearsal.purposeFirst ?? false)
     : new SecretaryConversationEngine(owner, instruction, measured, false, personality, [], undefined,
       compact ? { instructions: compact.instructions + (variant === "C" && (rehearsal?.waiting ?? true) ? WAITING_DEV_INSTRUCTIONS : "") +
           (rehearsal?.manners ? DEV_C_MANNERS : ""),
         model: profile.model } : undefined);
   if (rehearsal) {
+    if (rehearsal.purposeFirst) engine.configurePhoneConversation("streaming-v1");
     // Copy the promoted C transport/clarification behavior, not the retired waiting experiment.
     if (rehearsal.mannersV1 || rehearsal.liveV2) {
       engine.configurePhoneConversation("streaming-v1");

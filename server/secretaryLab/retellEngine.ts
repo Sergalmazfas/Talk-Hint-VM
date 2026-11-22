@@ -1,4 +1,5 @@
 import { SECRETARY_CALL_LIMIT_MS } from "../secretary/limits";
+import { purposeFirstEnabled } from "../secretary/purposeFirst";
 import { randomBytes, createHash } from "node:crypto";
 import type WebSocket from "ws";
 import { SpeedLimitError, speedLimitText } from "./speedRequestBudget";
@@ -116,7 +117,7 @@ export class RetellEngineRegistry {
     const engine = this.options.createEngine?.(owner, instruction, id, personality) ??
       new SecretaryConversationEngine(owner, instruction, this.stream, this.options.phone, personality, facts,
         this.options.phone ? this.options.telephoneTools?.(id) : undefined, undefined,
-        phoneProfile, phoneConversationVersion === "C-reserve" ? false : undefined);
+        phoneProfile, phoneConversationVersion === "C-reserve" && !purposeFirstEnabled() ? false : undefined);
     const entry: Entry = { id, ticket, engine,
       responseId: -1, epoch: 0, handled: new Set(), introduced: false, closed: false,
       expiresAt: Date.now() + (this.options.phone ? SECRETARY_CALL_LIMIT_MS : 300_000) };
@@ -282,6 +283,7 @@ export class RetellEngineRegistry {
         retellStreaming: this.options.phone ? entry.phoneConversationVersion === "streaming-v1" :
           process.env.NODE_ENV === "development" && process.env.REPLIT_DEPLOYMENT !== "1" &&
           rehearsalBindings.get(entry.id)?.retellStreaming === true,
+        ...(entry.engine.purposeFirst ? { bridgeAllowed: () => false } : {}),
         ...(!this.options.phone && rehearsalBindings.get(entry.id)?.manners ? {
           bridgeAllowed: (turns: SpokenTurn[]) => !devQuestion(turns),
           providerHasText: devProviderHasText, firstTextReason: "dev_streaming_text_delta",

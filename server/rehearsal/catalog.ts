@@ -44,6 +44,8 @@ export const rehearsalVersions = () => [
     productionRules: true, speed: "C" as const, productionVerified: false, manners: false, noLoop: false },
   { id: LIVE_V2_ID, label: "Катя · живая v2 (стенд)", source: "development-streaming-v1", waiting: false,
     productionRules: true, speed: "C" as const, productionVerified: false, manners: false, noLoop: false },
+  { id: "purpose-first-v2", label: "Катя · первая фраза владельца v2", source: "development", waiting: false,
+    productionRules: true, speed: "C" as const, productionVerified: false, manners: false, noLoop: false },
 ].map(v => ({ ...v, available: true, durationSeconds: v.id === LIVE_V2_ID ? LIVE_V2_DURATION_MS / 1000 :
     v.id === MANNERS_V1_ID ? MANNERS_V1_DURATION_MS / 1000 : 180,
   hash: rehearsalHash({ ...v, voice: "retell-Merritt", responsiveness: 1, maxOutput: v.speed === "C" ? 300 : null,
@@ -158,5 +160,16 @@ export const defaultRehearsalScenes = (): RehearsalScene[] => [
     expectedQuestions: [], unknowns: ["Price", "Availability", "Arrival time"],
     disclosurePolicy: { allowed: ["Vehicle type"], forbidden: ["Payment details", "Private contact information"] },
     language: "en", executor: "secretary", voicemail: "skip",
+  } }),
+  sceneFromInput("lost-case-opening", { title: "Потерянный кейс · первая фраза (вымышленный стенд)", plan: {
+    goal: "Find out whether a lost white AirPods case was found.",
+    ownerFacts: ["Fictional rehearsal only: a white AirPods case was lost."],
+    sayAsk: ["Hi, I'm calling about a lost AirPods case.", "Has anyone turned it in?"],
+    expectedQuestions: [{ q: "What color?", answer: "White." }],
+    unknowns: ["Whether the case was found."],
+    disclosurePolicy: { allowed: ["Describe the case."], forbidden: ["No payment or pickup promises."] },
+    language: "en", executor: "secretary", voicemail: "skip",
+    secretaryOpening: { firstPhrase: "Hi, I'm calling about a lost AirPods case.",
+      recipient: "Fictional shop", address: null, phoneSource: null },
   } }),
 ];

@@ -19,7 +19,19 @@ export type ChatPlanAction = {
 export function proposedPlan(raw: unknown): ChatPlanAction {
   const parsed = callPlanSchema.safeParse(raw);
   if (!parsed.success) throw new PlanValidationError(planValidation("schema", parsed.error.issues));
-  const plan = checklistCallPlan(parsed.data);
+  let plan = checklistCallPlan(parsed.data);
+  if (plan.executor === "secretary" && plan.secretaryOpening) {
+    const o = plan.secretaryOpening;
+    // Existing iOS renders these signed fields; no unknown native field is needed to read the card.
+    const presented = callPlanSchema.safeParse({ ...plan,
+      sayAsk: [o.firstPhrase, ...plan.sayAsk.filter(s => s !== o.firstPhrase)],
+      ownerFacts: [...plan.ownerFacts,
+        `Адресат: ${o.recipient}`, `Адрес: ${o.address ?? "неизвестно"}`,
+        `Источник номера: ${o.phoneSource ?? "неизвестно"}`].filter((s, i, all) => all.indexOf(s) === i),
+    });
+    if (!presented.success) throw new PlanValidationError(planValidation("schema", presented.error.issues));
+    plan = presented.data;
+  }
   if (!plan.sayAsk.length) throw new ChatError("PLAN_CHECKLIST_REQUIRED", 422);
   // Do not truncate or silently discard restrictions to fit Secretary's existing limit.
   if (plan.executor === "secretary") {

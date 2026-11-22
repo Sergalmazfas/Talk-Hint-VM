@@ -1,9 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SecretaryConversationEngine, type EngineRequest, type EngineStream } from "./conversationEngine";
 import { BRIEF_SECRETARY_OPENING, briefSecretaryIntroductionPolicy, confirmedSecretaryOwnerName,
   secretaryIntroductionPolicy } from "./ownerIdentity";
 
 afterEach(() => vi.unstubAllEnvs());
+// Historical v1 rollback contract; v2 is tested independently in purposeFirst.test.ts.
+beforeEach(() => vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "false"));
 const task = "Ask whether a lost charging case was turned in. If found, ask whether they can hold it. Do not promise a pickup date.";
 function fixture(variant: "C" | "legacy" = "C", assignment = task) {
   const requests: EngineRequest[] = [];

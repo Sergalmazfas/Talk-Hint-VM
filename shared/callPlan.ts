@@ -20,6 +20,13 @@ export const callPlanSchema = z.object({
   executor: z.enum(["hint", "secretary"]),
   voicemail: z.enum(["leave", "skip"]).optional(),
   targetPhone: z.string().regex(/^\+[1-9]\d{6,14}$/).optional(),
+  /** Owner-reviewed first phrase and destination provenance, never dialing authority. */
+  secretaryOpening: z.object({
+    firstPhrase: text,
+    recipient: z.string().trim().min(1).max(450),
+    address: z.string().trim().min(1).max(450).nullable(),
+    phoneSource: z.string().trim().min(1).max(450).nullable(),
+  }).strict().optional(),
   /** Descriptive audit metadata, never permissions or a call instruction. */
   intakeOrigin: intakeOriginSchema.optional(),
 }).strict().superRefine((plan, ctx) => {

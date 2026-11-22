@@ -6,6 +6,13 @@ export type KnowledgeLesson = {
 };
 /** Engineering records, not automatic changes to live prompts or employee skills. No personal transcripts. */
 export const recordedLessons: KnowledgeLesson[] = [
+  { id: "katya-approved-first-phrase", section: "katya", date: "2026-11-22", case: "Короткое исходящее поручение",
+    status: "proposed", happened: "Короткое начало C было включено, но первая реплика содержала представление вместо сути; полный промпт занял 16424 символа.",
+    cause: "Полный характер требовал представиться, короткое правило допускало представление; резервный C отключал даже это короткое правило.",
+    corrected: "Владелец разрешил Dev: первая фраза из утверждённой задачи, короткий телефонный характер обоих C, модули по событию; на Who's calling — только имя и assistant, об AI — честно по прямому вопросу или задаче.",
+    commit: null, check: "Проверить передачу первой фразы, оба C, отсутствие мостика, меню/voicemail, вопросы личности, безопасность, фактический usage и раздельные метрики звука.",
+    sources: ["replit.md", "docs/katya-purpose-first-dev.md"],
+    note: "Записано до правки runtime. Причина сброса собеседником неизвестна; короткий промпт не доказывает ускорение звука. Production/Retell не изменяются; бюджет стенда до $1." },
   { id: "katya-brief-purpose-opening", section: "katya", date: "2026-11-19", case: "Магазин: вопрос о потерянной вещи",
     status: "proposed",
     happened: "Владелец сообщил о сбросах после длинного вступления. В присланном пересказе сотрудник уже назвал магазин, а Катя повторно уточнила компанию и начала длинное представление.",

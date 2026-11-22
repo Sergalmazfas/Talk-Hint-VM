@@ -5717,3 +5717,31 @@ mtime_ms = 1795227885030
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/897e5dd6-395c-40a9-b7ce-11a346088296/d13abff1-db4a-4514-a91a-085fde116031"
 storage_version_token = "1795227953311361"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "NV-XPtwxr7aVUULZlblPt"
+uri = "file://generated-artifacts/katya-purpose-first/katya-purpose-first-dev.zip"
+type = "unspecified"
+title = "Катя: Dev-пакет и полный отчёт"
+description = "Исходники, тесты, JSON до/после, три примера, usage, риски и откат. Живой звуковой Retell-прогон не выполнен."
+logical_id = "09b65a57-7cbd-4ac5-975c-feb1f9215ba4"
+content_hash = "sha256:3e46b7cbad03fb98730cb8493cbcbc62b3b3a46ca757bdd5032aaecb2ffd61fb"
+size = 187736
+mtime_ms = 1795391196752
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/09b65a57-7cbd-4ac5-975c-feb1f9215ba4/cc903b3f-343d-4933-b833-9139ac09f49b"
+storage_version_token = "1795391208967855"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "4MJwXaB0qTmx-p_a371N4"
+uri = "file://generated-artifacts/katya-purpose-first/before-after.json"
+type = "unspecified"
+title = "Катя: JSON до / после"
+description = "Исторические данные отдельно от синтетической проверки модели; задержка до слышимого звука отмечена неизвестной."
+logical_id = "d380e146-5cc8-4c80-b6d1-5c1164579de6"
+content_hash = "sha256:18118b68be6799515dd58f56a1462966a165a7bcceba5a59860fcb821207f63e"
+size = 9163
+mtime_ms = 1795391181950
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d380e146-5cc8-4c80-b6d1-5c1164579de6/cd90cc0c-c378-411a-afc5-bb69ffa11fd1"
+storage_version_token = "1795391209632111"
+content_type = "application/octet-stream"

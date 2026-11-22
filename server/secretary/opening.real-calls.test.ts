@@ -5,6 +5,7 @@ import { PhoneOpeningGate } from "./opening";
 import { RetellEngineRegistry } from "../secretaryLab/retellEngine";
 import { CResponseBuffer } from "../secretaryLab/cResponseBuffer";
 import { legacySecretaryPlan, secretaryInstruction } from "../../shared/callPlan";
+import { PURPOSE_FIRST_CORE } from "./purposeFirst";
 
 class Socket extends EventEmitter {
   readyState=1;bufferedAmount=0;sent:any[]=[];
@@ -30,7 +31,7 @@ function setup(profile:"C"|"legacy"="C", version:"C-reserve"|"streaming-v1"="C-r
 }
 afterEach(()=>vi.useRealTimers());
 describe("Read-only real call greeting regressions — no network/models",()=>{
-  it.each([["C","C-reserve"],["C","streaming-v1"],["legacy","C-reserve"]] as const)("Walmart: interactive AI receives one introduction and no 20s hangup (%s/%s)", async (profile, version) => {
+  it.each([["C","C-reserve"],["C","streaming-v1"],["legacy","C-reserve"]] as const)("Walmart: interactive AI receives one response and no 20s hangup (%s/%s)", async (profile, version) => {
     vi.useFakeTimers(); const {ws,registry,stream,end} = setup(profile, version);
     const transcript = turn(calls.walmart[0]);
     ws.frame({interaction_type:"update_only",turntaking:"user_turn",transcript});
@@ -65,10 +66,9 @@ describe("Read-only real call greeting regressions — no network/models",()=>{
     await vi.advanceTimersByTimeAsync(100);
     expect(ws.sent.filter(f=>f.content).map(f=>f.content)).toEqual([introduction]);
     expect(stream).toHaveBeenCalledTimes(1);
-    expect(stream.mock.calls[0][0].input.some((t:any)=>t.content?.includes(profile === "C" && version === "streaming-v1"
-      ? "The existing opening gate permits a reply." : "Give the trusted introduction NOW"))).toBe(true);
-    expect(stream.mock.calls[0][0].instructions.includes("Brief purpose-first conversation:"))
-      .toBe(profile === "C" && version === "streaming-v1");
+    expect(stream.mock.calls[0][0].input.some((t:any)=>t.content?.includes(profile === "C"
+      ? "Live-person gate permits a reply." : "Give the trusted introduction NOW"))).toBe(true);
+    expect(stream.mock.calls[0][0].instructions.includes(PURPOSE_FIRST_CORE)).toBe(profile === "C");
     await vi.advanceTimersByTimeAsync(60000);expect(end).not.toHaveBeenCalled();registry.dispose();
   });
   it.each(["C","legacy"] as const)("Pilot 208: late live greeting at 25s, not a premature hangup (%s)",async profile=>{

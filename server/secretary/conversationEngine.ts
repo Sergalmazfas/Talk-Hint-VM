@@ -16,6 +16,8 @@ import { SECRETARY_CHECKLIST_POLICY, splitCallChecklist } from "../../shared/cal
 import { voicemailTurn, voicemailPolicy, voicemailChoice } from "./voicemail";
 import { setTimeout as pause } from "node:timers/promises";
 import { withPhoneCNoLoop } from "./cNoLoop";
+import { approvedTelephonePlan, identityAnswer, identityQuestion, purposeFirstEnabled,
+  purposeFirstPrompt } from "./purposeFirst";
 
 export type SpokenTurn = { role: "agent" | "user"; content: string };
 export type EngineChunk = { type: "text"; text: string } |
@@ -101,7 +103,7 @@ export class SecretaryConversationEngine {
     usage: { requests: 0, measuredRequests: 0, input: 0, cachedInput: 0, output: 0 } as LabTokenUsage,
     phoneRuntime: null as null | { variant: "C" | "legacy"; conversationVersion?: import("./phoneRollout").PhoneConversationVersion; promptMode: "compact" | "full";
       fallbackReason: string | null; promptHash: string; promptChars: number; reasoning: string; maxOutput: number;
-      openingPolicy?: "brief-purpose-v1" | "legacy" },
+      openingPolicy?: "brief-purpose-v1" | "legacy" | "approved-first-phrase-v2" },
   };
   readonly instructions: string;
   configurePhoneConversation(version: import("./phoneRollout").PhoneConversationVersion) {
@@ -114,14 +116,24 @@ export class SecretaryConversationEngine {
   private voicemailInstructions = "";
   private skipVoicemail = false;
   private readonly briefOpening: boolean;
+  readonly purposeFirst: boolean;
+  private approvedFirstPhrase?: string;
+  private identityReply = "";
   constructor(owner: string, assignment: string, private stream: EngineStream = streamSecretaryResponse,
     private telephone = false, personality?: PersonalityBinding, facts: OutgoingContext["cards"] = [],
     private telephoneTools?: TelephoneTools,
     labOverride?: { instructions: string; model: string }, phoneVariant: "C" | "legacy" = "legacy",
-    briefOpening = briefSecretaryOpeningEnabled()) {
+    briefOpening = briefSecretaryOpeningEnabled(), purposeFirstOverride?: boolean) {
     if (labOverride && (telephone || process.env.NODE_ENV !== "development"))
       throw Error("Speed experiment is Dev-only and never telephone");
     this.briefOpening = telephone && phoneVariant === "C" && briefOpening;
+    this.purposeFirst = this.briefOpening && (purposeFirstOverride ?? purposeFirstEnabled());
+    this.identityReply = identityAnswer(confirmedSecretaryOwnerName(owner), personality?.snapshot.name);
+    const approved = approvedTelephonePlan(assignment);
+    // Mandatory notices remain model/policy controlled; never override them with a fast opening.
+    const hasMandatoryNotice = approved && /mandatory|required.*(?:disclos|notice|consent)|(?:disclos|notice|consent).*(?:first|before)/i
+      .test([...approved.disclosurePolicy.allowed, ...approved.disclosurePolicy.forbidden].join("\n"));
+    this.approvedFirstPhrase = this.purposeFirst && !hasMandatoryNotice ? approved?.secretaryOpening?.firstPhrase : undefined;
     this.report.personality = personality ? { id: personality.personalityId, name: personality.snapshot.name,
       version: personality.version, mode: personality.mode } : null;
     const characterName = personality?.snapshot.name;
@@ -152,8 +164,11 @@ export class SecretaryConversationEngine {
         (telephoneTools ? IVR_INSTRUCTIONS : "") +
         "Current time: " + new Date().toISOString(), personality);
       if (phoneVariant === "C") {
-        const prompt = selectPhonePrompt(this.instructions, owner, assignment, personality, facts,
-          new Date().toISOString(), this.briefOpening);
+        const prompt = this.purposeFirst
+          ? purposeFirstPrompt(approved ? "Owner-approved call plan.\n" + JSON.stringify(approved) : assignment,
+              confirmedSecretaryOwnerName(owner), characterName, facts, new Date().toISOString())
+          : selectPhonePrompt(this.instructions, owner, assignment, personality, facts,
+              new Date().toISOString(), this.briefOpening);
         this.instructions = prompt.instructions;
         this.report.model = "gpt-6-sol";
         // Keep dependency-injected streams for offline transport/tool tests.
@@ -162,7 +177,8 @@ export class SecretaryConversationEngine {
             model: "gpt-6-sol", reasoning: "low", maxOutput: 300, cacheKey: prompt.cacheKey });
         this.report.phoneRuntime = { variant: "C", promptMode: prompt.mode,
           fallbackReason: prompt.reason, promptHash: prompt.hash, promptChars: prompt.chars,
-          reasoning: "low", maxOutput: 300, openingPolicy: this.briefOpening ? "brief-purpose-v1" : "legacy" };
+          reasoning: "low", maxOutput: 300, openingPolicy: this.purposeFirst ? "approved-first-phrase-v2" :
+            this.briefOpening ? "brief-purpose-v1" : "legacy" };
         if (prompt.reason) this.record("compact_fallback_full_prompt");
       } else {
         if (this.stream === streamSecretaryResponse)
@@ -242,7 +258,8 @@ export class SecretaryConversationEngine {
       if (await this.telephoneTools.navigate?.(signal)) return;
       input.push({ role: "developer", content: state });
     }
-    const openingToolOnly = this.telephone && !vm && !this.opening.permit(turns);
+    const openingToolOnly = this.telephone && !vm && (!this.opening.permit(turns) ||
+      (this.purposeFirst && !!this.telephoneTools?.needsChoice?.()));
     if (openingToolOnly && !(this.telephoneTools?.needsChoice?.() ??
       (this.telephoneTools?.blocksEnd() && !this.telephoneTools.navigate))) {
       this.record("opening_wait_recording_or_human");
@@ -250,11 +267,28 @@ export class SecretaryConversationEngine {
     }
     if (openingToolOnly) input.push({ role: "developer", content:
       "Still in recorded IVR: silently select the existing permitted IVR tool only. No introduction, filler or speech. Do not end the call." });
-    if (this.telephone) input.push({ role: "developer", content: PHONE_OPENING_POLICY });
+    if (this.purposeFirst && !vm && !openingToolOnly && !reminder && !signal.aborted) {
+      const last = [...turns].reverse().find(t => t.role === "user")?.content ?? "";
+      const question = identityQuestion(last);
+      const first = !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?");
+      const exact = question === "ai" ? "Yes." : question === "identity" ? this.identityReply :
+        first ? this.approvedFirstPhrase : undefined;
+      if (exact) {
+        this.record(question ? `purpose_first_${question}_answer` : "approved_first_phrase_sent");
+        emit(exact);
+        return; // No model preamble, extra question or unaccounted tool action.
+      }
+    }
+    if (this.telephone && (!this.purposeFirst || openingToolOnly))
+      input.push({ role: "developer", content: PHONE_OPENING_POLICY });
+    if (this.purposeFirst && openingToolOnly)
+      input.push({ role: "developer", content: IVR_INSTRUCTIONS });
     if (this.telephone && !vm && !openingToolOnly &&
         !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?"))
       input.push({ role: "developer", content:
-        this.briefOpening
+        this.purposeFirst
+          ? "Live-person gate permits a reply. An interactive store AI operator is a conversation partner, not voicemail. Use ONLY the approved task; if FIRST PHRASE is available say it verbatim, no prefix. If absent, give one short task-grounded sentence, never invent a purpose. Mandatory notices retain priority."
+          : this.briefOpening
           ? "The existing opening gate permits a reply. Follow the trusted brief purpose-first policy NOW: one short authorized question, then listen. Do not re-verify a business already identified by the speaker; verify only when unknown, conflicting or required for sensitive disclosure. Never invent who answered; preserve all identity, disclosure and safety rules."
           : "The completed first speech has no explicit recording/IVR/voicemail markers. Give the trusted introduction NOW, once, including for a company-only or unclear greeting. Do not wait for a personal name or stay silent. Do not invent who answered; preserve all disclosure and safety rules." });
     if (!this.telephone)

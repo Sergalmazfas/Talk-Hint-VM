@@ -16,13 +16,15 @@ import { RetellEngineRegistry } from "../secretaryLab/retellEngine";
 
 const registries: RetellEngineRegistry[] = [];
 beforeEach(() => {
+  // Preserve the historical rollback tests; current v2 has its own transport/contract regressions.
+  vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "false");
   f.create.mockReset().mockImplementation(async () => (async function* () {
     yield { type: "response.output_text.delta", delta: "Ready." };
     yield { type: "response.completed", response: { output: [], usage: {
       input_tokens: 100, output_tokens: 3, input_tokens_details: { cached_tokens: 50 } } } };
   })());
 });
-afterEach(() => { registries.splice(0).forEach(r => r.dispose()); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { registries.splice(0).forEach(r => r.dispose()); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 const makeEngine = (variant: "C" | "legacy", assignment = "Ask about parking.") =>
   new SecretaryConversationEngine("fixture-owner", assignment, undefined, true, undefined, [], undefined, undefined, variant);
 describe("Reviewed telephone C without lab budgets, scripts or synthetic speech", () => {

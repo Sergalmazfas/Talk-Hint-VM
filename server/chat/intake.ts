@@ -71,6 +71,9 @@ Explain what is missing and let the owner explicitly answer or say they do not k
 Do not claim a complete intake if anything relevant is unresolved.
 Card content (goal, checklist, facts, expected Q/A) follows the app UI language supplied with this turn,
 not the CALL language; preserve proper names/numbers and put call language in language.
+Secretary exception: the owner-agreed firstPhrase and matching first sayAsk item stay in the approved
+CALL language, so the owner sees the exact sentence Katya will say. Ask about that opening once if missing;
+do not repeat known intake questions. Call / Start with / Find out / Tell / Report back is the task template.
 ${voice ? "Voice uses this same intake standard and tools; do not skip questions to shorten spoken replies." : ""}`;
 }
 export function chatProfessionData(professionCard: unknown): string {
