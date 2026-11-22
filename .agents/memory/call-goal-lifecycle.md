@@ -11,10 +11,12 @@ Rules (user-approved UX spec, Aug 2026):
 - A new call always starts WITHOUT the previous call's goal.
 
 **Why:** the old design kept one closure-scoped `currentGoal` for the whole WS server — one user's goal could ground another user's hints (cross-user leak found in review), and a stale goal survived into the next call.
+Calls may fail before any call screen exists; view teardown is not a reliable lifecycle boundary.
 
 **How to apply:**
 - Goal state is per-user (`goalsByUser` map keyed by authenticated userId). Never reintroduce a shared mutable goal.
 - Clear it on EVERY call end path: Twilio stream `stop` AND `close` backstop server-side; clients also send `set_goal:""` on call end (covers calls that never opened a media stream).
+- Native cleanup must not depend on the call screen having opened. Bind terminal cleanup to the call identity so a late callback cannot erase the next call's goal.
 - Async classifier results must compare-and-set against a goal snapshot so a late result can't overwrite a newer explicit set_goal.
 - Feed events are deduped client-side (server re-echoes `goal_set` on reconnect since persisted selections are re-sent).
 - Known accepted limitation: state is user-scoped, not call-scoped — two simultaneous calls by one user would share a goal.
