@@ -9,6 +9,16 @@ Prefer the application's normal module-resolution pipeline for isolated frontend
 
 **How to apply:** Keep private UI authorization intact. When testing components outside the authenticated page, use canonical fixture builders and clearly distinguish isolated UI verification from verification of the signed-in application.
 
+Native copy unit tests should inject an in-memory clipboard writer, not read and
+restore the system's general pasteboard.
+
+**Why:** An independent Mac audit reported a 174-second tap-to-copy test that
+accessed the general pasteboard. OS clipboard behavior must not determine a
+deterministic unit test's timing or require unrelated clipboard data.
+
+**How to apply:** Assert the copied value through the injected writer; keep actual
+device clipboard verification separate from offline native tests.
+
 The documented browser-testing subagent kind may be unavailable in this environment.
 
 **Why:** The runtime rejected the testing kind despite its skill being present. An isolated browser check was still possible with the preinstalled Chromium, without installing project dependencies.
