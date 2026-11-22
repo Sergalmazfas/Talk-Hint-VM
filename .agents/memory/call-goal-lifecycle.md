@@ -17,6 +17,7 @@ Calls may fail before any call screen exists; view teardown is not a reliable li
 - Goal state is per-user (`goalsByUser` map keyed by authenticated userId). Never reintroduce a shared mutable goal.
 - Clear it on EVERY call end path: Twilio stream `stop` AND `close` backstop server-side; clients also send `set_goal:""` on call end (covers calls that never opened a media stream).
 - Native cleanup must not depend on the call screen having opened. Bind terminal cleanup to the call identity so a late callback cannot erase the next call's goal.
+- Unused PREP intent belongs to the next outgoing call, not an incoming call or an unavailable mode. Such unrelated events must neither claim nor clear it.
 - Async classifier results must compare-and-set against a goal snapshot so a late result can't overwrite a newer explicit set_goal.
 - Feed events are deduped client-side (server re-echoes `goal_set` on reconnect since persisted selections are re-sent).
 - Known accepted limitation: state is user-scoped, not call-scoped — two simultaneous calls by one user would share a goal.
