@@ -6025,3 +6025,17 @@ mtime_ms = 1795463789487
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b416a01b-a98a-452a-837e-2d6370be01f1/683f57c2-7256-45d1-8e86-9402bf9a6aa3"
 storage_version_token = "1795463799287602"
 content_type = "text/plain"
+
+[[outputs]]
+id = "ssp6aoNoIiDXJG5fILhAA"
+uri = "file://generated-artifacts/TalkHint_Publish_e0d2cfbd_from_de573f54_Claude.zip"
+type = "unspecified"
+title = "Кандидат e0d2cfbd — ZIP для Claude"
+description = "Diff от de573f54, 6 запрошенных исходников и дополнительные изменённые файлы, свежий tests.json: 594 passed / 7 skipped / 0 failed, TypeScript, manifest и SHA256SUMS."
+logical_id = "23d09d83-3bf8-48c1-985f-c0e4db4fcf10"
+content_hash = "sha256:1d969831f7dc53737b05747cbbaf61c14df63b8eab9327b0e4255711f1094fe8"
+size = 121021
+mtime_ms = 1795469552743
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/23d09d83-3bf8-48c1-985f-c0e4db4fcf10/9706dac6-5e80-4e71-9db7-3afc13894707"
+storage_version_token = "1795469572768059"
+content_type = "application/octet-stream"
