@@ -8,6 +8,7 @@ import { planReceiptSchema, headReceiptSchema, productCardView, type PlanCard, t
   type ProductNotice } from "./productPlan";
 import { productSnapshot, productQuestionInput, productAnswerSchema, productAnswerFailures, eveningLetter, snapshotVersion } from "./productSnapshot";
 import { productBookDocumentId } from "../../shared/productBook";
+import { jointMonthlyReserveFits, queueMonthlyBudgetWarning } from "./sharedMonthlyBudget";
 
 export type ProductCycleOptions = {
   environment: string; owner?: string; store: StateStore; provider: CrewProvider; now?: () => Date;
@@ -63,9 +64,11 @@ export class ProductCycle {
       const reserve = (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schema)) + 4096) * rate + maxTokens * rate * 5;
       const day = at.slice(0, 10), month = at.slice(0, 7);
       const d = s.budget[day] ??= { spent: 0, reserved: 0 }, m = c.budget[month] ??= { spent: 0, reserved: 0 };
-      if (d.spent + d.reserved + reserve > s.control.dailyLimitMicroUsd ||
+      if (!jointMonthlyReserveFits(s, month, reserve, at) ||
+        d.spent + d.reserved + reserve > s.control.dailyLimitMicroUsd ||
         m.spent + m.reserved + reserve > c.monthlyLimitMicroUsd) throw Error("PRODUCT_BUDGET_NOT_RESERVED");
       d.reserved += reserve; m.reserved += reserve;
+      queueMonthlyBudgetWarning(s, month, at);
       const r: ProductRequest = { id, role, kind, cardKey, at, model, input, schema, maxTokens, reserve, day, month,
         status: "running", epoch: s.control.epoch, generation: c.generation };
       p.requests[id] = r; return { request: structuredClone(r) };
@@ -83,6 +86,7 @@ export class ProductCycle {
         }
         const cost = response.usage.input_tokens * rate + response.usage.output_tokens * rate * 5;
         for (const b of [s.budget[r.day], c.budget[r.month]]) { b.reserved -= r.reserve; b.spent += cost; }
+        queueMonthlyBudgetWarning(s, r.month, this.at());
         r.cost = cost;
         if (r.status !== "running") return; // Late known billing is settled, not silently lost.
         let value: any, failures: string[] = [];
@@ -215,6 +219,13 @@ export class ProductCycle {
     if (this.o.environment !== "production") return;
     const s = await this.o.store.read(), cfg = s.deploymentCycle, p = cfg?.product;
     if (!cfg?.enabled || !p || !s.control.enabled || s.control.testSeriesId || this.o.owner && cfg.ownerId !== this.o.owner) return;
+    if (queueMonthlyBudgetWarning(s, this.at().slice(0, 7), this.at())) await this.o.store.change(current => {
+      if (current.deploymentCycle?.enabled && current.control.enabled && !current.control.testSeriesId &&
+          (!this.o.owner || current.deploymentCycle.ownerId === this.o.owner))
+        queueMonthlyBudgetWarning(current, this.at().slice(0, 7), this.at());
+    });
+    // A failed book write must not hide a free budget warning.
+    if (p.permissions.mail) await this.deliverNotices(p.notices.filter(n => n.kind === "budget"));
     if (p.permissions.books && this.o.persistProduct) for (const c of Object.values(p.cards)) {
       if (!c.maria || c.phase === "rejected" || c.phase === "superseded") continue;
       const events = [{ id: `plan:${c.key}`, at: c.registeredAt, kind: "hypothesis" as const,
@@ -257,21 +268,7 @@ export class ProductCycle {
       }
     }
     if (!p.permissions.mail || !this.o.deliverProduct) return;
-    for (const n of p.notices.filter(n => n.mail === "draft")) {
-      const claimed = await this.o.store.change(s => {
-        const p = s.deploymentCycle!.product!, item = p.notices.find(x => x.id === n.id)!;
-        if (!p.permissions.mail || item.mail !== "draft") return false;
-        item.mail = "sending"; return true;
-      });
-      if (!claimed) continue;
-      try {
-        const gmailId = await this.o.deliverProduct(n);
-        await this.o.store.change(s => { Object.assign(s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!,
-          { mail: "sent", gmailId }); });
-      } catch {
-        await this.o.store.change(s => { s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!.mail = "unknown"; });
-      }
-    }
+    await this.deliverNotices(p.notices.filter(n => n.kind !== "budget"));
     if (this.o.readProductReply) for (const n of p.notices.filter(n => n.mail === "sent" && n.proposalId && !n.replyRecorded)) {
       const now = this.at();
       const claim = await this.o.store.change(s => {
@@ -290,6 +287,26 @@ export class ProductCycle {
         proposal.decision ??= { accepted: reply.approved, ref: reply.reference, at: now };
         notice.replyRecorded = true;
       });
+    }
+  }
+  private async deliverNotices(notices: ProductNotice[]) {
+    if (!this.o.deliverProduct) return;
+    for (const n of notices.filter(n => n.mail === "draft")) {
+      const claimed = await this.o.store.change(s => {
+        const c = s.deploymentCycle, p = c?.product, item = p?.notices.find(x => x.id === n.id);
+        if (!c?.enabled || !s.control.enabled || s.control.testSeriesId ||
+            this.o.owner && c.ownerId !== this.o.owner ||
+            !p?.permissions.mail || !item || item.mail !== "draft") return false;
+        item.mail = "sending"; return true;
+      });
+      if (!claimed) continue;
+      try {
+        const gmailId = await this.o.deliverProduct(n);
+        await this.o.store.change(s => { Object.assign(s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!,
+          { mail: "sent", gmailId }); });
+      } catch {
+        await this.o.store.change(s => { s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!.mail = "unknown"; });
+      }
     }
   }
 }

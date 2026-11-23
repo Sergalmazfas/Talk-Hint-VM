@@ -23,10 +23,10 @@ export function importProductBootstrap(p: ProductRuntime, raw: any, at: string, 
   if (digest(input) !== c.criteriaHash || c.key !== `${c.planId}@${c.version}` ||
     !Number.isFinite(Date.parse(c.registeredAt)) || Date.parse(c.registeredAt) > Date.parse(at) ||
     c.publications.length) throw Error("BOOTSTRAP_PLAN_INVALID");
-  const expected = [{ id: `plan:${c.key}`, role: "head-product", model: "claude-opus-5-5", schema: planReceiptSchema(c) },
+  const expected = [{ id: `plan:${c.key}`, role: "head-product", model: "claude-opus-5-5", schema: planReceiptSchema(c, true) },
     ...c.departments.map(d => ({ id: `ack:${c.key}:${d}`,
       role: d === "secretary" ? "secretary-project-head" : "product-manager-specialist",
-      model: "claude-sonnet-5-5", schema: headReceiptSchema(c, d) }))];
+      model: "claude-sonnet-5-5", schema: headReceiptSchema(c, d, true) }))];
   if (body.receipts.length !== expected.length) throw Error("BOOTSTRAP_RECEIPTS_INCOMPLETE");
   for (const x of expected) {
     const r = body.receipts.find((r: ProductRequest) => r?.id === x.id);
@@ -49,13 +49,15 @@ export function importProductBootstrap(p: ProductRuntime, raw: any, at: string, 
     r.id !== maria.id && Date.parse(r.at) < Date.parse(finished(maria))))
     throw Error("BOOTSTRAP_HANDOFF_ORDER_INVALID");
   if (p.cards[c.key]) throw Error("BOOTSTRAP_PLAN_ALREADY_EXISTS");
-  const next = registerProductPlan(p, input, c.registeredAt, `import:${ownerRef}:${hash}`);
+  const next = registerProductPlan(p, input, c.registeredAt, `import:${ownerRef}:${hash}`, true);
   next.maria = { at: finished(maria), raw: structuredClone(maria.output), note: maria.output.note };
   for (const department of c.departments) {
     const head = body.receipts.find((r: ProductRequest) => r.id === `ack:${c.key}:${department}`);
     next.heads[department] = { at: finished(head), accepted: true, reason: head.output.reason, requestId: head.id };
   }
   next.phase = "accepted";
-  for (const r of body.receipts) p.requests[r.id] = { ...structuredClone(r), origin: "imported-dev" };
+  for (const r of body.receipts) p.requests[r.id] = { ...structuredClone(r), origin: "imported-dev",
+    qualityNotes: ["note", "reason"].flatMap(path => typeof r.output?.[path] === "string" && r.output[path].length > 700 ?
+      [{ path, status: "длинно", characters: r.output[path].length, message: `длинно, ${r.output[path].length} символов` }] : []) };
   return next;
 }

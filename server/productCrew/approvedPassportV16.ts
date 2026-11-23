@@ -8,6 +8,7 @@ import { approvedPassportV16Text } from "./approvedPassportV16Text";
 export const passportV16Approval = {
   sourceHash: "c83f6aa285c6a3d962b1941327513897ed615439b816abf45e1d618e8d65cc35",
   approvedTextHash: "9dd5fe26d3194b451f95f21bbb39907285afbe71b18f046129e9a30b13cae3d7",
+  approvedDocumentHash: "cab5f58ffd729909e57b4e34da55218e4912f4a3a083982e03bdb3c876129ef9",
   archiveId: "DOC-TALKHINT-PRODUCT-PASSPORT-V15-C83F6AA2",
   ownerDecisionRef: "owner:2026-11-23:passport-v16-text-approved",
 } as const;
@@ -17,6 +18,7 @@ export const saveApprovedPassportV16Input = z.object({
   reason: z.literal("Сохранить утверждённый v16 и неизменный архив v15"),
   documentHash: z.literal(passportV16Approval.sourceHash),
   approvedTextHash: z.literal(passportV16Approval.approvedTextHash),
+  approvedDocumentHash: z.literal(passportV16Approval.approvedDocumentHash),
   ownerDecisionRef: z.literal(passportV16Approval.ownerDecisionRef),
 }).strict();
 
@@ -74,7 +76,8 @@ export function passportV16DocumentText() {
   // No embedded prior text. The verbatim approved source remains visible, while
   // the structured block is compatible with the existing web book/readers.
   const text = `${recordedText}\n${productBookMarker}\n${JSON.stringify(book)}`;
-  if (text.length > 20_000 || readProductBook({ text } as any)?.version !== 16)
+  if (text.length > 20_000 || readProductBook({ text } as any)?.version !== 16 ||
+      sha(text) !== passportV16Approval.approvedDocumentHash)
     throw Error("APPROVED_PASSPORT_FORMAT_OR_SIZE");
   return text;
 }

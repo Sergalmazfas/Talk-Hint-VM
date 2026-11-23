@@ -59,6 +59,7 @@ function host() {
   const service = new ProductCrewService(repo, { production: true, approvedPassportWrite: true });
   const args = () => ({ revision: state.revision, requestId: randomUUID(),
     documentHash: passportV16Approval.sourceHash, approvedTextHash: passportV16Approval.approvedTextHash,
+    approvedDocumentHash: passportV16Approval.approvedDocumentHash,
     ownerDecisionRef: passportV16Approval.ownerDecisionRef,
     reason: "Сохранить утверждённый v16 и неизменный архив v15" });
   return { repo, service, args, state: () => state, writes: () => writes,
@@ -69,6 +70,7 @@ const tool = "save_approved_passport_v16" as const;
 describe("fixed owner-approved product passport v16", () => {
   it("pins the verbatim owner text, stays below 20000 characters and opens in the existing book reader", () => {
     expect(createHash("sha256").update(approvedPassportV16Text).digest("hex")).toBe(passportV16Approval.approvedTextHash);
+    expect(createHash("sha256").update(passportV16DocumentText()).digest("hex")).toBe(passportV16Approval.approvedDocumentHash);
     const text = passportV16DocumentText();
     expect(text.length).toBeLessThanOrEqual(20_000);
     expect(text).toContain("Утверждённый владельцем снимок; записан в new-country.");
@@ -116,7 +118,8 @@ describe("fixed owner-approved product passport v16", () => {
     await expect(h.service.call("owner", tool, h.args())).rejects.toMatchObject({ status: 409 });
     expect(h.writes()).toBe(1);
   });
-  it.each(["stale-revision", "changed-source", "archive-collision", "arbitrary-text", "wrong-owner"] as const)(
+  it.each(["stale-revision", "changed-source", "archive-collision", "arbitrary-text", "wrong-owner",
+    "wrong-full-hash", "missing-full-hash"] as const)(
     "fails closed without writes for %s", async kind => {
       const h = host(), a: any = h.args();
       if (kind === "stale-revision") a.revision--;
@@ -125,6 +128,8 @@ describe("fixed owner-approved product passport v16", () => {
       if (kind === "archive-collision") h.mutate({ type: "createDocument", id: passportV16Approval.archiveId,
         title: "Collision", text: "do not overwrite", url: "", elementIds: [] });
       if (kind === "arbitrary-text") a.text = "arbitrary";
+      if (kind === "wrong-full-hash") a.approvedDocumentHash = "0".repeat(64);
+      if (kind === "missing-full-hash") delete a.approvedDocumentHash;
       if (kind !== "stale-revision") a.revision = h.state().revision;
       await expect(h.service.call(kind === "wrong-owner" ? "other" : "owner", tool, a)).rejects.toBeDefined();
       expect(h.writes()).toBe(0);

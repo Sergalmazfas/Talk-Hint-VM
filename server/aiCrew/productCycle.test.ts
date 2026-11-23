@@ -182,6 +182,50 @@ describe("money, authorisation, source freshness and bootstrap", () => {
     const changed=structuredClone(exported);changed.receipts[1].output.accepted=false;changed.hash=digest((({hash,...b})=>b)(changed));
     expect(()=>importProductBootstrap(emptyProduct(),changed,at,"yes")).toThrow();
   });
+  it("imports approved long note/reason losslessly with quality notes, without a new request",async()=>{
+    const {m,card}=await acceptedFixture(),exported=exportProductBootstrap(m.state.deploymentCycle!.product!,card.key);
+    exported.receipts[0].output.note="n".repeat(958);
+    exported.receipts[1].output.reason="r".repeat(1026);
+    for(const r of exported.receipts)r.raw=JSON.stringify(r.output);
+    exported.hash=digest((({hash,...body})=>body)(exported));
+    const target=emptyProduct(),imported=importProductBootstrap(target,exported,at,"owner:approved-long-raw");
+    expect(imported.maria!.note).toHaveLength(958);
+    expect(imported.heads.secretary!.reason).toHaveLength(1026);
+    expect(target.requests[`plan:${card.key}`].qualityNotes).toEqual([
+      {path:"note",status:"длинно",characters:958,message:"длинно, 958 символов"}]);
+    expect(target.requests[`ack:${card.key}:secretary`].qualityNotes![0].characters).toBe(1026);
+    expect(target.permissions).toEqual({books:false,mail:false});
+  });
+  it("imports approved version two into fresh storage without fabricating version one; ordinary registration still rejects gaps",async()=>{
+    const {m}=await acceptedFixture(),source=m.state.deploymentCycle!.product!;
+    const next=registerProductPlan(source,{...fixturePlan(),version:2},at,"owner:next");
+    const first=source.cards["682@1"];
+    for(const [from,to] of [[`plan:${first.key}`,`plan:${next.key}`],
+      [`ack:${first.key}:secretary`,`ack:${next.key}:secretary`]]){
+      const r=structuredClone(source.requests[from]);
+      Object.assign(r,{id:to,cardKey:next.key,at,completedAt:at});
+      r.output.criteriaHash=next.criteriaHash;r.raw=JSON.stringify(r.output);
+      source.requests[to]=r;
+    }
+    next.phase="accepted";next.maria={...first.maria!};next.heads=structuredClone(first.heads);
+    const envelope=exportProductBootstrap(source,next.key),target=emptyProduct();
+    expect(importProductBootstrap(target,envelope,at,"owner:approved-v2").key).toBe("682@2");
+    expect(Object.keys(target.cards)).toEqual(["682@2"]);
+    expect(()=>registerProductPlan(emptyProduct(),{...fixturePlan(),version:2},at,"ordinary")).toThrow("PLAN_VERSION_OR_CAPACITY");
+  });
+  it.each(["missing-note","wrong-note-type","wrong-department","refused"] as const)(
+    "long-import permission never relaxes %s",async kind=>{
+      const {m,card}=await acceptedFixture(),envelope=exportProductBootstrap(m.state.deploymentCycle!.product!,card.key);
+      if(kind==="missing-note")delete envelope.receipts[0].output.note;
+      if(kind==="wrong-note-type")envelope.receipts[0].output.note=958;
+      if(kind==="wrong-department")envelope.receipts[0].output.assignedDepartments=["hint"];
+      if(kind==="refused")envelope.receipts[1].output.accepted=false;
+      for(const r of envelope.receipts)r.raw=JSON.stringify(r.output);
+      envelope.hash=digest((({hash,...body})=>body)(envelope));
+      const target=emptyProduct();
+      expect(()=>importProductBootstrap(target,envelope,at,"owner:long-not-permission")).toThrow();
+      expect(target.cards).toEqual({});expect(target.requests).toEqual({});
+  });
   it("native provider error evidence redacts credentials without another request",async()=>{
     const fake=vi.fn(async()=>new Response('{"error":"bad sk-fakevalue Bearer other-token"}',{status:400,headers:{"request-id":"req_123"}}));
     const p=new AnthropicCrewProvider(fake as any,()=>"sk-fakevalue");

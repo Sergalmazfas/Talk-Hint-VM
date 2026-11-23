@@ -13,6 +13,7 @@ import { machineOpening, type openingTiming } from "../secretary/opening";
 import { teamStandards, standardsFor, teamDuties, teamReviewRules, factReviewRules, normalizedRoleReport, teamAuthorSchema, teamQASchema,
   teamLetterSchema, teamReviewConfirmed, type TeamIntake } from "../../shared/teamReview";
 import { compactInput, compactFailures } from "./secretaryCompact";
+import { jointMonthlyReserveFits, queueMonthlyBudgetWarning } from "./sharedMonthlyBudget";
 
 export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-lab-engineer" },
@@ -481,14 +482,18 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
     if (!summaryValid) p.error = "SUMMARY_FORMAT_UNVERIFIED";
   } else throw Error("SECRETARY_STATE_CHANGED");
 }
-export function secretaryReserve(s: CrewState, reserve: number, month: string) {
+export function secretaryReserve(s: CrewState, reserve: number, month: string, at = new Date().toISOString()) {
   const b = (s.secretaryBudget ??= {})[month] ??= { spent: 0, reserved: 0, warning: false };
-  if (!s.secretarySettings?.enabled || b.spent + b.reserved + reserve > s.secretarySettings.monthlyLimitMicroUsd) return false;
-  b.reserved += reserve; return true;
+  if (!s.secretarySettings?.enabled || !jointMonthlyReserveFits(s, month, reserve, at) ||
+      b.spent + b.reserved + reserve > s.secretarySettings.monthlyLimitMicroUsd) return false;
+  b.reserved += reserve;
+  queueMonthlyBudgetWarning(s, month, at);
+  return true;
 }
-export function secretarySettle(s: CrewState, month: string, reserve: number, cost: number) {
+export function secretarySettle(s: CrewState, month: string, reserve: number, cost: number, at = new Date().toISOString()) {
   const b = s.secretaryBudget![month]; b.reserved -= reserve; b.spent += cost;
   if (b.spent >= s.secretarySettings!.monthlyLimitMicroUsd * .8) b.warning = true;
+  queueMonthlyBudgetWarning(s, month, at);
 }
 export function secretaryReviewComplete(s: CrewState, task: Task) {
   const p = task.secretaryReview;

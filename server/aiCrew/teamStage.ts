@@ -52,7 +52,7 @@ export async function runTeamStage(options: {
     const at = now().toISOString(), day = at.slice(0, 10), month = at.slice(0, 7);
     const budget = s.budget[day] ??= { spent: 0, reserved: 0 };
     if (budget.spent + budget.reserved + reserve > s.control.dailyLimitMicroUsd ||
-        o.mode === "secretary" && !secretaryReserve(s, reserve, month))
+        o.mode === "secretary" && !secretaryReserve(s, reserve, month, at))
       return { fresh: false, record: null, note: "TEAM_STAGE_BUDGET_BLOCKED" };
     budget.reserved += reserve;
     const record: TeamStageRecord = { status: "running", hash, mode: o.mode, stage: o.stage, role,
@@ -99,7 +99,7 @@ export async function runTeamStage(options: {
     const record = await o.store.change(s => {
       const r = s.postCallStages![key];
       const b = s.budget[r.day]; b.reserved -= r.reserve; b.spent += cost;
-      if (o.mode === "secretary") secretarySettle(s, r.month, r.reserve, cost);
+      if (o.mode === "secretary") secretarySettle(s, r.month, r.reserve, cost, now().toISOString());
       const stillAuthorized = s.control.enabled && s.control.epoch === r.epoch &&
         (o.mode !== "secretary" || s.secretarySettings?.ownerId === o.owner && s.secretarySettings.enabled);
       if (!stillAuthorized) { output = null; rawOutput = null; }

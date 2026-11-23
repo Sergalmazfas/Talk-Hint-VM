@@ -181,7 +181,8 @@ export class ProductCrewService {
         element.details.evidence = JSON.stringify({ documentId: change.targetId,
           beforeVersion: 15, afterVersion: 16, beforeHash: passportV16Approval.sourceHash,
           archiveId: passportV16Approval.archiveId, archiveHash: passportV16Approval.sourceHash,
-          approvedTextHash: passportV16Approval.approvedTextHash, afterHash: hash(passportV16DocumentText()),
+          approvedTextHash: passportV16Approval.approvedTextHash,
+          approvedDocumentHash: passportV16Approval.approvedDocumentHash, afterHash: hash(passportV16DocumentText()),
           ownerDecisionRef: passportV16Approval.ownerDecisionRef });
         element.details.proofStatus = "Сохранён утверждённый текст и архив; не включение агентов и не приёмка эффекта Dev";
       }

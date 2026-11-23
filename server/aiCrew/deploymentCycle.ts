@@ -3,6 +3,7 @@ import type { CrewState } from "./domain";
 import { mariaSchema, MARIA_AGENT, digest, type DeployPacket } from "./deployPacket";
 import { ProductCycle, type ProductCycleOptions, denverClock } from "./productCycle";
 import { emptyProduct, bindProductPublication, packetForCard, type ProductRuntime } from "./productPlan";
+import { secretaryMariaMonthlyCeiling } from "./sharedMonthlyBudget";
 
 export type DepartmentFact = { id: string; department: "secretary" | "hint"; at: string;
   releaseId: string | null; confirmed: boolean; facts: unknown; source: string; retrospective?: boolean };
@@ -33,7 +34,7 @@ export type DeploymentCycleState = {
 export const cycleConfiguration = z.object({
   revision: z.number().int().nonnegative(), enabled: z.boolean(), writesApproved: z.boolean(),
   compactSecretaryEnabled: z.boolean(), approvalRef: z.string().min(1).max(1000),
-  monthlyLimitMicroUsd: z.number().int().min(0).max(10_000_000),
+  monthlyLimitMicroUsd: z.number().int().min(0).max(secretaryMariaMonthlyCeiling),
   permissions: z.object({ books: z.boolean(), mail: z.boolean(), operatorQuestions: z.boolean().optional() }).strict().optional(),
 }).strict();
 export function configureDeploymentCycle(s: CrewState, owner: string, raw: unknown) {

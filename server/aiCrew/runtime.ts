@@ -102,7 +102,7 @@ export class CrewRuntime {
           return null;
         }
         const secretaryMonth = task.secretaryReview ? at.slice(0, 7) : undefined;
-        if (secretaryMonth && !secretaryReserve(s, reserve, secretaryMonth)) {
+        if (secretaryMonth && !secretaryReserve(s, reserve, secretaryMonth, at)) {
           task.secretaryReview!.status = "blocked"; task.secretaryReview!.error = "DEPARTMENT_MONTHLY_BUDGET";
           run.status = "discarded"; run.cost = 0; run.completedAt = at;
           log(s, agent.agentId, "secretary_budget_blocked", { taskId: task.id, month: secretaryMonth }, at);
@@ -207,7 +207,7 @@ export class CrewRuntime {
             result.usage.output_tokens * claimed.agent.outputMicroUsdPerToken;
           if (!Number.isSafeInteger(cost) || cost < 0) throw Error("UNVERIFIED_USAGE");
           budget.reserved -= run.reserved!; budget.spent += cost;
-          if (run.secretaryMonth) secretarySettle(s, run.secretaryMonth, run.reserved!, cost);
+          if (run.secretaryMonth) secretarySettle(s, run.secretaryMonth, run.reserved!, cost, this.now().toISOString());
           if (run.testSeriesId) {
             s.testGrant!.reserved -= run.reserved!; s.testGrant!.spent += cost;
           }

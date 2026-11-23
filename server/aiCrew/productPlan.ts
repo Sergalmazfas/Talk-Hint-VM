@@ -38,6 +38,7 @@ export type ProductRequest = {
   status: "running" | "done" | "invalid" | "unknown"; raw?: string; output?: any;
   usage?: Usage; cost?: number; http?: CrewHttp; failure?: string; errorText?: string;
   origin?: "runtime" | "imported-dev"; completedAt?: string;
+  qualityNotes?: { path: string; status: "длинно"; characters: number; message: string }[];
 };
 export type BookSource = { id: string; revision: number; hash: string; updatedAt: string; text: string; url: string };
 export type HeadReport = {
@@ -50,7 +51,7 @@ export type HeadReport = {
 export type ProductSources = { at: string; books: BookSource[]; reports: HeadReport[];
   standards: Partial<Record<Department, { text: string; ref: string }>>;
   competitors: { text: string; ref: string }[]; costs: { text: string; ref: string }[]; unavailable: string[] };
-export type ProductNotice = { id: string; at: string; kind: "rejection" | "evening";
+export type ProductNotice = { id: string; at: string; kind: "rejection" | "evening" | "budget";
   subject: string; body: string; sourceIds: string[]; mail: "draft" | "sending" | "sent" | "unknown"; gmailId?: string;
   proposalId?: string; nextReplyPollAt?: string; replyRecorded?: boolean };
 export type PassportProposal = { id: string; cardKey: string; beforeHash: string; text: string;
@@ -68,7 +69,7 @@ export function emptyProduct(): ProductRuntime {
     sources: { at: "", books: [], reports: [], standards: {}, competitors: [], costs: [], unavailable: ["Источники ещё не прочитаны"] } };
 }
 export const cardKey = (id: string, version: number) => `${id}@${version}`;
-export function registerProductPlan(runtime: ProductRuntime, raw: unknown, at: string, registrationRef: string) {
+export function registerProductPlan(runtime: ProductRuntime, raw: unknown, at: string, registrationRef: string, verifiedBootstrap = false) {
   const p = planInput.parse(raw), key = cardKey(p.planId, p.version), criteriaHash = digest(p);
   const previous = runtime.cards[key];
   if (previous) {
@@ -78,7 +79,10 @@ export function registerProductPlan(runtime: ProductRuntime, raw: unknown, at: s
   if (!registrationRef.trim() || !Number.isFinite(Date.parse(at))) throw Error("PLAN_SOURCE_REQUIRED");
   const older = Object.values(runtime.cards).filter(x => x.planId === p.planId);
   const last = Math.max(0, ...older.map(x => x.version));
-  if (p.version !== last + 1 || Object.keys(runtime.cards).length >= 200) throw Error("PLAN_VERSION_OR_CAPACITY");
+  // A verified pre-Publish receipt can be the first imported version in a fresh
+  // environment. Never invent earlier cards or allow gaps in an existing plan.
+  if ((p.version !== last + 1 && !(verifiedBootstrap && last === 0)) ||
+      Object.keys(runtime.cards).length >= 200) throw Error("PLAN_VERSION_OR_CAPACITY");
   for (const c of older) if (!c.publications.length && c.phase !== "rejected") c.phase = "superseded";
   return runtime.cards[key] = { ...p, key, criteriaHash, registeredAt: at, registrationRef,
     phase: "registered", heads: {}, publications: [] };
@@ -105,12 +109,13 @@ export function packetForCard(c: PlanCard, build: any, at: string): DeployPacket
     status: "гипотеза", ownerAcceptance: null };
   return { ...packet, id: digest([build.commit, build.sourceHash, build.builtAt]), hash: digest(packet) };
 }
-export const planReceiptSchema = (c: PlanCard) => z.object({ version: z.literal(2),
+export const planReceiptSchema = (c: PlanCard, allowLongImportedNote = false) => z.object({ version: z.literal(2),
   criteriaHash: z.literal(c.criteriaHash), hypothesis: z.literal(c.change.hypothesis),
-  assignedDepartments: z.array(z.enum(departments)), note: z.string().min(1).max(700) }).strict();
-export const headReceiptSchema = (c: PlanCard, d: Department) => z.object({ version: z.literal(2),
+  assignedDepartments: z.array(z.enum(departments)),
+  note: allowLongImportedNote ? z.string().min(1) : z.string().min(1).max(700) }).strict();
+export const headReceiptSchema = (c: PlanCard, d: Department, allowLongImportedReason = false) => z.object({ version: z.literal(2),
   criteriaHash: z.literal(c.criteriaHash), department: z.literal(d), accepted: z.boolean(),
-  reason: z.string().min(1).max(700) }).strict();
+  reason: allowLongImportedReason ? z.string().min(1) : z.string().min(1).max(700) }).strict();
 /** Full hash stays in storage; the role sees only the affected departments. */
 export function productCardView(c: PlanCard, department?: Department) {
   const scope = department ? [department] : c.departments;
