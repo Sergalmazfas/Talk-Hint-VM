@@ -3,9 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { configuredProduct, fixtureAt, fixturePlan, fixtureAnswer } from "./productCycle.fixtures";
 import { registerProductPlan } from "./productPlan";
 import { ProductCycle } from "./productCycle";
-import { applyMonthlyTopup } from "./sharedMonthlyBudget";
+import { applyMonthlyTopup, jointMonthlyBudget } from "./sharedMonthlyBudget";
 import { approved682Observation, pin682Calls } from "./approved682Observation";
 import { log } from "./domain";
+import { CREW_SYSTEM } from "./anthropic";
+import { nativeShape } from "../../shared/secretaryCompactReview";
+import { productSnapshot, productQuestionInput, productAnswerSchema } from "./productSnapshot";
 
 function setup() {
   const { m } = configuredProduct(), c = m.state.deploymentCycle!;
@@ -24,6 +27,118 @@ function setup() {
 }
 
 describe("Maria reservation clock and durable deferred evenings — free fixtures", () => {
+  it("waits for observation funding even when an evening fits, then runs the window before both evenings", async () => {
+    const { m, provider, deliverProduct } = setup(), p = m.state.deploymentCycle!.product!;
+    const card = p.cards["682@2"], releaseId = "fixture-priority-release";
+    card.phase = "released"; card.publications.push({ id: releaseId, observedAt: fixtureAt, build: {} });
+    log(m.state, "owner", "approved_682_owner_operation",
+      { receipt: { action: "activate", requestId: "fixture-priority-activation", at: fixtureAt } }, fixtureAt);
+    const calls = ["one", "two", "three"].map((callId, i) => ({
+      callId, releaseId, startedAt: `2026-11-23T19:1${i}:00.000Z`,
+    }));
+    pin682Calls(m.state, calls);
+    p.sources.reports = calls.map((call, i) => ({ ...call, id: call.callId, cardKey: "682@2",
+      department: "secretary", at: `2026-11-23T19:3${i}:00.000Z`, source: `fixture-report:${call.callId}`,
+      qaSource: null, qaAccepted: false, retrospective: false,
+      facts: i !== 2 ? [] : [{ criterionId: "speech-length", status: "не проверено",
+        text: "Фикстурный отчёт: заявлено восемь слов", claimedMaxWords: 8, measuredMaxWords: 19,
+        quote: "длинная фикстурная цитата ".repeat(120), sourceRefs: [call.callId] }] }));
+    // A later report is visible to the evening but cannot replace any pinned call.
+    // Its latest criterion has no discrepancy. The observation still includes the
+    // earlier discrepancy with its full quote, so its actual input bound is larger.
+    // With only three identical source reports, the two reserves would be equal.
+    p.sources.reports.push({ id: "four", callId: "four", releaseId, cardKey: "682@2",
+      department: "secretary", startedAt: "2026-11-23T19:13:00.000Z",
+      at: "2026-11-23T19:33:00.000Z", source: "fixture-report:four",
+      qaSource: null, qaAccepted: false, retrospective: false,
+      facts: [{ criterionId: "speech-length", status: "не проверено", text: "Нового замера нет",
+        sourceRefs: ["four"] }] });
+    const observation = approved682Observation(m.state)!;
+    expect(observation.ready).toBe(true);
+    expect(observation.slots.map(c => c.callId)).toEqual(["one", "two", "three"]);
+    expect(observation.reports.map(r => r.id)).toEqual(["one", "two", "three"]);
+    let clock = "2026-11-24T03:00:00.000Z";
+    const windowProduct = structuredClone(p);
+    windowProduct.sources.reports = observation.reports;
+    const schema = nativeShape(productAnswerSchema), maxTokens = 3400;
+    const reserveFor = (input: string) =>
+      (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schema)) + 4096) * 4 + maxTokens * 4 * 5;
+    const eveningReserve = reserveFor(productQuestionInput(productSnapshot(p, clock)));
+    const observationReserve = reserveFor(productQuestionInput(productSnapshot(windowProduct, clock)));
+    const remaining = eveningReserve;
+    m.state.secretaryBudget!["2026-11"].spent = 20e6 - remaining;
+    expect(jointMonthlyBudget(m.state, "2026-11")!.remaining).toBe(remaining);
+    expect(eveningReserve).toBeLessThanOrEqual(remaining);
+    expect(remaining).toBeLessThan(observationReserve);
+    const cycle = () => new ProductCycle({ store: m, provider, deliverProduct, environment: "production",
+      owner: "owner", now: () => new Date(clock) });
+    const ids = [observation.id, "evening:2026-11-23", "evening:2026-11-24"];
+    const unchangedSecretary = structuredClone(m.state.secretaryBudget);
+    for (const day of ["2026-11-24", "2026-11-25"]) {
+      clock = `${day}T03:00:00.000Z`;
+      for (let repeat = 0; repeat < 3; repeat++) await cycle().tick();
+      expect(provider.message).not.toHaveBeenCalled();
+      expect(Object.keys(m.state.deploymentCycle!.product!.requests)).toEqual([]);
+      expect(jointMonthlyBudget(m.state, "2026-11")!.remaining).toBe(remaining);
+      expect(m.state.deploymentCycle!.budget["2026-11"]).toEqual({ spent: 0, reserved: 0 });
+    }
+    const waiting = m.state.deploymentCycle!.product!;
+    expect(waiting.pendingEvenings).toEqual(["2026-11-23", "2026-11-24"]);
+    const warnings = waiting.notices.filter(n => n.id.startsWith("budget-low:"));
+    const reminders = waiting.notices.filter(n => n.id.startsWith("budget-wait:"));
+    expect(warnings).toHaveLength(1);
+    expect(reminders.map(n => n.id)).toEqual(["budget-wait:2026-11-24", "budget-wait:2026-11-25"]);
+    expect([...warnings, ...reminders].every(n => n.budgetRound === 0 && n.mail === "sent")).toBe(true);
+    expect(new Set(waiting.notices.map(n => n.id)).size).toBe(waiting.notices.length);
+    expect(deliverProduct.mock.calls.map((args: any[]) => args[0].id).sort())
+      .toEqual(waiting.notices.map(n => n.id).sort());
+    expect(applyMonthlyTopup(m.state, warnings[0].id, 20, "gmail:fixture-priority-topup", clock)).toBe(true);
+    const seen: string[] = [], inputs: string[] = [];
+    provider.message.mockImplementation(async (model, input) => {
+      const running = Object.values(m.state.deploymentCycle!.product!.requests).filter(r => r.status === "running");
+      expect(running).toHaveLength(1);
+      const request = running[0];
+      seen.push(request.id); inputs.push(input);
+      expect(Object.keys(m.state.deploymentCycle!.product!.requests)).toEqual(ids.slice(0, seen.length));
+      expect(request).toMatchObject({ kind: seen.length === 1 ? "observation" : "evening",
+        model, input, schema, maxTokens, at: clock });
+      expect(request.reserve).toBe(reserveFor(input));
+      expect(m.state.deploymentCycle!.budget["2026-11"].reserved).toBe(request.reserve);
+      // Distinct claim/completion times prove execution order, not just key order.
+      clock = new Date(Date.parse(clock) + 1000).toISOString();
+      return { model, text: JSON.stringify(fixtureAnswer(JSON.parse(input).snapshot)),
+        usage: { input_tokens: 10, output_tokens: 10 } };
+    });
+    clock = "2026-11-25T03:01:00.000Z";
+    for (let tick = 0; tick < 6; tick++) {
+      await cycle().tick();
+      clock = new Date(Date.parse(clock) + 1000).toISOString();
+    }
+    const after = m.state.deploymentCycle!.product!, requests = ids.map(id => after.requests[id]);
+    expect(seen).toEqual(ids);
+    expect(provider.message).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(inputs[0]).snapshot.reports.map((r: any) => r.id)).toEqual(["one", "two", "three"]);
+    expect(inputs.slice(1).every(input => JSON.parse(input).snapshot.reports.length === 4)).toBe(true);
+    expect(Object.keys(after.requests)).toEqual(ids);
+    for (let i = 0; i < requests.length; i++) {
+      expect(requests[i]).toMatchObject({ status: "done", cost: 240, usage: { input_tokens: 10, output_tokens: 10 } });
+      expect(Date.parse(requests[i].at)).toBeLessThan(Date.parse(requests[i].completedAt!));
+      if (i) expect(Date.parse(requests[i - 1].completedAt!)).toBeLessThan(Date.parse(requests[i].at));
+      expect(after.notices.filter(n => n.id === ids[i])).toHaveLength(1);
+      expect(after.notices.find(n => n.id === ids[i])!.mail).toBe("sent");
+    }
+    expect(deliverProduct.mock.calls.filter((args: any[]) =>
+      ["observation", "evening"].includes(args[0].kind)).map((args: any[]) => args[0].id)).toEqual(ids);
+    expect(m.state.deploymentCycle!.budget["2026-11"]).toEqual({ spent: 720, reserved: 0 });
+    expect(m.state.secretaryBudget).toEqual(unchangedSecretary);
+    expect(Object.values(m.state.budget).reduce((total, b) => total + b.spent, 0)).toBe(720);
+    expect(Object.values(m.state.budget).every(b => b.reserved === 0)).toBe(true);
+    expect(m.state.sharedMonthlyTopups!["2026-11"]).toHaveLength(1);
+    expect(after.pendingEvenings).toEqual([]);
+    console.info("682 free priority fixture", JSON.stringify({ eveningReserve, remaining, observationReserve,
+      requests: requests.map(r => ({ id: r.id, at: r.at, completedAt: r.completedAt, cost: r.cost })) }));
+  });
+
   it("persists both evenings before an unfunded ready observation, then completes all three exactly once", async () => {
     const { m, provider, deliverProduct } = setup(), p = m.state.deploymentCycle!.product!;
     const card = p.cards["682@2"], releaseId = "fixture-release", activationId = "fixture-activation";

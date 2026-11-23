@@ -6081,3 +6081,17 @@ mtime_ms = 1795473159926
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2fbe12de-a67d-4d74-a4f3-ae6b10886411/e790f198-189d-41df-a4d3-e530019a338e"
 storage_version_token = "1795473175090022"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lwuXuIZToPLe7TkAeBlX9"
+uri = "file://generated-artifacts/TalkHint_682_QueueAudit_EveningPriority_f4ffed02_Claude.zip"
+type = "unspecified"
+title = "682 — аудит очереди и тест приоритета итога"
+description = "Для Claude: README с путями очереди и планом защиты, test-only patch от f4ffed02, 621 passed / 7 skipped, production read-only, tsc/build и SHA256SUMS. Без Publish и активации."
+logical_id = "96c3a9ce-65db-4d9a-b8f0-cc03f97e3c2e"
+content_hash = "sha256:6ed59eddb0b3fd029b0a9914ba096810ab3afcd7afd954f61faa7f60c4648b0c"
+size = 53241
+mtime_ms = 1795475590110
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/96c3a9ce-65db-4d9a-b8f0-cc03f97e3c2e/c63e6930-f2cd-4d25-8b11-00b19d95a603"
+storage_version_token = "1795475598934219"
+content_type = "application/octet-stream"
