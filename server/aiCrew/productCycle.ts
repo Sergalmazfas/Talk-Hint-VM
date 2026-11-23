@@ -60,9 +60,10 @@ export class ProductCycle {
   async execute(id: string, role: ProductRequest["role"], kind: ProductRequest["kind"], input: string,
     schema: unknown, maxTokens: number, validate: (value: any) => string[], cardKey?: string) {
     if (!this.allowedEnvironment()) throw Error("PRODUCT_DEV_MODEL_CALL_NOT_APPROVED");
-    const at = this.at(), model = role === "head-product" ? MARIA_AGENT.modelId : "claude-sonnet-5-5";
+    const model = role === "head-product" ? MARIA_AGENT.modelId : "claude-sonnet-5-5";
     const rate = role === "head-product" ? 4 : 2;
     const claim = await this.o.store.change(s => {
+      const at = this.at();
       const c = s.deploymentCycle!, p = c.product!;
       const sharedMonthly = role !== "product-manager-specialist" && monthlyOnly(s);
       if (this.o.owner && c.ownerId !== this.o.owner) throw Error("CYCLE_OWNER_MISMATCH");
@@ -85,7 +86,10 @@ export class ProductCycle {
       queueMonthlyBudgetWarning(s, month, at);
       const r: ProductRequest = { id, role, kind, cardKey, at, model, input, schema, maxTokens, reserve, day, month,
         status: "running", epoch: s.control.epoch, generation: c.generation };
-      p.requests[id] = r; return { request: structuredClone(r) };
+      p.requests[id] = r;
+      if (kind === "evening" && p.pendingEvenings)
+        p.pendingEvenings = p.pendingEvenings.filter(day => `evening:${day}` !== id);
+      return { request: structuredClone(r) };
     });
     if ("prior" in claim) return claim.prior!;
     if ("waiting" in claim) throw Error("PRODUCT_BUDGET_NOT_RESERVED");
@@ -136,7 +140,7 @@ export class ProductCycle {
           // this cycle. A summary proposal also needs BOTH current source books.
           if (key && book && (key !== "682@2" || kind !== "question" && secretaryBook)) {
             const p = c.product!, text = value.passportProposal;
-            const candidate = { id: "", cardKey: key, beforeHash: book.hash, text, at, sourceRefs: value.sourceIds,
+            const candidate = { id: "", cardKey: key, beforeHash: book.hash, text, at: r.at, sourceRefs: value.sourceIds,
               ...(key === "682@2" ? { criteriaHash: p.cards[key].criteriaHash,
                 snapshotHash: value.snapshotHash, secretaryBookBeforeHash: secretaryBook.hash } : {}) };
             candidate.id = key === "682@2" ? approved682ProposalHash(candidate) :
@@ -249,8 +253,16 @@ export class ProductCycle {
       }
       const activeCards = Object.values(p.cards).filter(c => ["accepted", "released"].includes(c.phase));
       const due = activeCards.length ? eveningDue(at, activeCards.map(c => c.registeredAt).sort()[0]) : null;
-      const id = `evening:${due}`;
-      if (due && !p.requests[id]) {
+      const pending = await this.o.store.change(s => {
+        const product = s.deploymentCycle!.product!;
+        const days = product.pendingEvenings ??= [];
+        if (due && !product.requests[`evening:${due}`] && !days.includes(due)) days.push(due);
+        // A durable paid attempt (including invalid/unknown) must never be retried.
+        product.pendingEvenings = days.filter(day => !product.requests[`evening:${day}`]).sort();
+        return activeCards.length ? product.pendingEvenings[0] : undefined;
+      });
+      const id = `evening:${pending}`;
+      if (pending) {
         const snapshot = productSnapshot(p, at);
         const result = await this.execute(id, "head-product", "evening", productQuestionInput(snapshot),
           nativeShape(productAnswerSchema), 3400, value => productAnswerFailures(value, snapshot));
@@ -260,7 +272,7 @@ export class ProductCycle {
           const proposal = proposals.length === 1 ? proposals[0] : null;
           const failures = this.pendingFailures(s);
           if (!r.notices.some(n => n.id === id)) r.notices.push({ id, at, kind: "evening", subject: "Мария · состояние продукта",
-            body: `Сверка за ${due}; выполнена ${at}.\n${eveningLetter(result.output)}` +
+            body: `Сверка за ${pending}; выполнена ${at}.\n${eveningLetter(result.output)}` +
               "\n" + failures.map(f => f.line).join("\n") +
               (proposal ? proposalDecisionText(proposal) : ""),
             failureIds: failures.map(f => f.id),

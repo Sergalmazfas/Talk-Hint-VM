@@ -46,7 +46,16 @@ export class CrewRuntime {
           (!s.control.testSeriesId ||
           s.tasks.find(t => t.id === r.taskId)?.testSeriesId === s.control.testSeriesId))) {
           const task = s.tasks.find(t => t.id === run.taskId), agent = s.agents.find(a => a.agentId === run.agentId);
-          if (!task || task.closed || task.phase !== "analysis" || !agent) return null;
+          const discard = (reason: string) => {
+            run.status = "discarded"; run.cost = 0; run.completedAt = at;
+            log(s, run.agentId, "run_discarded_without_execution", {
+              taskId: run.taskId, runId: run.id, costMicroUsd: 0, reason,
+            }, at);
+          };
+          if (!task) { discard("TASK_NOT_FOUND"); continue; }
+          if (task.closed) { discard("TASK_CLOSED"); continue; }
+          if (task.phase !== "analysis") { discard("TASK_NOT_ANALYSIS"); continue; }
+          if (!agent) { discard("AGENT_NOT_FOUND"); continue; }
           const department = task.secretaryReview ? "secretary" :
             task.hintPilot || HINT_AGENTS.some(a => a.agentId === agent.agentId) ? "hint" : `agent:${agent.agentId}`;
           if (blockedDepartments.has(department)) continue;
@@ -68,7 +77,7 @@ export class CrewRuntime {
           const input = secretaryPrepared ?? (task.hintPilot ? pilotInput(s, task, agent.agentId, agent.modelId) : JSON.stringify({ title: task.title, problem: task.steps[0].note,
             analysis: task.steps.filter(x => x.phase === "analysis").at(-1)?.note }));
           if (Buffer.byteLength(input, "utf8") > (task.secretaryReview ? 128000 : task.hintPilot ? 48000 : 16000)) {
-            if (!task.secretaryReview) throw Error("TASK_TOO_LARGE");
+            if (!task.secretaryReview) { discard("TASK_TOO_LARGE"); continue; }
             task.secretaryReview.status = "blocked"; task.secretaryReview.error = "SECRETARY_INPUT_TOO_LARGE";
             run.status = "discarded"; run.cost = 0; run.completedAt = at;
             log(s, agent.agentId, "secretary_input_too_large", { taskId: task.id, runId: run.id }, at);
@@ -93,7 +102,7 @@ export class CrewRuntime {
             (nativeTeam || canComplete ? 64000 + 4096 : 0)) *
             agent.inputMicroUsdPerToken + (nativeTeam ? maxTokens + 2400 : maxTokens * (canComplete ? 3 : 1)) *
             agent.outputMicroUsdPerToken;
-          if (!Number.isSafeInteger(reserve) || reserve <= 0) throw Error("UNPRICED_AGENT");
+          if (!Number.isSafeInteger(reserve) || reserve <= 0) { discard("UNPRICED_AGENT"); continue; }
           const day = at.slice(0, 10), b = s.budget[day] ??= { spent: 0, reserved: 0 };
           if (series && s.testGrant!.spent + s.testGrant!.reserved + reserve > s.testGrant!.limit) {
             stopTest(s, at, "series_budget_exhausted"); return null;

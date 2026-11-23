@@ -37,6 +37,34 @@ function setup() {
   return { m, provider, runtime, hint, secretary };
 }
 describe("budget-aware queue selection — fixture provider only", () => {
+  it.each(["TASK_NOT_FOUND", "TASK_CLOSED", "TASK_NOT_ANALYSIS", "AGENT_NOT_FOUND",
+    "TASK_TOO_LARGE", "UNPRICED_AGENT"])
+  ("discards a bad queue head (%s) at zero cost and runs Secretary in the same tick", async reason => {
+    const { m, provider, runtime, hint, secretary } = setup();
+    const bad = hint("bad-head"), next = secretary("secretary-after-bad-head");
+    const task = m.state.tasks.find(t => t.id === bad.taskId)!;
+    if (reason === "TASK_NOT_FOUND") m.state.tasks = m.state.tasks.filter(t => t.id !== task.id);
+    if (reason === "TASK_CLOSED") task.closed = true;
+    if (reason === "TASK_NOT_ANALYSIS") task.phase = "code";
+    if (reason === "AGENT_NOT_FOUND") m.state.agents = m.state.agents.filter(a => a.agentId !== bad.agentId);
+    if (reason === "TASK_TOO_LARGE") task.steps[0].note = "x".repeat(16001);
+    if (reason === "UNPRICED_AGENT") {
+      const agent = m.state.agents.find(a => a.agentId === bad.agentId)!;
+      agent.inputMicroUsdPerToken = 0; agent.outputMicroUsdPerToken = 0;
+    }
+    await runtime().tick();
+    expect(provider.message).toHaveBeenCalledTimes(1);
+    const discarded = m.state.runs.find(r => r.id === bad.id)!;
+    expect(discarded).toMatchObject({ status: "discarded", cost: 0, completedAt: fixtureAt });
+    expect(discarded.reserved).toBeUndefined();
+    expect(discarded.usage).toBeUndefined();
+    expect(m.state.journal.find(e => e.kind === "run_discarded_without_execution" &&
+      (e.detail as any).runId === bad.id)).toMatchObject({
+      detail: { runId: bad.id, taskId: bad.taskId, reason, costMicroUsd: 0 },
+    });
+    expect(m.state.journal.filter(e => e.kind === "run_reserved").map(e => (e.detail as any).runId))
+      .toEqual([next.id]);
+  });
   it.each([{ daily: 0, spent: 0 }, { daily: 1, spent: 0 }, { daily: 1e6, spent: 1e6 }])
   ("skips the first Hint blocked by daily limit $daily / spent $spent and runs Secretary", async ({ daily, spent }) => {
     const { m, provider, runtime, hint, secretary } = setup();

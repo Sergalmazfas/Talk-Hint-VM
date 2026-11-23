@@ -64,6 +64,8 @@ export type PassportProposal = { id: string; cardKey: string; beforeHash: string
 export type ProductRuntime = {
   observation682?: { activationId: string; slots: { callId: string; startedAt: string; releaseId: string }[]; sealed: boolean };
   version: 2; cards: Record<string, PlanCard>; requests: Record<string, ProductRequest>;
+  // Due summaries waiting for funding, not paid attempts. Survives day changes/restarts.
+  pendingEvenings?: string[];
   notices: ProductNotice[]; sources: ProductSources; seenPublications: string[];
   proposals: PassportProposal[]; receipts: Record<string, unknown>;
   // Legacy writesApproved is deliberately NOT a permission for this flow.
