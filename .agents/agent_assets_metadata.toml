@@ -5941,3 +5941,17 @@ mtime_ms = 1795451274232
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f283c839-0eb2-4495-85ec-1ec1bc6efef6/056222c5-27b4-4ee5-bb69-4fb01ab08470"
 storage_version_token = "1795451305835615"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "w94KdFzdAkF1VskBSfNTC"
+uri = "file://generated-artifacts/post-publish-682-v16/result.json"
+type = "unspecified"
+title = "Квитанция v16 и проверка production"
+description = "Ревизия 1340 → 1343; архив и текущий паспорт перечитаны, оба SHA совпали. Регистрация и запуск цикла заблокированы отсутствием штатного служебного доступа."
+logical_id = "3b1ff9ce-6390-4356-9898-67b370be457b"
+content_hash = "sha256:fce3536bb7090e4068a5d9528f193fda0e3ad4911d151702a5356abe73afe923"
+size = 1409
+mtime_ms = 1795454974224
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3b1ff9ce-6390-4356-9898-67b370be457b/0086b802-a95e-460f-b31a-82380a69d852"
+storage_version_token = "1795454974955625"
+content_type = "application/octet-stream"
