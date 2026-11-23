@@ -134,6 +134,8 @@ describe("Maria reservation clock and durable deferred evenings — free fixture
     expect(Object.values(m.state.budget).reduce((total, b) => total + b.spent, 0)).toBe(720);
     expect(Object.values(m.state.budget).every(b => b.reserved === 0)).toBe(true);
     expect(m.state.sharedMonthlyTopups!["2026-11"]).toHaveLength(1);
+    expect(after.observation682!.slots).toEqual(calls);
+    expect(after.observation682!.sealed).toBe(true);
     expect(after.pendingEvenings).toEqual([]);
     console.info("682 free priority fixture", JSON.stringify({ eveningReserve, remaining, observationReserve,
       requests: requests.map(r => ({ id: r.id, at: r.at, completedAt: r.completedAt, cost: r.cost })) }));
