@@ -5773,3 +5773,17 @@ mtime_ms = 1795405365240
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb3e5753-61a0-4ded-8a36-bea7f5609000/7874e913-7678-4dce-a15c-d1ab3fa88afb"
 storage_version_token = "1795405375233531"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "LdTlA262vfmrHmngYc9hL"
+uri = "file://generated-artifacts/secretary-team-audit/secretary-team-mcdonalds-2026-11-23-0147UTC.zip"
+type = "unspecified"
+title = "Команда Секретаря — полный экспорт разбора McDonald’s"
+description = "Скачать ZIP: роли, полные инструкции и схемы, дословные сохранённые ответы, происхождение 21 пункта и исходники production. Только чтение, без Publish и платных вызовов. Содержит частные материалы звонка."
+logical_id = "c5204512-3411-422e-aca2-302f1bbf543c"
+content_hash = "sha256:a8a3dd91bebaee1c1cf875c7ad68b7c3f591358c53c763f145d4cf596b421a81"
+size = 339317
+mtime_ms = 1795406162568
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c5204512-3411-422e-aca2-302f1bbf543c/f49af9db-f7a0-453e-b19e-11f3ada7dd2e"
+storage_version_token = "1795406177863553"
+content_type = "application/octet-stream"
