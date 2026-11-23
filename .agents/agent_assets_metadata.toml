@@ -6067,3 +6067,17 @@ mtime_ms = 1795472262523
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/78b5fac8-50c2-4496-9cc1-a8c2da04ec6b/09dfa4ab-8e6b-4339-8e32-343c747df518"
 storage_version_token = "1795472281207433"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "_96J_A02YA0YZlOmpvXJP"
+uri = "file://generated-artifacts/TalkHint_682_Evening_Recovery_f4ffed02_Claude.zip"
+type = "unspecified"
+title = "682 — сохранение вечеров и восстановление письма"
+description = "ZIP для Claude: кандидат f4ffed02, patch от ac2f86c5, исходники, tests.json (620 passed / 7 skipped / 0 failed), логи, риски/откат и SHA256SUMS."
+logical_id = "2fbe12de-a67d-4d74-a4f3-ae6b10886411"
+content_hash = "sha256:c09b8ef1000a4d83e2e7d81ed60d761881b09ac7b106a37ae180426e968bffa0"
+size = 65514
+mtime_ms = 1795473159926
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2fbe12de-a67d-4d74-a4f3-ae6b10886411/e790f198-189d-41df-a4d3-e530019a338e"
+storage_version_token = "1795473175090022"
+content_type = "application/octet-stream"
