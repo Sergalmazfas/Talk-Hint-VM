@@ -5997,3 +5997,17 @@ mtime_ms = 1795458241475
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dd8bb384-3900-47f0-aa46-6063b6692fb7/95888997-663f-463f-b6cd-6fbf31093b51"
 storage_version_token = "1795458364788406"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "LqX4VrES3Z0C2cuVUX79-"
+uri = "file://generated-artifacts/talkhint-monthly-budget-dev.zip"
+type = "unspecified"
+title = "Месячный бюджет — Dev-пакет для проверки"
+description = "Отчёт, diff, SHA коммита, результаты 586 тестов, сборка, риски и откат. Без платных вызовов."
+logical_id = "2cf521ed-df63-48bf-92db-ad09a4758899"
+content_hash = "sha256:ef5467bb159811afc71e7ac183e5ebd7084df17b80e857095653cf646f43794a"
+size = 121900
+mtime_ms = 1795460797382
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2cf521ed-df63-48bf-92db-ad09a4758899/bca4e88c-3de4-41f7-b418-acf96fcdf7e3"
+storage_version_token = "1795460817127714"
+content_type = "application/octet-stream"
