@@ -32,7 +32,7 @@ export const compactLetterSchema = z.object({
   version: z.literal(3),
   learned: z.array(z.object({ text, ...citation }).strict()).length(3),
   broken: z.object({ text, ...citation }).strict(),
-  improvement: z.object({ id: z.string().regex(/^[A-Z0-9_.-]{1,80}$/), text, ...citation }).strict().nullable(),
+  improvement: z.object({ id: z.string().trim().toUpperCase().regex(/^[A-Z0-9_.-]{1,80}$/), text, ...citation }).strict().nullable(),
   planFact: z.array(z.object({
     expectation: text, fact: text, status: z.enum(["сработало", "не сработало", "не проверено"]),
     ...citation,
@@ -73,5 +73,5 @@ export function compactMailLines(t: any): string[] {
   const s = parsed.data, line = (v: string) => v.replace(/[\r\n]+/g, " ");
   return [...s.learned.map(r => `Что узнали: ${line(r.text)}${t.confirmed ? "" : " (не подтверждено проверкой)"}`),
     `Где сломалось: ${t.confirmed ? "" : "QA не подтвердила; "}${line(s.broken.text)}`,
-    `Одно улучшение: ${s.improvement ? `${s.improvement.id} — да/нет: ${line(s.improvement.text)}` : "нет доказательного предложения"}`];
+    `Одно улучшение: ${s.improvement ? `${s.improvement.id} — да/нет: ${line(s.improvement.text)}` : "нового нет"}`];
 }

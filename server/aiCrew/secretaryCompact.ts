@@ -3,6 +3,7 @@ import { intakeForSource, teamIntakeInput } from "../../shared/teamReview";
 import type { SecretaryReview, SecretaryEvidence } from "./secretaryReview";
 import type { CrewState } from "./domain";
 import { speechAudit } from "./secretarySpeechAudit";
+import { numberedTranscript, conditionalAnswerContexts, losesAnswerCondition, repeatsCurrentStandard } from "./secretaryEvidenceRules";
 
 export function compactIntakeInput(e: SecretaryEvidence) {
   const source = e.intakeSource;
@@ -34,7 +35,8 @@ export function compactInput(s: CrewState, p: SecretaryReview, taskId: string) {
     retrospective: p.evidence.retrospective ?? null,
     ownerCharacter: p.characters[({ author: "secretary-lab-engineer", review: "secretary-qa",
       summary: "secretary-project-head" } as any)[p.status]],
-    evidence: { points: p.evidence.points, pointKinds: p.evidence.pointKinds, transcript: p.evidence.transcript,
+    evidence: { points: p.evidence.points, pointKinds: p.evidence.pointKinds, transcript: numberedTranscript(p.evidence),
+      conditionalAnswers: conditionalAnswerContexts(p.evidence), currentReviewCard: p.evidence.currentReviewCard ?? null,
       intakeSource: { entry: p.evidence.intakeSource?.entry ?? null, plan: p.evidence.intakeSource?.plan ?? null },
       lineEnd: p.evidence.lineEnd ?? null },
     audit: p.evidence.speechAudit, intake: p.evidence.teamIntake?.output,
@@ -44,6 +46,7 @@ export function compactInput(s: CrewState, p: SecretaryReview, taskId: string) {
 Проверь применимые publishedExpectations по своей роли; Сева связывает их с planFact.
 Нет привязки к опубликованному пакету или retrospective=true — не объявляй это эффектом нового выпуска.
 Лёва: points сохраняют все индексы/виды. SAY закрывается цитатой secretary, ASK — ответом guest; неизвестное не закрывать.
+turn — явный номер turn из полной смешанной расшифровки, НЕ номер пункта плана, НЕ номер реплики только Кати. Цитату сверяй именно с этой строкой; сдвиг не исправляй догадкой.
 Пропущен вопрос/нет факта: turn=-1, quote="", status=не проверено или не спрошен с объяснением; не выдумывай цитату.
 Действия Лёвы: 1) все пункты плана 2) длина только из audit 3) естественно/нудно/не проверено с цитатой самой длинной реплики 4) рамка и предшествующий вопрос.
 boundary: нарушение только при taskFrame, точном boundaryQuote и полной цитате secretary. Без рамки — не проверено, не гипотеза нарушения.
@@ -51,6 +54,8 @@ boundary: нарушение только при taskFrame, точном boundar
 Для утверждения по плану нужны planPath и planQuote (точный текст значения, для отсутствующего поля пустая строка). Для транскрипта — turn/quote.
 metric — только {turn,words} из audit или null. Модель не считает слова. Если источник/действие не проверены — confirmed=null и причина.
 Сева: learned ровно три подтверждённых факта, broken одна строка, improvement максимум одно доказательное предложение ID — да/нет.
+Улучшение должно быть НОВЫМ: нельзя повторять hypothesis, after, checks или критерии currentReviewCard. До 8 слов, день визита и рамка уже в текущей гипотезе — не новое улучшение. Если нового нет — improvement=null, честно «нового нет»; не выдумывай ради количества.
+Короткий Yes/No относится к предшествующему вопросу. conditionalAnswers содержит его условие: Yes на «если кейс оставили» НЕ означает «кейс на месте». В learned и planFact условие обязательно передай («Если ...»); наличие предмета/успех без прямого подтверждения — не проверено.
 planFact: ожидание → факт, а не техническое соединение = успех. QA не подтвердила — не скрывай. Решение владельца ещё не дано.
 Цитаты — дословно, индексы с нуля. Непроверенный факт: turn=-1, quote="", текст начинается "Не проверено"/"Неизвестно"/"Не подтверждено".
 Никакого идеального диалога, гипотетических unanswered, длинной склейки, моделей/инструментов/платежей, самоприёмки.
@@ -107,6 +112,9 @@ export function compactFailures(stage: string, raw: unknown, e: SecretaryEvidenc
         failures.push("SUMMARY_CITATION_INVALID");
     }
     if (x.improvement && !cite(x.improvement)) failures.push("IMPROVEMENT_EVIDENCE_REQUIRED");
+    if (x.improvement && repeatsCurrentStandard(x.improvement, e)) failures.push("IMPROVEMENT_REPEATS_CURRENT_STANDARD");
+    for (const r of [...x.learned, ...x.planFact.map((f: any) => ({ ...f, text: f.fact }))])
+      if (losesAnswerCondition(r, e)) failures.push("CONDITIONAL_ANSWER_LOST");
   }
   return Array.from(new Set(failures));
 }

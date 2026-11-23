@@ -21,6 +21,7 @@ export const SECRETARY_AGENTS = [
 ] as const;
 export type SecretaryEvidence = {
   reviewVersion?: 3;
+  currentReviewCard?: { key: string; criteria: { id: string; text: string }[] };
   retrospective?: boolean;
   deploymentAssignment?: Pick<import("./deployPacket").DeployPacket, "id" | "hash" | "createdAt" | "change">;
   speechAudit?: import("./secretarySpeechAudit").SpeechAudit;

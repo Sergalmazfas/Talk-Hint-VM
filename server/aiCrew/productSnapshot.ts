@@ -92,10 +92,11 @@ export function productAnswerFailures(output: unknown, s: ProductSnapshot) {
   if (!parsed.success) return ["PRODUCT_OUTPUT_SCHEMA_INVALID"];
   const o = parsed.data, errors: string[] = [];
   if (o.snapshotHash !== s.hash) errors.push("STALE_PRODUCT_SNAPSHOT");
-  if (o.course !== (s.goal?.text ?? "нет данных")) errors.push("OWNER_COURSE_CHANGED");
-  if (o.currentSecretaryStandard !== (s.currentStandards.secretary?.text ?? "нет данных")) errors.push("STANDARD_INVENTED");
-  if (o.hypothesis !== (s.cards.at(-1)?.hypothesis ?? "нет данных")) errors.push("HYPOTHESIS_CHANGED");
-  if (!s.competitors.length && o.competitors !== "нет данных" || !s.costs.length && o.costs !== "нет данных")
+  const fold = (value: string) => value.toLocaleLowerCase("ru");
+  if (fold(o.course) !== fold(s.goal?.text ?? "нет данных")) errors.push("OWNER_COURSE_CHANGED");
+  if (fold(o.currentSecretaryStandard) !== fold(s.currentStandards.secretary?.text ?? "нет данных")) errors.push("STANDARD_INVENTED");
+  if (fold(o.hypothesis) !== fold(s.cards.at(-1)?.hypothesis ?? "нет данных")) errors.push("HYPOTHESIS_CHANGED");
+  if (!s.competitors.length && fold(o.competitors) !== "нет данных" || !s.costs.length && fold(o.costs) !== "нет данных")
     errors.push("MARKET_OR_COST_INVENTED");
   if (s.discrepancies.length && !s.discrepancies.every(d =>
     o.evidenceAnswer.includes(String(d.claimed)) && o.evidenceAnswer.includes(String(d.measured))) ||
@@ -113,7 +114,7 @@ export function productAnswerFailures(output: unknown, s: ProductSnapshot) {
   }
   if (s.stale && !/устар|нет свеж|не.?обнов/i.test(o.ownerAnswer)) errors.push("STALE_NOT_DISCLOSED");
   if (!/завтра/i.test(o.ownerAnswer) || !/гипотез/i.test(o.standardAnswer) ||
-    s.goal && !o.ownerAnswer.includes(s.goal.text)) errors.push("QUESTION_NOT_ANSWERED");
+    s.goal && !fold(o.ownerAnswer).includes(fold(s.goal.text))) errors.push("QUESTION_NOT_ANSWERED");
   return errors;
 }
 export function productQuestionInput(s: ProductSnapshot, question?: { caller: string; text: string }) {

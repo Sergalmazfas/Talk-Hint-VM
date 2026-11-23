@@ -15,6 +15,7 @@ import { runTeamStage, type StageResult } from "./teamStage";
 import { intakeJsonSchema, intakeForSource, teamIntakeInput, teamReviewConfirmed } from "../../shared/teamReview";
 import { knownIntakeOrigin, professionCardFromProfile } from "../../shared/taskIntake";
 import { attachSpeechAudit, compactIntakeInput, compactIntakeValidator, compactMailLines } from "./secretaryCompact";
+import { normalizeCompactLetter } from "./secretaryEvidenceRules";
 import { assignedDeployment } from "./deployPacket";
 
 /** Per-call, not first-five-only; receipt lives with the task, not a prunable journal row. */
@@ -120,7 +121,14 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       if (state.deploymentCycle?.compactSecretaryEnabled && process.env.SECRETARY_COMPACT_REVIEW_ENABLED !== "false") {
         attachSpeechAudit(evidence, ownerNamesFromPlan(evidence));
         const packet = assignedDeployment(state.deploymentCycle, call);
-        if (packet) evidence.deploymentAssignment = { id: packet.id, hash: packet.hash, createdAt: packet.createdAt, change: packet.change };
+        if (packet) {
+          evidence.deploymentAssignment = { id: packet.id, hash: packet.hash, createdAt: packet.createdAt, change: packet.change };
+          const ref = packet.change.planRef;
+          const card = ref ? state.deploymentCycle?.product?.cards[`${ref.planId}@${ref.version}`] : null;
+          if (card && card.criteriaHash === ref?.criteriaHash) evidence.currentReviewCard = {
+            key: card.key, criteria: card.criteria.filter(c => c.department === "secretary").map(c => ({ id: c.id, text: c.text })),
+          };
+        }
       }
       const intake = await dependencies.intake(evidence.reviewVersion === 3 ? compactIntakeInput(evidence) :
         teamIntakeInput("secretary", evidence.intakeSource),
@@ -210,7 +218,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   try { review = JSON.parse(doc(p.reviewId) ?? "null"); } catch {}
   if (p.evidence.reviewVersion === 3) {
     const team = { version: 3, intake: p.evidence.teamIntake?.output ?? null, author, qa: review,
-      letter: p.error ? null : summary, confirmed: p.verdict === "confirmed" && !p.error,
+      letter: p.error ? null : normalizeCompactLetter(summary), confirmed: p.verdict === "confirmed" && !p.error,
       codeAudit: p.evidence.speechAudit, validationFailures: p.validationFailures,
       ownerDecision: null, historicalReplay: p.evidence.retrospective === true,
       deploymentAssignmentId: p.evidence.deploymentAssignment?.id ?? null, retrospective: p.evidence.retrospective === true };

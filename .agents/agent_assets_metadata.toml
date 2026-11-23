@@ -5885,3 +5885,17 @@ mtime_ms = 1795444693491
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2d600984-01c1-4e06-a717-428027a71770/8032224d-1960-4f65-a3a5-d67fe67e678e"
 storage_version_token = "1795444720115978"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "QADjJTXkFp8lqVfKZvQPD"
+uri = "file://generated-artifacts/talkhint-passport-v16-dev-682-corrections.zip"
+type = "unspecified"
+title = "Паспорт v16 — черновик и Dev-исправления 682"
+description = "Начните с READ-FIRST.md: паспорт v15 before, v16 after (только черновик), сведения о production/Dev, пять исправлений, 132 теста и план одного будущего Publish. Круг Марии не активирован, new-country и production не изменены."
+logical_id = "e8742bd6-fb4e-42b5-93d2-f13fe9582084"
+content_hash = "sha256:e8e3aa49273667cc1e087729966c7bf29f4f962c31e812606b0df5336e796fde"
+size = 126587
+mtime_ms = 1795446400339
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e8742bd6-fb4e-42b5-93d2-f13fe9582084/484eba71-4806-4036-a398-a85e9e25f2cc"
+storage_version_token = "1795446407340195"
+content_type = "application/octet-stream"
