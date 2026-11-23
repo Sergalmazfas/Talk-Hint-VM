@@ -8,7 +8,10 @@ import { emptyProduct, registerProductPlan } from "./productPlan";
 import { exportProductBootstrap } from "./productBootstrap";
 import { productHash } from "./productHash";
 import { ProductCycle } from "./productCycle";
-import { approved682Observation } from "./approved682Observation";
+import { approved682Observation, pin682Calls } from "./approved682Observation";
+import { bindDeploymentCycle } from "./deploymentBinding";
+import { productBookDocumentId } from "../../shared/productBook";
+import { approved682Envelope } from "../../script/approved-682-owner.mjs";
 
 const originalPin = approved682.envelopeHash;
 const at = "2026-11-23T19:00:00.000Z";
@@ -63,13 +66,26 @@ describe("fixed owner operation for 682@2 (free synthetic proof)", () => {
     expect(originalPin).toBe("3a5208720f63a1c428e24bb38ee3fc819cd32f5abe42f472af6ca7a0accba45f");
     expect(approved682.criteriaHash).toBe("bdf5cebcb20d019c323ab907f4ab2062cadd92e9fd9c5889cf81addc2a2f1048");
   });
+  it("imports the exact shipped real Dev proof on an isolated store without repaying or reopening it", async () => {
+    const f = fixture(), envelope = await approved682Envelope();
+    Object.assign(approved682, { envelopeHash: originalPin }); f.input.envelope = envelope;
+    const before = structuredClone(f.m.state.secretaryBudget);
+    const result = await f.run();
+    expect(result.receipt.books).toBe(true); expect(result.receipt.operatorQuestions).toBe(true);
+    expect(f.m.state.secretaryBudget).toEqual(before);
+    expect(Object.values(f.m.state.deploymentCycle!.product!.requests).map(r => r.raw))
+      .toEqual(envelope.receipts.map((r: any) => r.raw));
+    expect(f.m.state.deploymentCycle!.budget["2026-11"] ?? { spent: 0, reserved: 0 }).toMatchObject({ spent: 0, reserved: 0 });
+    await f.run(); expect(f.m.state.revision).toBe(1);
+  });
   it("imports receipts and enables only Secretary/Maria, preserving every ledger and hold", async () => {
     const f = fixture(), money = structuredClone(f.m.state.secretaryBudget);
     const r = await f.run(), c = f.m.state.deploymentCycle!, p = c.product!;
     expect(r.receipt).toMatchObject({ revisionBefore: 0, revisionAfter: 1, chargedByOperation: false,
-      monthlyLimitMicroUsd: 20_000_000, mail: true, books: false, operatorQuestions: false });
+      monthlyLimitMicroUsd: 20_000_000, mail: true, books: true, operatorQuestions: true });
     expect(c.enabled).toBe(true); expect(c.writesApproved).toBe(false);
     expect(c.compactSecretaryEnabled).toBe(true);
+    expect(p.permissions).toEqual({ books: true, mail: true, operatorQuestions: true });
     expect(p.cards["682@2"].phase).toBe("released");
     expect(Object.keys(p.cards)).toEqual(["682@2"]);
     expect(Object.values(p.requests).map(r => r.origin)).toEqual(["imported-dev", "imported-dev"]);
@@ -186,8 +202,11 @@ describe("three real-call observation window", () => {
     const p = f.m.state.deploymentCycle!.product!, releaseId = p.cards["682@2"].publications[0].id;
     p.sources = fixtureSources();
     const report = (id: string, extra: any = {}) => ({ id, cardKey: "682@2", department: "secretary" as const,
+      callId: id, startedAt: "2026-11-23T19:10:00.000Z",
       at: "2026-11-23T19:30:00.000Z", releaseId, source: `protected-call-report:${id}`,
       qaSource: null, qaAccepted: false, retrospective: false, facts: [], ...extra });
+    pin682Calls(f.m.state, ["c1", "c2", "c3"].map(callId => ({
+      callId, startedAt: "2026-11-23T19:10:00.000Z", releaseId })));
     return { ...f, p, report };
   }
   it("excludes retrospective, old, Hint and other releases; deduplicates and takes the first three", async () => {
@@ -200,6 +219,48 @@ describe("three real-call observation window", () => {
     const window = approved682Observation(f.m.state)!;
     expect(window.ready).toBe(true); expect(window.reports.map(r => r.id)).toEqual(["c1", "c2", "c3"]);
     expect(window.reports.every(r => !r.qaAccepted)).toBe(true); // Count is NOT acceptance.
+  });
+  it("late report for call 1 cannot be substituted by the earlier-ready report for call 4", async () => {
+    const f = await launched(), p = f.m.state.deploymentCycle!.product!;
+    p.sources.reports = [f.report("c4"), f.report("c3"), f.report("c2")];
+    expect(approved682Observation(f.m.state)!.ready).toBe(false);
+    pin682Calls(f.m.state, [{ callId: "c4", startedAt: "2026-11-23T19:20:00.000Z",
+      releaseId: p.cards["682@2"].publications[0].id }]);
+    expect(p.observation682!.slots.map(c => c.callId)).toEqual(["c1", "c2", "c3"]);
+    p.sources.reports.push(f.report("c1"));
+    expect(approved682Observation(f.m.state)!.reports.map(r => r.id)).toEqual(["c1", "c2", "c3"]);
+  });
+  it("production binding selects owner call starts without depending on reports and retains all pinned reports", async () => {
+    const f = await launched(), c = f.m.state.deploymentCycle!;
+    const pub = c.product!.cards["682@2"].publications[0];
+    delete c.product!.observation682;
+    const pool = { query: vi.fn(async (sql: string, params: any[]) => {
+      if (sql.includes("jsonb_array_elements")) {
+        expect(sql).not.toContain("call_lab_jobs"); expect(sql).toContain("ORDER BY c.started_at,c.call_sid LIMIT 3");
+        expect(params[0]).toBe("owner"); expect(params[1]).toBe(at);
+        return { rows: ["c1", "c2", "c3"].map(call_sid => ({ call_sid, user_id: "owner", lab_mode: "secretary",
+          started_at: "2026-11-23T19:10:00.000Z", metadata: { codeVersion: pub.build } })) };
+      }
+      expect(sql).toContain("c.call_sid = ANY($4::text[])");
+      expect(params[3]).toEqual(["c1", "c2", "c3"]);
+      return { rows: [] };
+    }) };
+    const company = { read: async () => ({ documents: [] }) } as any;
+    const bound = bindDeploymentCycle({ environment: "production", owner: "owner", store: f.m,
+      provider: {} as any, company, pool: pool as any });
+    const calls = await (bound as any).o.collectObservationCalls();
+    pin682Calls(f.m.state, calls);
+    expect(approved682Observation(f.m.state)!.slots.map(c => c.callId)).toEqual(["c1", "c2", "c3"]);
+    await (bound as any).o.collectSources();
+    expect(pool.query).toHaveBeenCalledTimes(2);
+  });
+  it("pins by call start before any reports exist, not completion order", async () => {
+    const f = fixture(); await f.run();
+    const releaseId = f.m.state.deploymentCycle!.product!.cards["682@2"].publications[0].id;
+    pin682Calls(f.m.state, ["c3", "c1", "c2", "c4"].map((callId) => ({
+      callId, startedAt: `2026-11-23T19:${10 + Number(callId.slice(1))}:00.000Z`, releaseId })));
+    expect(approved682Observation(f.m.state)!.slots.map(c => c.callId)).toEqual(["c1", "c2", "c3"]);
+    expect(approved682Observation(f.m.state)!.ready).toBe(false);
   });
   it("after three calls sends exactly one result through the existing budget/provider/mail gates", async () => {
     const f = await launched(), deliver = vi.fn(async () => "gmail-fixture"), persist = vi.fn();
@@ -216,8 +277,34 @@ describe("three real-call observation window", () => {
     expect(provider.message).toHaveBeenCalledTimes(1); expect(deliver).toHaveBeenCalledTimes(1);
     expect(persist).not.toHaveBeenCalled();
     const n = f.m.state.deploymentCycle!.product!.notices.find(n => n.kind === "observation")!;
-    expect(n.mail).toBe("sent"); expect(n.body).toContain("не разрешение записи");
+    expect(n.mail).toBe("sent"); expect(n.body).toContain("Сам отчёт не является принятием");
     expect(f.m.state.deploymentCycle!.product!.cards["682@2"].phase).toBe("released");
+  });
+  it.each([false, true])("a reply to the exact three-call proposal writes only after yes; stale second book=%s", async stale => {
+    const f = await launched(); f.p.sources.reports = [f.report("c1"), f.report("c2"), f.report("c3")];
+    f.p.sources.books.push({ id: productBookDocumentId, revision: 1343, updatedAt: at,
+      hash: "b".repeat(64), text: "free-source-fixture", url: "fixture:passport" });
+    let yes = false;
+    const persist = vi.fn(async () => "fixture-atomic-receipt"), provider = { listModels: vi.fn(),
+      message: vi.fn(async (_model: string, input: string) => ({
+        model: "claude-opus-5-5", text: JSON.stringify({ ...fixtureAnswer(JSON.parse(input).snapshot),
+          passportProposal: "Только проверенный факт трёх звонков; следующая версия требует адресного да" }),
+        usage: { input_tokens: 10, output_tokens: 10 }, http: { httpStatus: 200 }, stopReason: "end_turn",
+      })) };
+    const cycle = () => new ProductCycle({ environment: "production", owner: "owner", store: f.m, provider,
+      deliverProduct: async () => "gmail-fixture", persistProduct: persist,
+      readProductReply: async () => yes ? { approved: true, reference: "gmail:owner-specific-reply" } : null,
+      now: () => new Date(yes ? "2026-11-23T20:06:00.000Z" : "2026-11-23T20:00:00.000Z") });
+    await cycle().tick(); await cycle().tick();
+    const p = f.m.state.deploymentCycle!.product!, proposal = p.proposals[0], notice = p.notices.find(n => n.kind === "observation")!;
+    expect(proposal.secretaryBookBeforeHash).toBe("a".repeat(64));
+    expect(notice.proposalId).toBe(proposal.id); expect(notice.body).toContain(proposal.id);
+    expect(notice.body).toContain("Сева — запись"); expect(persist).not.toHaveBeenCalled();
+    if (stale) p.sources.books.find(b => b.id === "DOC-KNOWLEDGE-SECRETARY-HEAD")!.hash = "c".repeat(64);
+    yes = true; await cycle().tick(); await cycle().tick(); await cycle().tick();
+    expect(persist).toHaveBeenCalledTimes(stale ? 0 : 1);
+    if (!stale) expect(persist.mock.calls[0][0]).toMatchObject({ kind: "owner_decision", proposalId: proposal.id });
+    expect(provider.message).toHaveBeenCalledTimes(1);
   });
   it("an unknown observation cost is held, never retried or mailed on restart", async () => {
     const f = await launched(), provider = { listModels: vi.fn(), message: vi.fn(async () => { throw Error("timeout"); }) };
@@ -225,7 +312,9 @@ describe("three real-call observation window", () => {
     const deliver = vi.fn(), cycle = () => new ProductCycle({ environment: "production", owner: "owner",
       store: f.m, provider, deliverProduct: deliver, now: () => new Date("2026-11-23T20:00:00.000Z") });
     await cycle().tick(); await cycle().tick();
-    expect(provider.message).toHaveBeenCalledTimes(1); expect(deliver).not.toHaveBeenCalled();
+    expect(provider.message).toHaveBeenCalledTimes(1); expect(deliver).toHaveBeenCalledTimes(1);
+    expect(f.m.state.deploymentCycle!.product!.notices.find(n => n.kind === "observation_failure")?.body)
+      .toContain("Повторной оплаты не будет");
     const p = f.m.state.deploymentCycle!.product!;
     expect(Object.values(p.requests).find(r => r.kind === "observation")!.status).toBe("unknown");
     expect(f.m.state.deploymentCycle!.budget["2026-11"].reserved).toBeGreaterThan(0);
@@ -242,7 +331,8 @@ describe("three real-call observation window", () => {
       deliverProduct: deliver, now: () => new Date("2026-11-23T20:00:00.000Z") }).tick();
     const r = Object.values(f.m.state.deploymentCycle!.product!.requests).find(r => r.kind === "observation")!;
     expect(r.status).toBe("invalid"); expect(r.failure).toContain("PRODUCT_SOURCES_CHANGED");
-    expect(deliver).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver.mock.calls[0][0].kind).toBe("observation_failure");
   });
   it("does not deliver the observation with mail permission revoked", async () => {
     const f = await launched(), deliver = vi.fn();
@@ -256,5 +346,31 @@ describe("three real-call observation window", () => {
       deliverProduct: deliver, now: () => new Date("2026-11-23T20:00:00.000Z") }).tick();
     expect(deliver).not.toHaveBeenCalled();
     expect(f.m.state.deploymentCycle!.product!.notices.find(n => n.kind === "observation")!.mail).toBe("draft");
+  });
+  it.each(["invalid", "unknown"])("%s observation sends a failure notice once but evening still runs at 20 Denver with all holds preserved", async failure => {
+    const f = await launched(); f.p.sources.reports = [f.report("c1"), f.report("c2"), f.report("c3")];
+    let now = "2026-11-23T20:00:00.000Z", calls = 0;
+    const deliver = vi.fn(async () => "gmail-free-fixture");
+    const provider = { listModels: vi.fn(), message: vi.fn(async (_model: string, input: string) => {
+      calls++;
+      if (calls === 1 && failure === "unknown") throw Error("offline-fixture-timeout");
+      return { model: "claude-opus-5-5", text: calls === 1 ? "{}" : JSON.stringify(fixtureAnswer(JSON.parse(input).snapshot)),
+        usage: { input_tokens: 10, output_tokens: 10 }, http: { httpStatus: 200 }, stopReason: "end_turn" };
+    }) };
+    const cycle = () => new ProductCycle({ environment: "production", owner: "owner", store: f.m,
+      provider, deliverProduct: deliver, now: () => new Date(now) });
+    await cycle().tick();
+    const hold = f.m.state.deploymentCycle!.budget["2026-11"].reserved;
+    const failed = structuredClone(Object.values(f.m.state.deploymentCycle!.product!.requests).find(r => r.kind === "observation")!);
+    now = "2026-11-24T03:00:00.000Z"; // 20:00 Denver on 23 Nov
+    await cycle().tick(); await cycle().tick();
+    const p = f.m.state.deploymentCycle!.product!;
+    expect(provider.message).toHaveBeenCalledTimes(2);
+    expect(p.requests[failed.id]).toEqual(failed);
+    expect(f.m.state.deploymentCycle!.budget["2026-11"].reserved).toBe(hold);
+    expect(p.notices.filter(n => n.kind === "observation_failure")).toHaveLength(1);
+    expect(p.notices.find(n => n.kind === "observation_failure")!.mail).toBe("sent");
+    expect(p.notices.find(n => n.kind === "evening")!.mail).toBe("sent");
+    expect(Object.values(p.requests).find(r => r.kind === "evening")!.status).toBe("done");
   });
 });

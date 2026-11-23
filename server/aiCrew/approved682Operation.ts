@@ -25,7 +25,7 @@ const kind = "approved_682_owner_operation";
 type Receipt = { requestId: string; action: "activate" | "disable"; revisionBefore: number; revisionAfter: number;
   at: string; cardKey: string; criteriaHash: string; envelopeHash: string; enabled: boolean;
   build: { commit: string; sourceHash: string; builtAt: string }; chargedByOperation: false;
-  monthlyLimitMicroUsd: number; mail: boolean; books: false; operatorQuestions: false };
+  monthlyLimitMicroUsd: number; mail: boolean; books: boolean; operatorQuestions: boolean };
 type OperationRecord = { fingerprint: string; receipt: Receipt };
 function records(s: CrewState) {
   return s.journal.filter(j => j.kind === kind).map(j => j.detail as OperationRecord);
@@ -53,10 +53,13 @@ export function approved682Status(s: CrewState, owner: string, at: string) {
     monthlyLimitMicroUsd: c?.monthlyLimitMicroUsd ?? null,
     budget: jointMonthlyBudget(s, at.slice(0, 7)), warningBelowMicroUsd: 3_000_000,
     evening: { hour: 20, timeZone: "America/Denver" },
-    observation: window ? { since: window.since, target: window.target, count: window.reports.length,
+    observation: window ? { since: window.since, target: window.target, count: window.slots.length,
+      callIds: window.slots.map(c => c.callId), readyReports: window.reports.length,
       reportIds: window.reports.map(r => r.id),
       summaryStatus: c?.product?.requests[window.id]?.status ?? "not_started",
-      mailStatus: c?.product?.notices.find(n => n.id === window.id)?.mail ?? "not_started" } : null,
+      summaryFailure: c?.product?.requests[window.id]?.failure ?? null,
+      failureNotice: c?.product?.notices.find(n => n.id === `${window.id}:failure`)?.body ?? null,
+      mailStatus: c?.product?.notices.find(n => n.id === window.id || n.id === `${window.id}:failure`)?.mail ?? "not_started" } : null,
     receipts: records(s).map(r => r.receipt), productionPublishedByOperation: false };
 }
 /** All state changes, import, build binding and receipt share the store lock.
@@ -105,7 +108,7 @@ export async function runApproved682(o: {
       const configuration = { revision: a.revision, enabled: false, writesApproved: false,
         compactSecretaryEnabled: true, approvalRef: approved682.approvalRef,
         monthlyLimitMicroUsd: 20_000_000,
-        permissions: { books: false, mail: true, operatorQuestions: false } };
+        permissions: { books: true, mail: true, operatorQuestions: true } };
       configureDeploymentCycle(s, o.owner, configuration);
       importProductBootstrap(s.deploymentCycle!.product!, raw, o.at, approved682.approvalRef);
       configureDeploymentCycle(s, o.owner, { ...configuration, enabled: true });
@@ -129,7 +132,8 @@ export async function runApproved682(o: {
       revisionBefore: a.revision, revisionAfter: a.revision + 1, at: o.at,
       cardKey: approved682.key, criteriaHash: approved682.criteriaHash, envelopeHash: approved682.envelopeHash,
       enabled: a.action === "activate", build, chargedByOperation: false,
-      monthlyLimitMicroUsd: 20_000_000, mail: a.action === "activate", books: false, operatorQuestions: false };
+      monthlyLimitMicroUsd: 20_000_000, mail: a.action === "activate",
+      books: a.action === "activate", operatorQuestions: a.action === "activate" };
     log(s, o.owner, kind, { fingerprint, receipt } satisfies OperationRecord, o.at);
     return receipt;
   }, a.revision);

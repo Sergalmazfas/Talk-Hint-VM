@@ -9,16 +9,18 @@ import { planReceiptSchema, headReceiptSchema, productCardView, type PlanCard, t
 import { productSnapshot, productQuestionInput, productAnswerSchema, productAnswerFailures, eveningLetter, snapshotVersion } from "./productSnapshot";
 import { productBookDocumentId } from "../../shared/productBook";
 import { jointMonthlyReserveFits, queueMonthlyBudgetWarning } from "./sharedMonthlyBudget";
-import { approved682Observation } from "./approved682Observation";
+import { approved682Observation, pin682Calls, type ObservationCall } from "./approved682Observation";
+import { approved682ProposalHash, valid682Decision, secretaryHeadBook, proposalDecisionText } from "./approved682Decision";
 
 export type ProductCycleOptions = {
   environment: string; owner?: string; store: StateStore; provider: CrewProvider; now?: () => Date;
   approvedDevReplay?: boolean;
   collectSources?: () => Promise<ProductSources>;
   collectFacts?: () => Promise<import("./deploymentCycle").DepartmentFact[]>;
+  collectObservationCalls?: () => Promise<ObservationCall[]>;
   persistProduct?: (event: { id: string; at: string; card: PlanCard; kind: "hypothesis" | "department_ack" | "plan_fact" | "owner_decision";
     text: string; refs: string[]; department?: "secretary" | "hint"; ownerDecisionRef?: string;
-    beforeHash?: string; releaseId?: string }) => Promise<unknown>;
+    beforeHash?: string; releaseId?: string; proposalId?: string; secretaryBookBeforeHash?: string }) => Promise<unknown>;
   deliverProduct?: (notice: ProductNotice) => Promise<string>;
   readProductReply?: (notice: ProductNotice) => Promise<{ approved: boolean; reference: string } | null>;
 };
@@ -40,6 +42,10 @@ export class ProductCycle {
   private at() { return (this.o.now?.() ?? new Date()).toISOString(); }
   private allowedEnvironment() { return this.o.environment === "production" || this.o.approvedDevReplay === true; }
   async refresh() {
+    if (this.o.collectObservationCalls) {
+      const calls = await this.o.collectObservationCalls();
+      await this.o.store.change(s => pin682Calls(s, calls));
+    }
     const sources = await this.o.collectSources?.();
     const facts = await this.o.collectFacts?.();
     await this.o.store.change(s => {
@@ -60,7 +66,8 @@ export class ProductCycle {
       const prior = p.requests[id];
       if (prior) return { prior: structuredClone(prior) };
       if (!c.enabled || !s.control.enabled || s.control.testSeriesId ||
-        Object.values(p.requests).some(r => ["running", "unknown", "invalid"].includes(r.status)) ||
+        Object.values(p.requests).some(r => ["running", "unknown", "invalid"].includes(r.status) &&
+          !(kind === "evening" && r.kind === "observation")) ||
         c.events.some(e => e.status === "unknown")) throw Error("PRODUCT_REQUEST_BLOCKED");
       const reserve = (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schema)) + 4096) * rate + maxTokens * rate * 5;
       const day = at.slice(0, 10), month = at.slice(0, 7);
@@ -114,11 +121,17 @@ export class ProductCycle {
           const inputSnapshot = JSON.parse(input).snapshot;
           const key = inputSnapshot.cards.at(-1)?.key;
           const book = inputSnapshot.bookVersions.find((b: any) => b.id === productBookDocumentId);
-          if (key && book) {
+          const secretaryBook = inputSnapshot.bookVersions.find((b: any) => b.id === secretaryHeadBook);
+          // Questions are read-only; they cannot prepare a standard change for
+          // this cycle. A summary proposal also needs BOTH current source books.
+          if (key && book && (key !== "682@2" || kind !== "question" && secretaryBook)) {
             const p = c.product!, text = value.passportProposal;
-            const proposalId = digest([key, p.cards[key].criteriaHash, book.hash, text, value.snapshotHash]);
-            if (!p.proposals.some(x => x.id === proposalId)) p.proposals.push({ id: proposalId, cardKey: key,
-              beforeHash: book.hash, text, at, sourceRefs: value.sourceIds });
+            const candidate = { id: "", cardKey: key, beforeHash: book.hash, text, at, sourceRefs: value.sourceIds,
+              ...(key === "682@2" ? { criteriaHash: p.cards[key].criteriaHash,
+                snapshotHash: value.snapshotHash, secretaryBookBeforeHash: secretaryBook.hash } : {}) };
+            candidate.id = key === "682@2" ? approved682ProposalHash(candidate) :
+              digest([key, p.cards[key].criteriaHash, book.hash, text, value.snapshotHash]);
+            if (!p.proposals.some(x => x.id === candidate.id)) p.proposals.push(candidate);
           }
         }
       });
@@ -188,7 +201,7 @@ export class ProductCycle {
       }
       state = await this.o.store.read(); p = state.deploymentCycle!.product!;
       const observation = approved682Observation(state);
-      if (observation?.ready && !p.notices.some(n => n.id === observation.id)) {
+      if (observation?.ready && !p.notices.some(n => n.id === observation.id || n.id === `${observation.id}:failure`)) {
         const windowProduct = structuredClone(p);
         windowProduct.sources.reports = observation.reports;
         const snapshot = productSnapshot(windowProduct, at);
@@ -204,12 +217,22 @@ export class ProductCycle {
               subject: "Мария · итог первых трёх звонков Кати · 682@2",
               body: `Окно: первые три новых реальных звонка после включения ${observation.since}.\n` +
                 eveningLetter(result.output) +
-                "\nЭто отчёт наблюдения, не принятие стандарта и не разрешение записи книжек или паспорта." +
-                (proposal ? `\nТолько предложение ${proposal.id}: ${proposal.text}` : ""),
+                "\nСам отчёт не является принятием стандарта." +
+                (proposal ? proposalDecisionText(proposal) : ""),
               ...(proposal ? { proposalId: proposal.id } : {}),
               sourceIds: [...observation.reports.map(r => r.source), ...result.output.sourceIds], mail: "draft" });
         });
-        return;
+        if (result.status === "invalid" || result.status === "unknown") await this.o.store.change(s => {
+          const p = s.deploymentCycle!.product!, id = `${observation.id}:failure`;
+          if (!p.notices.some(n => n.id === id)) p.notices.push({ id, at, kind: "observation_failure",
+            subject: "Мария · итог трёх звонков не получен",
+            body: `Карточка 682@2. Итог трёх звонков не получен. Причина: ${result.failure ??
+              (result.status === "unknown" ? "нет подтверждения результата и расхода; точная причина неизвестна" : result.status)}.\n` +
+              `Запрос ${observation.id}: ${result.status}. Повторной оплаты не будет. ` +
+              "Финансовые блокировки и резервы сохранены; вечерняя сводка идёт отдельно в пределах оставшегося бюджета.",
+            sourceIds: observation.slots.map(c => `call:${c.callId}`), mail: "draft" });
+        });
+        if (result.status === "done") return;
       }
       const activeCards = Object.values(p.cards).filter(c => ["accepted", "released"].includes(c.phase));
       const due = activeCards.length ? eveningDue(at, activeCards.map(c => c.registeredAt).sort()[0]) : null;
@@ -224,7 +247,7 @@ export class ProductCycle {
           const proposal = proposals.length === 1 ? proposals[0] : null;
           if (!r.notices.some(n => n.id === id)) r.notices.push({ id, at, kind: "evening", subject: "Мария · состояние продукта",
             body: `Сверка за ${due}; выполнена ${at}.\n${eveningLetter(result.output)}` +
-              (proposal ? `\nТолько предложение ${proposal.id}: ${proposal.text}\nОтвет «да» относится только к этой версии; это не доказательство эффекта выпуска.` : ""),
+              (proposal ? proposalDecisionText(proposal) : ""),
             ...(proposal ? { proposalId: proposal.id } : {}),
             sourceIds: result.output.sourceIds, mail: "draft" });
         });
@@ -279,13 +302,18 @@ export class ProductCycle {
         ...p.proposals.filter(x => x.cardKey === c.key && x.decision?.accepted).map(proposal => ({
           id: `passport:${proposal.id}`, at: proposal.decision!.at, kind: "owner_decision" as const,
           text: proposal.text, refs: proposal.sourceRefs, department: undefined,
-          ownerDecisionRef: proposal.decision!.ref, beforeHash: proposal.beforeHash }))];
+          ownerDecisionRef: proposal.decision!.ref, beforeHash: proposal.beforeHash,
+          proposalId: proposal.id, secretaryBookBeforeHash: proposal.secretaryBookBeforeHash }))];
       for (const e of events) {
+        if (c.key === "682@2" && (e.kind !== "owner_decision" ||
+            !p.proposals.some(proposal => proposal.id === (e as any).proposalId && valid682Decision(p, proposal)))) continue;
         if (p.receipts[e.id]) continue;
         // Unknown persistence also freezes this exact event; no blind mutation retry.
         const claimed = await this.o.store.change(s => {
           const p = s.deploymentCycle!.product!;
           if (!p.permissions.books || p.receipts[e.id]) return false;
+          if (c.key === "682@2" && !p.proposals.some(proposal =>
+            proposal.id === (e as any).proposalId && valid682Decision(p, proposal))) return false;
           p.receipts[e.id] = { status: "writing" }; return true;
         });
         if (!claimed) continue;
@@ -314,7 +342,8 @@ export class ProductCycle {
         const p = s.deploymentCycle!.product!, proposal = p.proposals.find(x => x.id === n.proposalId);
         const book = p.sources.books.find(x => x.id === productBookDocumentId);
         const notice = p.notices.find(x => x.id === n.id)!;
-        if (!proposal || !book || book.hash !== proposal.beforeHash) { notice.replyRecorded = true; return; }
+        if (!proposal || !book || book.hash !== proposal.beforeHash ||
+            proposal.cardKey === "682@2" && !valid682Decision(p, proposal, false)) { notice.replyRecorded = true; return; }
         proposal.decision ??= { accepted: reply.approved, ref: reply.reference, at: now };
         notice.replyRecorded = true;
       });

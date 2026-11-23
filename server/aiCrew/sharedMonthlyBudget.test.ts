@@ -6,6 +6,8 @@ import { jointMonthlyBudget, jointMonthlyReserveFits, queueMonthlyBudgetWarning 
 import { secretaryReserve, secretarySettle } from "./secretaryReview";
 import { ProductCycle } from "./productCycle";
 import { MARIA_AGENT } from "./deployPacket";
+import { approved682ProposalHash, secretaryHeadBook } from "./approved682Decision";
+import { productBookDocumentId } from "../../shared/productBook";
 
 const month = "2026-11";
 function fixture() {
@@ -133,6 +135,16 @@ describe("one $20 monthly bound for Maria and the entire Secretary team", () => 
     const { m, card, provider } = fixture(); m.state.secretaryBudget![month].spent = 19_000_000;
     m.state.deploymentCycle!.product!.permissions = { books: true, mail: true };
     card.maria = { at: fixtureAt, note: "Fixture only", raw: {} };
+    // A book attempt in 682@2 now needs addressed consent, not books=true.
+    const p = m.state.deploymentCycle!.product!;
+    p.sources.books = [productBookDocumentId, secretaryHeadBook].map((id, i) => ({
+      id, hash: (i ? "b" : "a").repeat(64), revision: 1, updatedAt: fixtureAt, text: "free-fixture", url: "fixture:book",
+    }));
+    const proposal = { id: "", cardKey: card.key, beforeHash: p.sources.books[0].hash,
+      secretaryBookBeforeHash: p.sources.books[1].hash, criteriaHash: card.criteriaHash,
+      snapshotHash: "c".repeat(64), text: "Approved free fixture", at: fixtureAt, sourceRefs: ["fixture:report"],
+      decision: { accepted: true, ref: "owner-api:fixture:specific-version", at: fixtureAt } };
+    proposal.id = approved682ProposalHash(proposal); p.proposals.push(proposal);
     const deliverProduct = vi.fn(async () => "fixture-gmail-id");
     const persistProduct = vi.fn(async () => { throw Error("unknown book write"); });
     await new ProductCycle({ store: m, provider: provider as any, environment: "production", owner: "owner",

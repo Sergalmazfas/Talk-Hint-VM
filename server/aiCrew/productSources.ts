@@ -40,6 +40,7 @@ export function reportForProduct(row: any, c: DeploymentCycleState): HeadReport 
     team?.deploymentAssignmentId === publication.id &&
     (row.lab_mode !== "hint" || hint?.success === true && teamReviewConfirmed(team?.qa));
   return { id: row.key, cardKey: card.key, releaseId: publication.id, department: row.lab_mode,
+    callId: row.call_sid, startedAt: new Date(row.started_at).toISOString(),
     at: new Date(row.ended_at).toISOString(), source: url, qaSource: team?.qa ? `${url}#independent-qa` : null,
     qaAccepted, retrospective: team?.retrospective === true || team?.historicalReplay === true,
     ...(hint?.success ? { headSummary: hint.data.execution } : {}),

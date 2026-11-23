@@ -8,11 +8,13 @@ import { productBookDocumentId, readProductBook } from "../../shared/productBook
 import { existingLearningDocuments } from "./deployPacket";
 import { productHash as digest } from "./productHash";
 import type { ProductCycleOptions } from "./productCycle";
+import { persist682OwnerDecision } from "./approved682Write";
 
 type ProductEvent = Parameters<NonNullable<ProductCycleOptions["persistProduct"]>>[0];
 const uuid = (s: string) => { const h = digest(s); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 export async function persistProductEvent(o: { repo: ModelRepository; owner: string; canWrite: () => Promise<boolean> }, e: ProductEvent) {
   if (!await o.canWrite()) throw Error("PRODUCT_BOOK_WRITE_NOT_APPROVED");
+  if (e.card.key === "682@2") return persist682OwnerDecision(o, e);
   const passport = e.kind === "owner_decision";
   if (passport && (!e.ownerDecisionRef || !e.beforeHash)) throw Error("PASSPORT_VERSION_APPROVAL_REQUIRED");
   const targets = passport ? [productBookDocumentId] : e.department ?

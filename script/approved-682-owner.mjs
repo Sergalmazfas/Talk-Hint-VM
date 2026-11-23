@@ -3,9 +3,21 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const endpoint = "https://talkhint.app/api/product-crew/approved-682";
 const root = "generated-artifacts/approved-682-launch";
+export async function approved682Envelope() {
+  const encoded = await readFile(new URL("./data/682-v2-bootstrap.json.gz.b64", import.meta.url), "utf8");
+  const envelope = JSON.parse(gunzipSync(Buffer.from(encoded.trim(), "base64")));
+  const { hash, ...data } = envelope;
+  const canonical = JSON.stringify(data, (_k, v) => v && typeof v === "object" && !Array.isArray(v) ?
+    Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+  if (hash !== "3a5208720f63a1c428e24bb38ee3fc819cd32f5abe42f472af6ca7a0accba45f" ||
+      createHash("sha256").update(canonical).digest("hex") !== hash)
+    throw Error("APPROVED_ENVELOPE_CHANGED");
+  return envelope;
+}
 export async function approved682Request(method, body, { fetcher = fetch, env = process.env } = {}) {
   const key = env.PRODUCT_CREW_KEY;
   if (typeof key !== "string" || !/^[A-Za-z0-9_-]{43,512}$/.test(key)) throw Error("OWNER_KEY_NOT_CONFIGURED");
@@ -44,14 +56,7 @@ export async function approved682Main(args) {
   catch (e) { if (e.code !== "ENOENT") throw e; }
   const body = { action, revision: status.revision, requestId: id };
   if (action === "activate") {
-    const text = await readFile("generated-artifacts/publish-682-preflight/682-v2-bootstrap-DRAFT.json", "utf8");
-    body.envelope = JSON.parse(text);
-    const { hash, ...data } = body.envelope;
-    const canonical = JSON.stringify(data, (_k, v) => v && typeof v === "object" && !Array.isArray(v) ?
-      Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
-    if (hash !== "3a5208720f63a1c428e24bb38ee3fc819cd32f5abe42f472af6ca7a0accba45f" ||
-        createHash("sha256").update(canonical).digest("hex") !== hash)
-      throw Error("APPROVED_ENVELOPE_CHANGED");
+    body.envelope = await approved682Envelope();
   }
   await writeFile(intentPath, JSON.stringify(body, null, 2), { flag: "wx" });
   const result = await approved682Request("POST", body);

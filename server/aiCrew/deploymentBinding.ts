@@ -8,6 +8,8 @@ import { readProductSources, reportForProduct } from "./productSources";
 import { digest, assignedDeployment } from "./deployPacket";
 import { GmailLabMail } from "../callLab/mail";
 import { ownerCallsSql } from "../callLab/policy";
+import { valid682Decision } from "./approved682Decision";
+import { observationActivation } from "./approved682Observation";
 
 export function bindDeploymentCycle(o: {
   environment: string; owner: string; store: StateStore; company: ModelRepository; pool: Pool; provider: CrewProvider;
@@ -31,20 +33,48 @@ export function bindDeploymentCycle(o: {
     if (!c?.enabled || !c.packets.length) return [];
     if (cachedRevision !== s.revision) {
       cachedRevision = s.revision;
-      cachedRows = o.pool.query(`SELECT j.key,c.user_id,c.lab_mode,c.metadata,c.started_at,c.ended_at,j.report
+      const pinned = c.product?.observation682?.slots.map(c => c.callId) ?? [];
+      cachedRows = o.pool.query(`SELECT j.key,c.call_sid,c.user_id,c.lab_mode,c.metadata,c.started_at,c.ended_at,j.report
         FROM (${ownerCallsSql}) c JOIN call_lab_jobs j ON j.call_sid=c.call_sid
           AND j.owner_id=c.user_id AND j.environment=$2
         WHERE c.user_id=$1 AND c.lab_mode IN ('secretary','hint') AND j.status='report_ready'
-          AND c.ended_at >= $3::timestamptz ORDER BY c.ended_at DESC LIMIT 30`,
-      [o.owner, "production", c.packets[0].createdAt]).then(r => r.rows);
+          AND c.ended_at >= $3::timestamptz
+        ORDER BY (c.call_sid = ANY($4::text[])) DESC, c.ended_at DESC LIMIT 33`,
+      [o.owner, "production", c.packets[0].createdAt, pinned]).then(r => r.rows);
     }
     return cachedRows!;
   };
   return new DeploymentCycle({
     ...o,
+    collectObservationCalls: async () => {
+      const s = await o.store.read(), c = s.deploymentCycle, receipt = observationActivation(s);
+      if (!c?.enabled || !receipt || c.product?.observation682?.sealed) return [];
+      const publications = c.product?.cards["682@2"]?.publications ?? [];
+      if (!publications.length) return [];
+      const builds = publications.map(p => ({ sourceHash: p.build.sourceHash, builtAt: p.build.builtAt, observedAt: p.observedAt }));
+      const rows = (await o.pool.query(`SELECT c.call_sid,c.started_at,c.metadata,c.user_id,c.lab_mode
+        FROM (${ownerCallsSql}) c WHERE c.user_id=$1 AND c.lab_mode='secretary'
+        AND c.call_sid IS NOT NULL AND c.started_at >= $2::timestamptz
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements($3::jsonb) b
+          WHERE b->>'sourceHash'=c.metadata#>>'{codeVersion,sourceHash}'
+          AND b->>'builtAt'=c.metadata#>>'{codeVersion,builtAt}'
+          AND c.started_at >= (b->>'observedAt')::timestamptz)
+        ORDER BY c.started_at,c.call_sid LIMIT 3`,
+      [o.owner, receipt.at, JSON.stringify(builds)])).rows;
+      return rows.flatMap(row => {
+        const packet = assignedDeployment(c, row);
+        return packet ? [{ callId: row.call_sid, startedAt: new Date(row.started_at).toISOString(), releaseId: packet.id }] : [];
+      });
+    },
     persistProduct: e => persistProductEvent({ repo: o.company, owner: o.owner, canWrite: async () => {
       if (!await permitted("books")) return false;
-      const c = (await o.store.read()).deploymentCycle!.product!.cards[e.card.key];
+      const p = (await o.store.read()).deploymentCycle!.product!;
+      if (e.card.key === "682@2" && (e.kind !== "owner_decision" ||
+          !p.proposals.some(proposal => proposal.id === e.proposalId && valid682Decision(p, proposal) &&
+            proposal.text === e.text && proposal.beforeHash === e.beforeHash &&
+            proposal.secretaryBookBeforeHash === e.secretaryBookBeforeHash &&
+            proposal.decision?.ref === e.ownerDecisionRef))) return false;
+      const c = p.cards[e.card.key];
       return !!c && c.criteriaHash === e.card.criteriaHash && !["superseded", "rejected"].includes(c.phase);
     } }, e),
     deliverProduct: async e => mail.sendNotice(await binding(), `${digest(["maria", e.id])}@talkhint-lab.invalid`,

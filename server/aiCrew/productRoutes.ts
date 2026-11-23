@@ -9,6 +9,7 @@ import { checkTestKey } from "./testGrant";
 import { codeVersion } from "../codeVersion";
 import { observeDeployment } from "./deploymentCycle";
 import { productBookDocumentId } from "../../shared/productBook";
+import { valid682Decision } from "./approved682Decision";
 
 export function registerProductRoutes(app: Express, o: {
   owner: string; store: () => StateStore; cycle: () => ProductCycle; protect: RequestHandler;
@@ -73,6 +74,7 @@ export function registerProductRoutes(app: Express, o: {
       if (!proposal || p.cards[proposal.cardKey]?.criteriaHash !== a.criteriaHash) throw Error("PROPOSAL_CHANGED");
       const before = p.sources.books.find(b => b.id === productBookDocumentId);
       if (!before || before.hash !== proposal.beforeHash) throw Error("PROPOSAL_STALE");
+      if (proposal.cardKey === "682@2" && !valid682Decision(p, proposal, false)) throw Error("PROPOSAL_STALE");
       if (proposal.decision && proposal.decision.accepted !== a.accepted) throw Error("DECISION_ALREADY_RECORDED");
       proposal.decision ??= { accepted: a.accepted, ref: `owner-api:${a.requestId}:${proposal.id}`, at: new Date().toISOString() };
     }, a.revision);
