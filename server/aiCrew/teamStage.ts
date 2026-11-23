@@ -4,6 +4,7 @@ import type { StateStore } from "./store";
 import { AnthropicCrewProvider, CrewProviderError, CREW_SYSTEM, type CrewProvider, type CrewHttp } from "./anthropic";
 import { HINT_AGENTS } from "./hintPilot";
 import { secretaryReserve, secretarySettle, secretaryHash } from "./secretaryReview";
+import { monthlyOnly, chargeUnknown } from "./sharedMonthlyBudget";
 
 /** Only the two explicitly approved receivers. Other models remain untouched. */
 export const RECEIVER_AGENTS = {
@@ -11,6 +12,7 @@ export const RECEIVER_AGENTS = {
   pasha: HINT_AGENTS[0],
 } as const;
 export type TeamStageRecord = {
+  unknownCharged?: number;
   status: "running" | "done" | "unknown" | "invalid"; hash: string; mode: "secretary" | "hint";
   stage: "intake" | "letter";
   role: "gleb" | "pasha"; day: string; month: string; at: string; epoch: number;
@@ -45,13 +47,13 @@ export async function runTeamStage(options: {
     const saved = s.postCallStages?.[key];
     if (saved) return { fresh: false, record: structuredClone(saved),
       note: saved.hash === hash ? null : "TEAM_STAGE_SOURCE_CHANGED" };
-    if (!s.control.enabled || !s.control.dailyLimitMicroUsd || s.control.testSeriesId ||
+    if (!s.control.enabled || (!monthlyOnly(s) && !s.control.dailyLimitMicroUsd) || s.control.testSeriesId ||
         o.mode === "secretary" && (s.secretarySettings?.ownerId !== o.owner || !s.secretarySettings.enabled) ||
         o.signal?.aborted)
       return { fresh: false, record: null, note: "TEAM_STAGE_DISABLED_OR_OWNER_UNBOUND" };
     const at = now().toISOString(), day = at.slice(0, 10), month = at.slice(0, 7);
     const budget = s.budget[day] ??= { spent: 0, reserved: 0 };
-    if (budget.spent + budget.reserved + reserve > s.control.dailyLimitMicroUsd ||
+    if ((!monthlyOnly(s) && budget.spent + budget.reserved + reserve > s.control.dailyLimitMicroUsd) ||
         o.mode === "secretary" && !secretaryReserve(s, reserve, month, at))
       return { fresh: false, record: null, note: "TEAM_STAGE_BUDGET_BLOCKED" };
     budget.reserved += reserve;
@@ -89,6 +91,9 @@ export async function runTeamStage(options: {
       agent.modelId, o.input, maxTokens, controller.signal, { schema: o.schema });
     const cost = result.usage.input_tokens * agent.inputMicroUsdPerToken +
       result.usage.output_tokens * agent.outputMicroUsdPerToken;
+    if (!Number.isSafeInteger(result.usage.input_tokens) || result.usage.input_tokens < 0 ||
+        !Number.isSafeInteger(result.usage.output_tokens) || result.usage.output_tokens < 0 ||
+        !Number.isSafeInteger(cost) || cost < 0) throw Error("TEAM_USAGE_UNKNOWN");
     let output: any = null, rawOutput: any = null;
     try {
       if (result.model !== agent.modelId || result.stopReason === "max_tokens" ||
@@ -98,6 +103,7 @@ export async function runTeamStage(options: {
     } catch { /* Retain actual raw output and cost, never silently fix model output. */ }
     const record = await o.store.change(s => {
       const r = s.postCallStages![key];
+      if (r.status !== "running") { output = null; rawOutput = null; return structuredClone(r); }
       const b = s.budget[r.day]; b.reserved -= r.reserve; b.spent += cost;
       if (o.mode === "secretary") secretarySettle(s, r.month, r.reserve, cost, now().toISOString());
       const stillAuthorized = s.control.enabled && s.control.epoch === r.epoch &&
@@ -111,6 +117,7 @@ export async function runTeamStage(options: {
   } catch (error) {
     const record = await o.store.change(s => {
       const r = s.postCallStages![key]; r.status = "unknown"; r.note = "TEAM_STAGE_UNKNOWN_NO_RETRY";
+      if (o.mode === "secretary") chargeUnknown(s, r, true);
       if (error instanceof CrewProviderError) { r.http = error.http; r.category = error.category; }
       return structuredClone(r);
     });

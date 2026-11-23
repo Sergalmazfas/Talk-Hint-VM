@@ -13,7 +13,7 @@ import { machineOpening, type openingTiming } from "../secretary/opening";
 import { teamStandards, standardsFor, teamDuties, teamReviewRules, factReviewRules, normalizedRoleReport, teamAuthorSchema, teamQASchema,
   teamLetterSchema, teamReviewConfirmed, type TeamIntake } from "../../shared/teamReview";
 import { compactInput, compactFailures } from "./secretaryCompact";
-import { jointMonthlyReserveFits, queueMonthlyBudgetWarning } from "./sharedMonthlyBudget";
+import { jointMonthlyReserveFits, queueMonthlyBudgetWarning, monthlyOnly, queueBudgetWait } from "./sharedMonthlyBudget";
 
 export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-lab-engineer" },
@@ -205,7 +205,7 @@ export function configureSecretary(s: CrewState, enabled: boolean, limit: number
 export function queueSecretaryReview(s: CrewState, ownerId: string, callSid: string, evidence: SecretaryEvidence,
   characters: SecretaryReview["characters"], at: string): Task {
   if (!s.control.enabled || !s.secretarySettings?.enabled || s.secretarySettings.ownerId !== ownerId ||
-      s.secretarySettings.monthlyLimitMicroUsd <= 0 || s.control.testSeriesId) throw Error("SECRETARY_DISABLED");
+      (!monthlyOnly(s) && s.secretarySettings.monthlyLimitMicroUsd <= 0) || s.control.testSeriesId) throw Error("SECRETARY_DISABLED");
   const callRef = secretaryHash([ownerId, callSid]);
   const existing = s.tasks.find(t => t.secretaryReview?.callRef === callRef);
   if (existing) return existing; // Including unknown/blocked: never recreate a paid attempt.
@@ -485,7 +485,9 @@ export function finishSecretaryRun(s: CrewState, task: Task, documentId: string,
 export function secretaryReserve(s: CrewState, reserve: number, month: string, at = new Date().toISOString()) {
   const b = (s.secretaryBudget ??= {})[month] ??= { spent: 0, reserved: 0, warning: false };
   if (!s.secretarySettings?.enabled || !jointMonthlyReserveFits(s, month, reserve, at) ||
-      b.spent + b.reserved + reserve > s.secretarySettings.monthlyLimitMicroUsd) return false;
+      (!monthlyOnly(s) && b.spent + b.reserved + reserve > s.secretarySettings.monthlyLimitMicroUsd)) {
+    queueBudgetWait(s, month, at); return false;
+  }
   b.reserved += reserve;
   queueMonthlyBudgetWarning(s, month, at);
   return true;

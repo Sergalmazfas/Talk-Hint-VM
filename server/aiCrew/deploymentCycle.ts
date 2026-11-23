@@ -3,7 +3,7 @@ import type { CrewState } from "./domain";
 import { mariaSchema, MARIA_AGENT, digest, type DeployPacket } from "./deployPacket";
 import { ProductCycle, type ProductCycleOptions, denverClock } from "./productCycle";
 import { emptyProduct, bindProductPublication, packetForCard, type ProductRuntime } from "./productPlan";
-import { secretaryMariaMonthlyCeiling } from "./sharedMonthlyBudget";
+import { secretaryMariaMonthlyCeiling, monthlyOnly } from "./sharedMonthlyBudget";
 
 export type DepartmentFact = { id: string; department: "secretary" | "hint"; at: string;
   releaseId: string | null; confirmed: boolean; facts: unknown; source: string; retrospective?: boolean };
@@ -40,7 +40,7 @@ export const cycleConfiguration = z.object({
 export function configureDeploymentCycle(s: CrewState, owner: string, raw: unknown) {
   const a = cycleConfiguration.parse(raw);
   if (s.deploymentCycle && s.deploymentCycle.ownerId !== owner) throw Error("CYCLE_OWNER_MISMATCH");
-  if (a.enabled && (!s.control.enabled || !s.control.dailyLimitMicroUsd)) throw Error("CREW_BUDGET_REQUIRED");
+  if (a.enabled && (!s.control.enabled || !monthlyOnly(s, true) && !s.control.dailyLimitMicroUsd)) throw Error("CREW_BUDGET_REQUIRED");
   if (a.enabled && s.control.testSeriesId) throw Error("RESTRICTED_TEST_SERIES_ACTIVE");
   if (a.enabled && !a.monthlyLimitMicroUsd) throw Error("CYCLE_MONTHLY_BUDGET_REQUIRED");
   const agent = s.agents.find(agent => agent.agentId === MARIA_AGENT.agentId);

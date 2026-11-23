@@ -44,9 +44,9 @@ describe("one $20 monthly bound for Maria and the entire Secretary team", () => 
     expect(m.state).toEqual(before);
     expect(jointMonthlyReserveFits(m.state, month, 4_000_001, fixtureAt)).toBe(false);
   });
-  it("uses the lower explicit department limit, never silently raises an existing budget", () => {
+  it("uses the owner-approved shared $20 instead of an old separate department limit", () => {
     const { m } = fixture(); m.state.secretarySettings!.monthlyLimitMicroUsd = 2_000_000;
-    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(2_000_000);
+    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(20_000_000);
   });
   it("the Secretary reservation includes Maria spend and refuses even one micro-dollar over the remainder", () => {
     const { m } = fixture();
@@ -79,12 +79,12 @@ describe("one $20 monthly bound for Maria and the entire Secretary team", () => 
     expect(m.state.secretaryBudget).toEqual(before);
     expect(m.state.deploymentCycle!.budget["2026-10"]).toEqual({ spent: 99, reserved: 66_970 });
   });
-  it("a failed provider keeps its reserve; a restart or repeated ID does not pay again", async () => {
+  it("a new unknown is charged at its reserve; a restart or repeated ID does not pay again", async () => {
     const { m, provider } = fixture(); provider.message.mockRejectedValue(Error("unknown provider outcome"));
     const o = { store: m, provider: provider as any, environment: "production", now: () => new Date(fixtureAt) };
     const first = await new ProductCycle(o).execute("fixture-unknown", "head-product", "plan", "{}", {}, 10, () => []);
     const wallet = jointMonthlyBudget(m.state, month)!;
-    expect(first.status).toBe("unknown"); expect(wallet.reserved).toBeGreaterThan(0);
+    expect(first.status).toBe("unknown"); expect(wallet.reserved).toBe(0); expect(wallet.spent).toBe(first.reserve);
     await new ProductCycle(o).execute("fixture-unknown", "head-product", "plan", "{}", {}, 10, () => []);
     expect(provider.message).toHaveBeenCalledTimes(1);
     expect(jointMonthlyBudget(m.state, month)).toEqual(wallet);

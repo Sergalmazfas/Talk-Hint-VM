@@ -80,6 +80,7 @@ export function bindDeploymentCycle(o: {
     deliverProduct: async e => mail.sendNotice(await binding(), `${digest(["maria", e.id])}@talkhint-lab.invalid`,
       e.subject, e.body, () => permitted("mail")),
     readProductReply: async e => e.gmailId ? mail.ownerDecision(await binding(), e.gmailId) : null,
+    readBudgetReply: async e => e.gmailId ? mail.ownerBudgetReply(await binding(), e.gmailId) : null,
     collectSources: async () => {
       const s = await o.store.read(), c = s.deploymentCycle!;
       if (!Object.keys(c.product?.cards ?? {}).length) return c.product!.sources;

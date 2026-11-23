@@ -17,6 +17,7 @@ import { knownIntakeOrigin, professionCardFromProfile } from "../../shared/taskI
 import { attachSpeechAudit, compactIntakeInput, compactIntakeValidator, compactMailLines } from "./secretaryCompact";
 import { normalizeCompactLetter } from "./secretaryEvidenceRules";
 import { assignedDeployment } from "./deployPacket";
+import { monthlyOnly, chargeUnknown } from "./sharedMonthlyBudget";
 
 /** Per-call, not first-five-only; receipt lives with the task, not a prunable journal row. */
 export function recordSecretaryCallFact(s: CrewState, taskId: string, at: string, details: Record<string, unknown>) {
@@ -73,8 +74,8 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   if (!existing && (!cfg.enabled || !Number.isFinite(ended) || (!cSelection && ended < Date.parse(cfg.activatedAt))))
     return cSelection ? unavailable("C_REVIEW_PENDING_OWNER_ENABLE_OR_VALID_END") : null;
   if (!existing) {
-    if (!cfg.monthlyLimitMicroUsd) return unavailable("SECRETARY_MONTHLY_BUDGET_ZERO");
-    if (!state.control.enabled || !state.control.dailyLimitMicroUsd || state.control.testSeriesId)
+    if (!monthlyOnly(state) && !cfg.monthlyLimitMicroUsd) return unavailable("SECRETARY_MONTHLY_BUDGET_ZERO");
+    if (!state.control.enabled || (!monthlyOnly(state) && !state.control.dailyLimitMicroUsd) || state.control.testSeriesId)
       return unavailable("CREW_OFF_OR_HINT_PILOT_ACTIVE");
     let evidence, characters;
     try {
@@ -133,6 +134,8 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       const intake = await dependencies.intake(evidence.reviewVersion === 3 ? compactIntakeInput(evidence) :
         teamIntakeInput("secretary", evidence.intakeSource),
         ownerId, String(call.user_id), call.call_sid);
+      if (monthlyOnly(state) && intake.note === "TEAM_STAGE_BUDGET_BLOCKED" && !intake.record)
+        return { pending: true };
       if (evidence.reviewVersion === 3 && (!intake.record ||
         intake.record.status === "unknown" || intake.record.status === "running"))
         return unavailable(`SECRETARY_INTAKE_NOT_SETTLED_NO_DOWNSTREAM_SPEND: ${intake.note ?? "unknown"}`);
@@ -158,8 +161,9 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   const cost = { taskId: existing.id, costMicroUsd: spent, tokens };
   const month = now.toISOString().slice(0, 7), monthly = state.secretaryBudget?.[month];
   const committed = (monthly?.spent ?? 0) + state.runs.filter(r => r.secretaryMonth === month && r.status === "unknown")
-    .reduce((n, r) => n + (r.reserved ?? 0), 0);
-  const warning = committed >= cfg.monthlyLimitMicroUsd * .8;
+    .reduce((n, r) => n + (r.unknownCharged !== undefined ? 0 : r.reserved ?? 0), 0);
+  // The shared wallet owns its free <$3 warning; do not send old 80% department alerts.
+  const warning = !monthlyOnly(state) && committed >= cfg.monthlyLimitMicroUsd * .8;
   if (runs.some(r => r.status === "running")) {
     const stale = runs.filter(r => r.status === "running" && r.startedAt && +now - Date.parse(r.startedAt) > 300000);
     if (stale.length) await store.change(s => {
@@ -167,6 +171,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
         const run = s.runs.find(r => r.id === id)!;
         if (run.status === "running") {
           run.status = "unknown"; run.completedAt = now.toISOString();
+          chargeUnknown(s, run, true);
           log(s, run.agentId, "secretary_stale_unknown", { taskId: run.taskId, runId: id,
             reservationRetained: true }, now.toISOString());
         }

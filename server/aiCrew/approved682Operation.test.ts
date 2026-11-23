@@ -111,14 +111,13 @@ describe("fixed owner operation for 682@2 (free synthetic proof)", () => {
       .rejects.toThrow("PUBLICATION_NOT_BOUND");
     expect(f.m.state).toEqual(before);
   });
-  it.each(["stale", "tampered", "foreign-owner", "disabled", "zero-daily", "test-series", "wrong-budget", "wrong-build", "dirty", "wrong-hash"] as const)(
+  it.each(["stale", "tampered", "foreign-owner", "disabled", "test-series", "wrong-budget", "wrong-build", "dirty", "wrong-hash"] as const)(
     "fails closed: %s", async which => {
       const f = fixture();
       if (which === "stale") f.input.revision = 8;
       if (which === "tampered") f.envelope.card.change.after += "tampered";
       if (which === "foreign-owner") f.m.state.secretarySettings!.ownerId = "other";
       if (which === "disabled") f.m.state.control.enabled = false;
-      if (which === "zero-daily") f.m.state.control.dailyLimitMicroUsd = 0;
       if (which === "test-series") f.m.state.control.testSeriesId = "old-series";
       if (which === "wrong-budget") f.m.state.secretarySettings!.monthlyLimitMicroUsd = 40_000_000;
       if (which === "wrong-build") f.build.deployment = { ...f.build.deployment, planRef: { ...f.build.deployment.planRef, planId: "other" } };
@@ -132,14 +131,18 @@ describe("fixed owner operation for 682@2 (free synthetic proof)", () => {
     for (const extra of [{ permissions: { books: true } }, { monthlyLimitMicroUsd: 40_000_000 }, { ownerId: "other" }])
       expect(approved682Input.safeParse({ ...f.input, ...extra }).success).toBe(false);
   });
-  it("rolls back if exhausted and queues a warning below $3 without sending mail", async () => {
+  it("queues budget warnings and activates waiting for funds even with no remainder or old daily allowance", async () => {
     const f = fixture();
     f.m.state.secretaryBudget!["2026-11"] = { spent: 17_000_001, reserved: 0, warning: false };
     await f.run();
     expect(f.m.state.deploymentCycle!.product!.notices[0]).toMatchObject({ kind: "budget", mail: "draft" });
     const g = fixture(); g.m.state.secretaryBudget!["2026-11"].reserved = 20_000_000;
-    const before = structuredClone(g.m.state);
-    await expect(g.run()).rejects.toThrow("BUDGET_EXHAUSTED"); expect(g.m.state).toEqual(before);
+    g.m.state.control.dailyLimitMicroUsd = 0;
+    const oldMoney = structuredClone(g.m.state.secretaryBudget);
+    await g.run();
+    expect(g.m.state.deploymentCycle!.enabled).toBe(true);
+    expect(g.m.state.secretaryBudget).toEqual(oldMoney);
+    expect(g.m.state.deploymentCycle!.product!.notices.some(n => n.id.startsWith("budget-wait:"))).toBe(true);
   });
   it("disable revokes only this cycle/mail, preserves Secretary, ledgers, proof and receipt", async () => {
     const f = fixture(); await f.run();
@@ -306,7 +309,7 @@ describe("three real-call observation window", () => {
     if (!stale) expect(persist.mock.calls[0][0]).toMatchObject({ kind: "owner_decision", proposalId: proposal.id });
     expect(provider.message).toHaveBeenCalledTimes(1);
   });
-  it("an unknown observation cost is held, never retried or mailed on restart", async () => {
+  it("a new unknown observation is charged at its reserve and never retried on restart", async () => {
     const f = await launched(), provider = { listModels: vi.fn(), message: vi.fn(async () => { throw Error("timeout"); }) };
     f.p.sources.reports = [f.report("c1"), f.report("c2"), f.report("c3")];
     const deliver = vi.fn(), cycle = () => new ProductCycle({ environment: "production", owner: "owner",
@@ -317,7 +320,9 @@ describe("three real-call observation window", () => {
       .toContain("Повторной оплаты не будет");
     const p = f.m.state.deploymentCycle!.product!;
     expect(Object.values(p.requests).find(r => r.kind === "observation")!.status).toBe("unknown");
-    expect(f.m.state.deploymentCycle!.budget["2026-11"].reserved).toBeGreaterThan(0);
+    const request = Object.values(p.requests).find(r => r.kind === "observation")!;
+    expect(f.m.state.deploymentCycle!.budget["2026-11"].reserved).toBe(0);
+    expect(request.unknownCharged).toBe(request.reserve);
   });
   it("changing sources during the observation answer invalidates it instead of mailing stale facts", async () => {
     const f = await launched(), deliver = vi.fn();

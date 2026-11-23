@@ -42,12 +42,14 @@ export type Task = { id: string; title: string; phase: typeof phases[number]; cl
     laboratoryActor?: string; reviewerActor?: string }[] };
 export type Agent = { agentId: string; modelId: string; inputMicroUsdPerToken: number; outputMicroUsdPerToken: number };
 export type Run = { id: string; taskId: string; agentId: string; eventId: string; status: "queued" | "running" | "done" | "unknown" | "discarded";
+  unknownCharged?: number;
   testSeriesId?: string; startedAt?: string;
   legacyUnknownWriteoff?: { at: string; actor: "replit-test"; seriesId: string;
     amountMicroUsd: number; providerOutcome: "unknown"; reason: "owner_emergency_off" };
   at: string; day?: string; epoch?: number; reserved?: number; cost?: number; usage?: { input_tokens: number; output_tokens: number };
   modelId?: string; completedAt?: string; secretaryMonth?: string };
 export type CrewState = {
+  sharedMonthlyTopups?: Record<string, { noticeId: string; amount: number; reference: string; at: string }[]>;
   deploymentCycle?: import("./deploymentCycle").DeploymentCycleState;
   postCallStages?: Record<string, import("./teamStage").TeamStageRecord>;
   secretaryPhoneRollout?: import("../secretary/phoneRollout").PhoneRollout;

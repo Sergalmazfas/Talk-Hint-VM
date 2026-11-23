@@ -10,6 +10,7 @@ import { finishSecretaryRun, secretaryInput, secretaryReserve, secretarySettle }
 import { secretaryOutputSchema, decodeSecretaryOutput } from "./secretaryOutput";
 import { nativeSecretaryResponse } from "./secretaryNative";
 import { compactSchema, nativeShape } from "./secretaryCompact";
+import { monthlyOnly, chargeUnknown } from "./sharedMonthlyBudget";
 
 export class CrewRuntime {
   private active = new Map<string, AbortController>();
@@ -22,12 +23,12 @@ export class CrewRuntime {
     this.ticking = true;
     try {
       const initial = await this.store.read();
-      if (!initial.control.enabled || initial.control.dailyLimitMicroUsd === 0) return;
+      if (!initial.control.enabled || (!monthlyOnly(initial) && initial.control.dailyLimitMicroUsd === 0)) return;
       // Owner-created assignments only. No employee discovery or automatic activation.
       const claimed = await this.store.change(s => {
         const now = this.now(), at = now.toISOString();
         enforceTestSafety(s, at);
-        if (!s.control.enabled || !s.control.dailyLimitMicroUsd) return null;
+        if (!s.control.enabled || (!monthlyOnly(s) && !s.control.dailyLimitMicroUsd)) return null;
         for (const schedule of s.schedules) {
           if (s.control.testSeriesId) continue;
           const task = s.tasks.find(t => t.id === schedule.taskId);
@@ -92,7 +93,7 @@ export class CrewRuntime {
         if (series && s.testGrant!.spent + s.testGrant!.reserved + reserve > s.testGrant!.limit) {
           stopTest(s, at, "series_budget_exhausted"); return null;
         }
-        if (b.spent + b.reserved + reserve > s.control.dailyLimitMicroUsd) {
+        if ((!task.secretaryReview || !monthlyOnly(s)) && b.spent + b.reserved + reserve > s.control.dailyLimitMicroUsd) {
           if (task.secretaryReview) {
             task.secretaryReview.status = "blocked"; task.secretaryReview.error = "GLOBAL_DAILY_BUDGET";
             run.status = "discarded"; run.cost = 0; run.completedAt = at;
@@ -103,6 +104,7 @@ export class CrewRuntime {
         }
         const secretaryMonth = task.secretaryReview ? at.slice(0, 7) : undefined;
         if (secretaryMonth && !secretaryReserve(s, reserve, secretaryMonth, at)) {
+          if (monthlyOnly(s)) return null; // Durable queued run resumes after owner top-up.
           task.secretaryReview!.status = "blocked"; task.secretaryReview!.error = "DEPARTMENT_MONTHLY_BUDGET";
           run.status = "discarded"; run.cost = 0; run.completedAt = at;
           log(s, agent.agentId, "secretary_budget_blocked", { taskId: task.id, month: secretaryMonth }, at);
@@ -219,7 +221,10 @@ export class CrewRuntime {
             currentTask?.phase === "analysis" && !currentTask.closed;
           run.status = canSave ? "done" : "discarded";
           if (run.testSeriesId && !validGrant(s, +this.now())) stopTest(s, run.completedAt, "grant_ended_during_request");
-          if (cost > run.reserved!) { s.control.enabled = false; s.control.epoch++; run.status = "discarded"; }
+          if (cost > run.reserved!) {
+            if (!run.secretaryMonth || !monthlyOnly(s)) { s.control.enabled = false; s.control.epoch++; }
+            run.status = "discarded";
+          }
           if (run.status === "done") {
             const doc = { id: randomUUID(), taskId: run.taskId, runId: run.id, agentId: run.agentId,
               at: run.completedAt, text: run.secretaryMonth ?
@@ -280,6 +285,7 @@ export class CrewRuntime {
         await this.store.change(s => {
           const r = s.runs.find(r => r.id === claimed.run.id)!;
           unknownTestRun(s, r.id, this.now().toISOString());
+          if (r.secretaryMonth) chargeUnknown(s, r, true);
           log(s, r.testSeriesId ? TEST_ACTOR : r.agentId, "run_unknown", { runId: r.id, taskId: r.taskId,
             agentId: r.agentId, reservationRetained: true, stage, category,
             httpStatus: http.httpStatus, requestId: http.requestId }, this.now().toISOString());

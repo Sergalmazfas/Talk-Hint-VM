@@ -65,6 +65,16 @@ export class GmailLabMail {
   /** Only the owner's own SENT reply to this exact known message may approve.
    * A forged inbound From header, another thread or quoted "да" has no authority. */
   async ownerDecision(binding: MailBinding, gmailId: string): Promise<{ approved: boolean; reference: string } | null> {
+    return this.readVerifiedReply(binding, gmailId, text =>
+      /^(да|нет)[.!]?$/.test(text) ? { approved: /^да/.test(text) } : null);
+  }
+
+  async ownerBudgetReply(binding: MailBinding, gmailId: string): Promise<{ dollars: number; reference: string } | null> {
+    return this.readVerifiedReply(binding, gmailId, parseBudgetReply);
+  }
+
+  private async readVerifiedReply<T extends object>(binding: MailBinding, gmailId: string,
+    parse: (text: string) => T | null): Promise<(T & { reference: string }) | null> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(gmailId)) throw Error("LAB_BAD_PROVIDER_ID");
     await this.verify(binding);
     const original = await this.sdk.proxy("google-mail",
@@ -81,8 +91,9 @@ export class GmailLabMail {
     if (!response.ok) throw Error("OWNER_REPLY_UNAVAILABLE");
     const thread: any = await response.json();
     for (const message of (thread.messages ?? []).slice().reverse()) {
-      const answer = verifiedReply(message, sent, binding.recipient, rfcId);
-      if (answer) return { approved: answer.approved, reference: `gmail:${message.id}:reply-to:${gmailId}` };
+      const own = verifiedReplyText(message, sent, binding.recipient, rfcId);
+      const answer = own === null ? null : parse(own);
+      if (answer) return { ...answer, reference: `gmail:${message.id}:reply-to:${gmailId}` };
     }
     return null;
   }
@@ -115,6 +126,17 @@ function plainReply(part: any): string | null {
   return null;
 }
 export function verifiedReply(message: any, sent: any, recipient: string, rfcId: string) {
+  const own = verifiedReplyText(message, sent, recipient, rfcId);
+  if (own === null || !/^(да|нет)[.!]?$/.test(own)) return null;
+  return { approved: /^да/.test(own) };
+}
+
+export function parseBudgetReply(text: string): { dollars: number } | null {
+  const match = /^(?:да\s+)?(?:\+\s*|добавь\s+)(10|20)[.!]?$/.exec(text.trim().toLowerCase());
+  return match ? { dollars: Number(match[1]) } : null;
+}
+
+export function verifiedReplyText(message: any, sent: any, recipient: string, rfcId: string) {
   if (message?.id === sent.id || message?.threadId !== sent.threadId ||
       !message?.labelIds?.includes("SENT") || !(Number(message.internalDate) > Number(sent.internalDate))) return null;
   const from = singleMailHeader(message.payload?.headers, "from");
@@ -125,8 +147,7 @@ export function verifiedReply(message: any, sent: any, recipient: string, rfcId:
   if (text === null) return null;
   const own = text.replace(/^\s*>.*$/gm, "")
     .split(/\n(?:On .{1,300}wrote:|.{1,300}написал[аи]?:|--\s*$)/im)[0].trim().toLowerCase();
-  if (!/^(да|нет)[.!]?$/.test(own)) return null;
-  return { approved: /^да/.test(own) };
+  return own;
 }
 
 export function encodeLetter(recipient: string, messageId: string, report: any) {

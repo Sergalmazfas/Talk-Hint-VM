@@ -5,7 +5,7 @@ import { log, type CrewState } from "./domain";
 import { configureDeploymentCycle, observeDeployment } from "./deploymentCycle";
 import { importProductBootstrap } from "./productBootstrap";
 import { productHash } from "./productHash";
-import { jointMonthlyBudget, queueMonthlyBudgetWarning } from "./sharedMonthlyBudget";
+import { jointMonthlyBudget, queueMonthlyBudgetWarning, queueBudgetWait } from "./sharedMonthlyBudget";
 import { approved682Observation } from "./approved682Observation";
 
 /** Fixed owner decision, not a general-purpose control/configuration credential. */
@@ -44,14 +44,15 @@ export function approved682Status(s: CrewState, owner: string, at: string) {
   if (c && c.ownerId !== owner) fail("APPROVED_682_OWNER_MISMATCH");
   const card = c?.product?.cards[approved682.key];
   const window = approved682Observation(s);
+  const wallet = jointMonthlyBudget(s, at.slice(0, 7));
   return { revision: s.revision, card: card ? { key: card.key, phase: card.phase,
       criteriaHash: card.criteriaHash, publicationCount: card.publications.length } : null,
     globalEnabled: s.control.enabled, dailyLimitMicroUsd: s.control.dailyLimitMicroUsd,
     secretaryEnabled: s.secretarySettings?.enabled ?? false,
     enabled: c?.enabled ?? false, compactSecretaryEnabled: c?.compactSecretaryEnabled ?? false,
     permissions: c?.product?.permissions ?? { books: false, mail: false, operatorQuestions: false },
-    monthlyLimitMicroUsd: c?.monthlyLimitMicroUsd ?? null,
-    budget: jointMonthlyBudget(s, at.slice(0, 7)), warningBelowMicroUsd: 3_000_000,
+    monthlyLimitMicroUsd: wallet?.limit ?? c?.monthlyLimitMicroUsd ?? null,
+    budget: wallet, warningBelowMicroUsd: 3_000_000,
     evening: { hour: 20, timeZone: "America/Denver" },
     observation: window ? { since: window.since, target: window.target, count: window.slots.length,
       callIds: window.slots.map(c => c.callId), readyReports: window.reports.length,
@@ -117,7 +118,7 @@ export async function runApproved682(o: {
       if (next.product!.cards[approved682.key].phase !== "released" || !next.activeReleaseId)
         fail("APPROVED_682_PUBLICATION_NOT_BOUND");
       const wallet = jointMonthlyBudget(s, o.at.slice(0, 7))!;
-      if (wallet.remaining <= 0) fail("APPROVED_682_BUDGET_EXHAUSTED");
+      if (wallet.remaining <= 0) queueBudgetWait(s, wallet.month, o.at);
       queueMonthlyBudgetWarning(s, wallet.month, o.at);
       const b = o.build as Receipt["build"];
       build = { commit: b.commit, sourceHash: b.sourceHash, builtAt: b.builtAt };
