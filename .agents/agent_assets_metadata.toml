@@ -5871,3 +5871,17 @@ mtime_ms = 1795443722579
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e47c917c-6b77-4fba-a77b-a0b83ae16207/43a60254-65b3-4093-a229-8a5cbfb73f92"
 storage_version_token = "1795443740525678"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "SOij57PlaiOoki0vS03Ot"
+uri = "file://generated-artifacts/talkhint-682-v2-completed-dev-chain.zip"
+type = "unspecified"
+title = "682@2 — полная Dev-цепочка и пакет для Claude"
+description = "Все семь шагов с дословно сохранённой первой передачей Марии; шесть новых запросов, $0.311266. Полные ответы, инструкции, 3+1+1, три ответа Марии, черновики письма/журнала/паспорта, замечания, тесты и ledger. Внутри готовое задание независимой проверки Claude."
+logical_id = "2d600984-01c1-4e06-a717-428027a71770"
+content_hash = "sha256:a7da5203183c6b8a0072aedf35df0955b217fc7cc487646e389b758217d939d4"
+size = 734950
+mtime_ms = 1795444693491
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2d600984-01c1-4e06-a717-428027a71770/8032224d-1960-4f65-a3a5-d67fe67e678e"
+storage_version_token = "1795444720115978"
+content_type = "application/octet-stream"

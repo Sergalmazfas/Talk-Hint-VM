@@ -14,7 +14,7 @@ import { compactIntakeInput, compactIntakeValidator, compactInput, compactSchema
 import { teamIntakeSchema } from "../shared/teamReview";
 import { SECRETARY_AGENTS, secretaryCharacters } from "../server/aiCrew/secretaryReview";
 import { AnthropicCrewProvider, CREW_SYSTEM } from "../server/aiCrew/anthropic";
-import { DevPaidSeries, mariaDevSystem } from "../server/aiCrew/productDevSeries";
+import { DevPaidSeries, mariaDevSystem, continuationAuthority, sevaAssignmentInstruction } from "../server/aiCrew/productDevSeries";
 import { productHash as digest } from "../server/aiCrew/productHash";
 import { productBookDocumentId } from "../shared/productBook";
 import { journalDocumentId } from "../server/productCrew/knowledgeAppend";
@@ -22,6 +22,10 @@ import { journalDocumentId } from "../server/productCrew/knowledgeAppend";
 const seriesId = process.argv.find(a => a.startsWith("--series="))?.slice(9);
 if (!seriesId || !/^682-v2-[a-zA-Z0-9-]+$/.test(seriesId)) throw Error("EXPLICIT_NEW_SERIES_ID_REQUIRED");
 const dir = `generated-artifacts/${seriesId}`;
+const continuedFrom = process.argv.find(a => a.startsWith("--continue-from="))?.slice(16);
+if (continuedFrom && (!/^682-v2-[a-zA-Z0-9-]+$/.test(continuedFrom) || continuedFrom === seriesId))
+  throw Error("INVALID_CONTINUATION_ID");
+const continuationDir = continuedFrom ? `generated-artifacts/${continuedFrom}` : null;
 try {
   await access(`${dir}/series.lock`);
   throw Error("EXISTING_SERIES_IS_IMMUTABLE_USE_REPORT_ONLY");
@@ -33,7 +37,8 @@ const json = async (name: string, value: unknown) => {
   await writeFile(`${dir}/${name}`, JSON.stringify(value, null, 2));
 };
 const oldFiles = ["generated-artifacts/secretary-682/ledger.json",
-  "generated-artifacts/secretary-682-v2/paid/ledger.json", "generated-artifacts/secretary-682-v2/paid-series.lock"];
+  "generated-artifacts/secretary-682-v2/paid/ledger.json", "generated-artifacts/secretary-682-v2/paid-series.lock",
+  ...(continuationDir ? [`${continuationDir}/ledger.json`, `${continuationDir}/series.lock`] : [])];
 const oldHashes = await Promise.all(oldFiles.map(async path => ({ path, sha256: createHash("sha256").update(await readFile(path)).digest("hex") })));
 if (process.argv.includes("--prepare")) {
   const ids = ["DOC-TEAM-HEAD06", "DOC-TALKHINT-PRODUCT-PASSPORT", "DOC-TALKHINT-IMPROVEMENT-JOURNAL",
@@ -75,7 +80,20 @@ const newPlan: PlanInput = { planId: "682", version: 2, ownerGoal: { ...ownerGoa
     after: `${change.after} Факты сверяет Тома; ZIP независимо проверяет Claude; решение — владелец.`,
     hypothesis: `${change.hypothesis} Проверка эффекта после Publish — первые 3 реальных звонка Кати; старый McDonald's в них не входит.`,
   } };
-const card = registerProductPlan(p, newPlan, at, "owner:682-v2-new-series-approved");
+let card = registerProductPlan(p, newPlan, at, "owner:682-v2-new-series-approved");
+const continuation = continuationDir ? continuationAuthority(
+  JSON.parse(await readFile(`${continuationDir}/ledger.json`, "utf8")),
+  JSON.parse(await readFile(`${continuationDir}/plan-before.json`, "utf8"))) : undefined;
+if (continuationDir && continuation) {
+  const preserved = JSON.parse(await readFile(`${continuationDir}/plan-before.json`, "utf8"));
+  const exactInput = { planId: preserved.planId, version: preserved.version, ownerGoal: preserved.ownerGoal,
+    change: preserved.change, departments: preserved.departments, criteria: preserved.criteria };
+  if (digest(exactInput) !== preserved.criteriaHash) throw Error("REUSED_CARD_HASH_INVALID");
+  card = { ...preserved, phase: "registered", heads: {}, publications: [], maria: {
+    at: continuation.reusedReceipt.completedAt, raw: continuation.reusedReceipt.output, note: continuation.reusedReceipt.output.note } };
+  p.cards[card.key] = card;
+  await json("reused-maria-receipt.json", { ...continuation.reusedReceipt, reusedFromSeries: continuedFrom, chargedAgainMicroUsd: 0 });
+}
 const mariaPassport = JSON.parse(docs.find(d => d.id === "DOC-TEAM-HEAD06").text);
 const mariaSystem = mariaDevSystem(mariaPassport);
 const stages = [
@@ -86,10 +104,12 @@ const stages = [
   { role: "toma", model: SECRETARY_AGENTS[1].modelId, maxTokens: 4500, maxWireBytes: 120000, rate: 4 },
   { role: "seva", model: SECRETARY_AGENTS[2].modelId, maxTokens: 3500, maxWireBytes: 145000, rate: 2 },
   { role: "maria-final", model: "claude-opus-5-5", maxTokens: 4800, maxWireBytes: 135000, rate: 4 },
-].map(s => ({ ...s, reserve: (s.maxWireBytes + 4096) * s.rate + s.maxTokens * s.rate * 5 }));
+].filter(s => !continuation || s.role !== "maria-plan")
+  .map(s => ({ ...s, reserve: (s.maxWireBytes + 4096) * s.rate + s.maxTokens * s.rate * 5 }));
 const maximumReserve = stages.reduce((n, s) => n + s.reserve, 0);
-if (maximumReserve > 3_000_000) throw Error("MAXIMUM_SERIES_ENVELOPE_EXCEEDS_NEW_LIMIT");
-await json("preflight.json", { seriesId, maximumReserve, limitMicroUsd: 3000000, stages,
+const limitMicroUsd = continuation?.limitMicroUsd ?? 3000000;
+if (maximumReserve > limitMicroUsd) throw Error("MAXIMUM_SERIES_ENVELOPE_EXCEEDS_NEW_LIMIT");
+await json("preflight.json", { seriesId, maximumReserve, limitMicroUsd, stages, continuation,
   previousKnownMicroUsd: 36160, previousUnknownHeldMicroUsd: 66970, oldReservesExcludedByExplicitOwnerDecision: true,
   effects: { publish: false, newCountryWrites: false, mail: false, calls: false, productionDiff: false } });
 await json("plan-before.json", card);
@@ -103,7 +123,7 @@ if (free.numFailedTests || free.numFailedTestSuites || typecheck.exitCode !== 0 
   throw Error("FREE_TESTS_NOT_GREEN");
 if (sourceReads.some((r: any) => Date.now() - Date.parse(r.at) > 60 * 60000)) throw Error("SOURCES_TOO_OLD");
 const series = new DevPaidSeries(dir, stages, new AnthropicCrewProvider());
-await series.start(seriesId, oldFiles);
+await series.start(seriesId, oldFiles, continuation);
 const sanitize = (v: any): any => {
   if (typeof v === "string") return v.replace(/Quinson\s+Davis/gi, "[CONTACT_1]").replace(/Sergey\s+Korobeynikov/gi, "Sergey")
     .replace(/\+1\d{10}\b/g, "[PHONE_1]").replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, "[EMAIL_1]");
@@ -127,7 +147,7 @@ const frame = { card: productCardView(card), reviewPolicy: {
 const framed = (input: string) => JSON.stringify({ ...JSON.parse(input), ownerApprovedReviewFrame: frame });
 const quality = (role: string) => series.ledger.entries.find((e: any) => e.role === role)?.qualityNotes ?? [];
 try {
-  const maria = await series.run("maria-plan", JSON.stringify({ role: "Мария Соболь", instruction:
+  const maria = continuation?.reusedReceipt.output ?? await series.run("maria-plan", JSON.stringify({ role: "Мария Соболь", instruction:
     "Верни квитанцию передачи Севе только secretary. Повтори criteriaHash и hypothesis точно из card. note кратко: что передаёшь, что ещё не проверено. Сева принимает заново.",
     ...frame }), mariaSystem, planReceiptSchema(card), o => [
       ...(o.criteriaHash !== card.criteriaHash ? ["HASH_NOT_CONFIRMED"] : []),
@@ -135,7 +155,9 @@ try {
   card.maria = { at: new Date().toISOString(), note: maria.note, raw: maria };
   await json("maria-plan.json", maria);
   const ack = await series.run("seva-ack", JSON.stringify({ role: "Сева Секретарев",
-    instruction: "Прими заново проверки карточки 682@2: accepted=true или false с причиной. department ровно secretary, criteriaHash точно из card. Не принимаешь продукт за владельца.",
+    instruction: sevaAssignmentInstruction,
+    availableInputs: { historicalCall: "saved McDonald's 2026-11-23T01:47:03.714146 UTC", transcriptTurns: evidence.transcript.length,
+      codeAudit: evidence.speechAudit, sourceAssignment: "Детальный план и транскрипт — на следующих шагах Глеб/Лёва/Тома" },
     ...frame, maria }), CREW_SYSTEM, headReceiptSchema(card, "secretary"),
     o => o.criteriaHash === card.criteriaHash ? [] : ["HASH_NOT_CONFIRMED"]);
   card.heads.secretary = { at: new Date().toISOString(), accepted: ack.accepted, reason: ack.reason, requestId: `${seriesId}:seva-ack` };
@@ -176,7 +198,7 @@ try {
       return { criterionId: c.id, status: "не проверено", text: f?.fact ?? "Не сопоставлено; только ретроспектива",
         sourceRefs: [reportId, ...(c.maxWords === null ? [] : [`audit:${reportId}`])],
         ...(c.maxWords === null ? {} : { measuredMaxWords: evidence.speechAudit.longest.words, quote: evidence.speechAudit.longest.quote }) }; }) }];
-  p.sources.costs = [{ text: `Dev: известный расход новой серии до последнего запроса $${(series.ledger.knownMicroUsd / 1e6).toFixed(6)}; прежний известный $0.036160; прежний неизвестный резерв $0.066970 отдельно, не расход. Итог нового запроса появится в ledger.`,
+  p.sources.costs = [{ text: `Dev: расход продолжения до последнего запроса $${(series.ledger.knownMicroUsd / 1e6).toFixed(6)}; предыдущая серия из этих $3 — $${((continuation?.continuedKnownMicroUsd ?? 0) / 1e6).toFixed(6)}; прежний известный до общего лимита $3 — $0.036160; прежний неизвестный резерв $0.066970 отдельно, не расход. Итог нового запроса появится в ledger.`,
     ref: "./ledger.json" }];
   const snapshot = productSnapshot(p, new Date().toISOString());
   await json("snapshot.json", snapshot);
@@ -223,7 +245,7 @@ try {
 } finally {
   await series.finish();
   await json("quality-notes.json", series.ledger.entries.map((e: any) => ({ role: e.role, notes: e.qualityNotes, technicalFailures: e.technicalFailures ?? [] })));
-  await json("cost-by-role.json", { seriesId, limitUsd: 3, roles: series.ledger.entries.map((e: any) => ({
+  await json("cost-by-role.json", { seriesId, limitMicroUsd, continuation, roles: series.ledger.entries.map((e: any) => ({
     role: e.role, model: e.actualModel, usage: e.usage, actualCostMicroUsd: e.costMicroUsd,
     retainedReserveMicroUsd: e.status === "unknown_no_retry" ? e.reserve : 0, status: e.status })),
     newKnownMicroUsd: series.ledger.knownMicroUsd, newUnknownHeldMicroUsd: series.ledger.unknownHeldMicroUsd,

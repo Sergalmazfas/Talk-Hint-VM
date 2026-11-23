@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AnthropicCrewProvider, CREW_SYSTEM, CrewProviderError } from "./anthropic";
-import { DevPaidSeries, inspectDevOutput, handoffStop, mariaDevSystem } from "./productDevSeries";
+import { DevPaidSeries, inspectDevOutput, handoffStop, mariaDevSystem, continuationAuthority, sevaAssignmentInstruction } from "./productDevSeries";
 
 const schema = z.object({ note: z.string().min(1).max(700) }).strict();
 const stage = (role = "test") => ({ role, model: "claude-opus-5-5", maxTokens: 900, maxWireBytes: 10000, rate: 4, reserve: 100000 });
@@ -104,4 +104,28 @@ it("Maria uses HEAD.06 system on the actual HTTP wire; other callers retain gene
   expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string).system).toBe(system);
   expect(system).toContain("ПЕРВЫЕ ТРИ РЕАЛЬНЫХ"); expect(system).toContain("HEAD.06");
   expect(JSON.parse(fetcher.mock.calls[1][1]!.body as string).system).toBe(CREW_SYSTEM);
+});
+it("continuation carries $0.044394 inside the $3 group and reuses Maria without a provider call", async () => {
+  const f = await fixture([stage("seva-ack")]);
+  try {
+    const prior = { id: "682-v2-old", status: "stopped_no_retry", failure: "SEVA_REFUSED", limitMicroUsd: 3000000,
+      knownMicroUsd: 44394, unknownHeldMicroUsd: 0, entries: [{ role: "maria-plan", status: "done", costMicroUsd: 34516,
+        actualModel: "claude-opus-5-5", raw: '{"note":"kept"}', output: { criteriaHash: "same", assignedDepartments: ["secretary"], note: "kept" } }] };
+    const authority = continuationAuthority(prior, { criteriaHash: "same" });
+    expect(authority.limitMicroUsd).toBe(2955606);
+    const next = new DevPaidSeries(join(f.root, "continued"), [stage("seva-ack")], f.provider);
+    await next.start("682-v2-continued", [f.old, f.lock], authority);
+    expect(next.ledger.continuation.reusedReceipt.raw).toBe(prior.entries[0].raw);
+    expect(next.ledger.continuation.reusedMariaChargedAgain).toBe(false);
+    expect(next.ledger.limitMicroUsd).toBe(2955606);
+    expect(next.ledger.unstarted).toEqual(["seva-ack"]);
+    expect(f.provider.message).not.toHaveBeenCalled();
+    const forbidden = new DevPaidSeries(join(f.root, "bad"), [stage("maria-plan")], f.provider);
+    await expect(forbidden.start("682-v2-bad", [f.old], authority)).rejects.toThrow("SERIES_PREFLIGHT");
+    for (const patch of [{ unknownHeldMicroUsd: 1 }, { failure: "aborted" }])
+      expect(() => continuationAuthority({ ...prior, ...patch }, { criteriaHash: "same" })).toThrow("CONTINUATION_SOURCE_INVALID");
+    expect(sevaAssignmentInstruction).toContain("НЕ результат");
+    expect(sevaAssignmentInstruction).toContain("НЕ требуются");
+    expect(sevaAssignmentInstruction).toContain("accepted=false");
+  } finally { await rm(f.root, { recursive: true }); }
 });

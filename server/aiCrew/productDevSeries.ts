@@ -50,20 +50,41 @@ export function handoffStop(role: string, value: any, department = "secretary"):
   return null;
 }
 export type DevStage = { role: string; model: string; maxTokens: number; maxWireBytes: number; rate: number; reserve: number };
+export function continuationAuthority(prior: any, card: any) {
+  const maria = prior.entries?.find((e: any) => e.role === "maria-plan");
+  if (prior.limitMicroUsd !== 3000000 || prior.status !== "stopped_no_retry" || prior.failure !== "SEVA_REFUSED" ||
+    prior.unknownHeldMicroUsd !== 0 || !Number.isSafeInteger(prior.knownMicroUsd) || prior.knownMicroUsd < 0 ||
+    !maria || maria.status !== "done" || maria.costMicroUsd == null || maria.actualModel !== "claude-opus-5-5" ||
+    maria.output?.criteriaHash !== card.criteriaHash ||
+    JSON.stringify(maria.output?.assignedDepartments) !== '["secretary"]') throw Error("CONTINUATION_SOURCE_INVALID");
+  return { limitMicroUsd: prior.limitMicroUsd - prior.knownMicroUsd, continuedKnownMicroUsd: prior.knownMicroUsd,
+    continuedFrom: prior.id, reusedReceipt: structuredClone(maria), budgetGroupLimitMicroUsd: 3000000 };
+}
+export const sevaAssignmentInstruction = `Сейчас принимаешь ПОРУЧЕНИЕ на проверки карточки 682@2, НЕ результат звонка, продукт или эффект Publish.
+accepted=true означает: понятны цель, критерии, роли и имеющиеся входные источники; готов выполнить свои проверки и итог.
+Расшифровка McDonald's 23.11 01:47 UTC и кодовый аудит существуют: в данном Dev-пакете они будут переданы Глебу, Лёве и Томе на следующих шагах.
+Publish, три будущих звонка, итог Томы и проверка ZIP Claude ещё НЕ были и НЕ требуются для принятия входного поручения.
+Тома позже сверит факты независимо; Claude проверит ZIP, решение о продукте примет владелец. Ты их не заменяешь.
+Отсутствующий факт пометь "не проверено". accepted=false — если не можешь принять именно поручение, объясни конкретное препятствие.
+Не меняй будущий результат на успех. Критерии и hash уже заданы: department ровно secretary, criteriaHash точно из card.`;
 export class DevPaidSeries {
   ledger: any;
   constructor(readonly dir: string, readonly stages: DevStage[], readonly provider: CrewProvider) {}
-  async start(id: string, oldFiles: string[]) {
+  async start(id: string, oldFiles: string[], authority?: ReturnType<typeof continuationAuthority>) {
     if (!/^682-v2-[a-zA-Z0-9-]+$/.test(id)) throw Error("INVALID_SERIES_ID");
     const old = await Promise.all(oldFiles.map(async path => ({ path,
       sha256: createHash("sha256").update(await readFile(path)).digest("hex") })));
     const maximumReserve = this.stages.reduce((n, s) => n + s.reserve, 0);
-    if (maximumReserve > 3_000_000) throw Error("SERIES_PREFLIGHT_CAP_EXCEEDED");
+    const limit = authority?.limitMicroUsd ?? 3000000;
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 3000000 || maximumReserve > limit ||
+      authority && (authority.continuedKnownMicroUsd + limit !== 3000000 || this.stages.some(s => s.role === "maria-plan")))
+      throw Error("SERIES_PREFLIGHT_CAP_EXCEEDED");
     await mkdir(this.dir, { recursive: true });
     const lock = await open(`${this.dir}/series.lock`, "wx");
-    await lock.writeFile(JSON.stringify({ id, limitMicroUsd: 3_000_000, at: new Date().toISOString() })); await lock.close();
-    this.ledger = { version: 3, id, at: new Date().toISOString(), status: "running", limitMicroUsd: 3_000_000, maximumReserve,
+    await lock.writeFile(JSON.stringify({ id, limitMicroUsd: limit, at: new Date().toISOString() })); await lock.close();
+    this.ledger = { version: 3, id, at: new Date().toISOString(), status: "running", limitMicroUsd: limit, maximumReserve,
       previousKnownMicroUsd: 36160, previousUnknownHeldMicroUsd: 66970, previousExcludedFromNewLimit: true,
+      ...(authority ? { continuation: { ...authority, authorization: "owner:уточнить-и-продолжить", reusedMariaChargedAgain: false } } : {}),
       immutableOldFiles: old, entries: [], unstarted: this.stages.map(s => s.role) };
     await this.flush();
   }
