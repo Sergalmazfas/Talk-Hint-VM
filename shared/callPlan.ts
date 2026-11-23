@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { splitCallChecklist } from "./callChecklist";
 import { intakeOriginSchema } from "./taskIntake";
+import { taskFrameSchema } from "./taskFrame";
 
 const text = z.string().trim().min(1).max(500);
 /** Owner-supplied data, never execution permissions or system instructions. */
@@ -27,6 +28,7 @@ export const callPlanSchema = z.object({
     address: z.string().trim().min(1).max(450).nullable(),
     phoneSource: z.string().trim().min(1).max(450).nullable(),
   }).strict().optional(),
+  taskFrame: taskFrameSchema.optional(),
   /** Descriptive audit metadata, never permissions or a call instruction. */
   intakeOrigin: intakeOriginSchema.optional(),
 }).strict().superRefine((plan, ctx) => {

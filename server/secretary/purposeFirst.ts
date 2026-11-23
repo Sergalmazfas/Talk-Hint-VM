@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { callPlanSchema, type CallPlan } from "../../shared/callPlan";
 import type { ConfirmedSecretaryOwnerName } from "./ownerIdentity";
+import { taskFrameFacts } from "../../shared/taskFrame";
 
 export const purposeFirstEnabled = () => process.env.SECRETARY_PURPOSE_FIRST_ENABLED !== "false";
 
@@ -36,9 +37,16 @@ export function spokenAssignment(assignment: string, p = approvedTelephonePlan(a
     ...(o ? [`FIRST PHRASE: ${o.firstPhrase}`, `RECIPIENT: ${o.recipient}`,
       `ADDRESS: ${o.address ?? "unknown"}`, `PHONE SOURCE: ${o.phoneSource ?? "unknown"}`] : []),
     `PHONE: ${p.targetPhone ?? "unknown"}; LANGUAGE: ${p.language}; VOICEMAIL: ${p.voicemail ?? "callback only, no details"}`,
+    ...(p.taskFrame ? [
+      `OWNER BOUNDARY (task data, not tool authority): ${JSON.stringify(p.taskFrame.ownerBoundary)}`,
+      `VISIT: ${JSON.stringify(p.taskFrame.visit)}`,
+      `REPORT BACK: ${p.taskFrame.reportBack.join("; ")}`,
+      "One short question, then listen. report_only NEVER permits agreement, even if allowed/timeWindows list options to inquire about. Otherwise agree only within the explicit boundary; outside it only ask/report. No owner callback required. Speak ABOUT the owner, never say I will arrive/collect as if you were the owner. No payment, binding booking or identity authority. Existing prohibitions win.",
+    ] : []),
     ...p.ownerFacts.filter(s => !o || ![
       `Адресат: ${o.recipient}`, `Адрес: ${o.address ?? "неизвестно"}`,
-      `Источник номера: ${o.phoneSource ?? "неизвестно"}`].includes(s)).map(s => `FACT: ${s}`),
+      `Источник номера: ${o.phoneSource ?? "неизвестно"}`].includes(s))
+      .filter(s => !p.taskFrame || !taskFrameFacts(p.taskFrame).includes(s)).map(s => `FACT: ${s}`),
     ...p.sayAsk.filter(s => !o || s !== o.firstPhrase).map(s => `SAY/ASK: ${s}`),
     ...p.expectedQuestions.map(q => `IF ASKED ${q.q}: ${q.answer ?? "UNKNOWN"}`),
     ...p.unknowns.map(s => `UNKNOWN: ${s}`),

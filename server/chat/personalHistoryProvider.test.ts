@@ -20,6 +20,9 @@ afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 const provider = () => new ResponsesChatProvider({ available: () => false, search: vi.fn() });
 describe("history tools share the existing Responses path (no paid calls)", () => {
   it.each([false, true])("retrieves 1818 Park then proposes a new card, voice=%s; never starts a call", async voice => {
+    // Existing history transport remains backward compatible under the rollback flag.
+    // New taskFrame completeness is covered by taskIntake.provider.test.ts.
+    vi.stubEnv("CHAT_CONCISE_TASK_INTAKE_ENABLED", "false");
     vi.stubEnv("OPENAI_API_KEY", "mock-not-a-real-key");
     mock.create.mockReturnValueOnce(response("search_personal_history", { query: "1818 Park" }))
       .mockReturnValueOnce(response("read_personal_history", { kind: "secretary_task", id: "96b2a030-2b81-4cd7-b7bd-360da788f3d6" }))

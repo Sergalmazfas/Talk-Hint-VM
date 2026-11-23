@@ -6,6 +6,13 @@ export type KnowledgeLesson = {
 };
 /** Engineering records, not automatic changes to live prompts or employee skills. No personal transcripts. */
 export const recordedLessons: KnowledgeLesson[] = [
+  { id: "katya-task-boundary", section: "chat_intake", date: "2026-11-22", case: "Время получения потерянной вещи",
+    status: "proposed", happened: "Согласованное начало заняло 40 слов; время визита передано без дня, собеседник уточнил tomorrow.",
+    cause: "Подготовка проверяла формат плана, но не требовала структурированных даты и рамки альтернатив.",
+    corrected: "Dev: короткий опрос и начало с подтверждением владельца, дата/пояс визита, явная рамка разрешённых альтернатив и результат отчёта; без профессии по умолчанию.",
+    commit: null, check: "Три сценария: потерянная вещь, общая доступность стоматолога без брони, нет ответа. Hash и старое iOS-подтверждение, предел модели $1.",
+    sources: ["docs/katya-task-intake-dev.md", ".local/tasks/katya-concise-task-intake.md"],
+    note: "Production, голос, маршруты и проба Hi hello не меняются. Наличие рамки не разрешает платежи, бронирования или раскрытие личности." },
   { id: "katya-approved-first-phrase", section: "katya", date: "2026-11-22", case: "Короткое исходящее поручение",
     status: "proposed", happened: "Короткое начало C было включено, но первая реплика содержала представление вместо сути; полный промпт занял 16424 символа.",
     cause: "Полный характер требовал представиться, короткое правило допускало представление; резервный C отключал даже это короткое правило.",

@@ -33,7 +33,7 @@ describe("Chat 1A input and isolation boundary", () => {
     const bounded = limitedHistory(messages as any);
     expect(bounded.length).toBe(18);
     expect(bounded.every(x => x.status === "complete")).toBe(true);
-    expect(CHAT_INSTRUCTIONS).toContain("It never saves, approves, schedules or dials");
+    expect(CHAT_INSTRUCTIONS).toContain("Plan tool ONLY proposes: card confirmation + Start required");
   });
   const app = (user = "owner", svc: any = {}) => {
     const a = express(); a.use(express.json());

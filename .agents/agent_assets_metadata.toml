@@ -5745,3 +5745,17 @@ mtime_ms = 1795391181950
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d380e146-5cc8-4c80-b6d1-5c1164579de6/cd90cc0c-c378-411a-afc5-bb69ffa11fd1"
 storage_version_token = "1795391209632111"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Le6hZFGBD-6UJDuK-uX5S"
+uri = "file://generated-artifacts/katya-task-intake/katya-task-intake-dev.zip"
+type = "unspecified"
+title = "Короткая задача Кате — пакет Dev"
+description = "Скачать и проверить перед Publish: полный отчёт, 3 JSON до/после, diff, тесты, usage и откат. SQL-изменений и iOS-дельты нет."
+logical_id = "33bedc8b-a3b8-4deb-bc2e-4e5b5e970ab5"
+content_hash = "sha256:4318ebc66dc604b6303f8dddf130c85da61ba526faf4be4e1f0a1b5a60d75b26"
+size = 165238
+mtime_ms = 1795401828710
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/33bedc8b-a3b8-4deb-bc2e-4e5b5e970ab5/4bfba1f6-5270-4986-988a-30f04fed5d16"
+storage_version_token = "1795401843395480"
+content_type = "application/octet-stream"

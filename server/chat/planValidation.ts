@@ -1,6 +1,7 @@
 import type { ZodIssue } from "zod";
 import { ChatError } from "./contracts";
 import type { CallPlan } from "../../shared/callPlan";
+import { taskFrameSchema } from "../../shared/taskFrame";
 
 export type PlanValidation = {
   phase: "json" | "schema" | "intake";
@@ -11,7 +12,9 @@ export type PlanValidation = {
 const safeFields = new Set(["goal", "ownerFacts", "sayAsk", "expectedQuestions", "q", "answer",
   "unknowns", "disclosurePolicy", "allowed", "forbidden", "language", "executor", "voicemail",
   "targetPhone", "intakeOrigin", "intake", "plan", "action", "destination", "requiresIdentity",
-  "answers", "field", "state", "evidence"]);
+  "answers", "field", "state", "evidence", "taskFrame", "visit", "dates", "localTime", "timeZone",
+  "approximate", "ownerBoundary", "mode", "reportOnly", "timeWindows", "from", "to", "reportBack",
+  "openingApproval", "kind"]);
 export class PlanValidationError extends ChatError {
   constructor(public validation: PlanValidation) {
     super(validation.phase === "intake" ? "INVALID_INTAKE_ASSESSMENT" : "INVALID_CALL_PLAN", 422);
@@ -45,6 +48,12 @@ export function protectCorrection(originalArguments: string, corrected: CallPlan
     if (valid && old !== corrected[field]) issues.push({ path: field, code: "changed_during_format_correction" });
   }
   const bans = original.disclosurePolicy?.forbidden;
+  if (original.secretaryOpening?.firstPhrase &&
+    original.secretaryOpening.firstPhrase !== corrected.secretaryOpening?.firstPhrase)
+    issues.push({ path: "secretaryOpening.firstPhrase", code: "changed_during_format_correction" });
+  // A format repair is not a new owner decision. Never widen or discard the signed task frame.
+  if (original.taskFrame && JSON.stringify(taskFrameSchema.safeParse(original.taskFrame).data) !== JSON.stringify(corrected.taskFrame))
+    issues.push({ path: "taskFrame", code: "changed_during_format_correction" });
   const normalized = (s: string) => s.replace(/\s+/g, " ").trim();
   if (Array.isArray(bans) && bans.some(b => typeof b === "string" && normalized(b)
     && !normalized(corrected.disclosurePolicy.forbidden.join(" ")).includes(normalized(b))))
@@ -54,7 +63,7 @@ export function protectCorrection(originalArguments: string, corrected: CallPlan
 /** Sent back only to the model that just proposed the data; never a privileged tool. */
 export function correctionFeedback(validation: PlanValidation) {
   return JSON.stringify({ error: "PLAN_NOT_CREATED", validation,
-    instruction: "Correct the format of the SAME full plan using propose_call_plan ONCE. Flat plan fields with optional sibling intake, not a plan wrapper. Follow the supplied schema: sayAsk <=15, each item <=500 chars; full plan <=12000 chars. Keep every fact, correction, question and prohibition; move non-spoken known facts into ownerFacts and bans into disclosurePolicy, do not drop or invent content. Preserve recipient, phone, executor and language. Do not call/search/save/approve. If a verified US phone or any essential fact is missing, ask the owner instead of guessing. If you cannot fit the entire plan losslessly, explain the limit and ask the owner how to split it into separately reviewed plans; do not produce a truncated card." });
+    instruction: "Correct the SAME full plan using propose_call_plan ONCE. Flat fields, optional sibling intake, not a plan wrapper. sayAsk <=15 x500 chars; plan<=12000. For bundled_questions split compound asks into separate ONE-question items; repeat conditions. Secretary speaks ABOUT owner (he/she/name will arrive), never I/we will arrive or collect. Keep EXACT agreed first phrase and taskFrame unchanged. Preserve all facts, corrections, conditions, questions and bans; non-spoken facts belong in ownerFacts. Add no questions/facts. Preserve recipient/phone/executor/language. Do not call/search/save/approve. Missing essentials require asking owner. If full plan cannot fit losslessly, ask how to split; never truncate." });
 }
 export function planFailureText(language: string, validation: PlanValidation, code = "INVALID_CALL_PLAN"): string {
   const over = validation.issues.find(i => i.code === "too_big" && i.path === "sayAsk");

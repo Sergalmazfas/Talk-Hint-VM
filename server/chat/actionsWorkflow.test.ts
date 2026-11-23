@@ -28,8 +28,8 @@ describe("Chat actions / phone context — offline only", () => {
   });
   it("unifies only the native chat plan model, with natural action-based questions", () => {
     expect(CHAT_MODEL).toBe("gpt-6-sol");
-    expect(CHAT_INSTRUCTIONS).toContain("2–3 missing key questions");
-    expect(CHAT_INSTRUCTIONS).toContain("not profession");
+    expect(CHAT_INSTRUCTIONS).toContain("1–2 essential missing facts");
+    expect(CHAT_INSTRUCTIONS).toContain("not an assumed profession");
     expect(CHAT_INSTRUCTIONS.toLowerCase()).toContain("never invent");
   });
   it("preserves a >9000-character plan for the full-prompt path without losing bans", () => {

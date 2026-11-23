@@ -2,6 +2,8 @@ import { z } from "zod";
 import { commonIntakeFields, actionFields, destinationStandards, intakeFields, type IntakeField } from "../../shared/intakeCatalog";
 import { standardsFor } from "../../shared/teamReview";
 import type { CallPlan } from "../../shared/callPlan";
+import { conciseTaskIntakeEnabled } from "./taskIntake";
+import { conciseIntakeInstructions } from "./taskInstructions";
 
 export const intakeAssessmentSchema = z.object({
   action: z.enum(["purchase", "ask", "booking", "negotiate"]),
@@ -31,6 +33,10 @@ export const INTAKE_TOOL_SCHEMA = {
   },
 };
 export function chatIntakeInstructions(voice = false, professionCard?: unknown): string {
+  if (conciseTaskIntakeEnabled()) return conciseIntakeInstructions(voice, professionCard);
+  return legacyChatIntakeInstructions(voice, professionCard);
+}
+export function legacyChatIntakeInstructions(voice = false, professionCard?: unknown): string {
   const secretary = standardsFor("secretary", { profession_card: professionCard });
   const hint = standardsFor("hint", { profession_card: professionCard });
   return `\nSHARED PRE-CALL INTAKE STANDARD (same catalogue as Gleb/Pasha):

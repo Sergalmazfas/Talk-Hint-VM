@@ -3,6 +3,7 @@ import { planHash } from "../callPlans/store";
 import { ChatError } from "./contracts";
 import type { IntakeAssessment, IntakeWarning } from "./intake";
 import { PlanValidationError, planValidation } from "./planValidation";
+import { taskFrameFacts } from "../../shared/taskFrame";
 
 /** A model may propose data, never approve it or acquire a dialing capability. */
 export type ChatPlanAction = {
@@ -29,6 +30,12 @@ export function proposedPlan(raw: unknown): ChatPlanAction {
         `Адресат: ${o.recipient}`, `Адрес: ${o.address ?? "неизвестно"}`,
         `Источник номера: ${o.phoneSource ?? "неизвестно"}`].filter((s, i, all) => all.indexOf(s) === i),
     });
+    if (!presented.success) throw new PlanValidationError(planValidation("schema", presented.error.issues));
+    plan = presented.data;
+  }
+  if (plan.executor === "secretary" && plan.taskFrame) {
+    const presented = callPlanSchema.safeParse({ ...plan, ownerFacts: [...plan.ownerFacts,
+      ...taskFrameFacts(plan.taskFrame)].filter((s, i, all) => all.indexOf(s) === i) });
     if (!presented.success) throw new PlanValidationError(planValidation("schema", presented.error.issues));
     plan = presented.data;
   }

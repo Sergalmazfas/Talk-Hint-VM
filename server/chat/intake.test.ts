@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { chatIntakeInstructions, chatProfessionData, intakeWarnings, intakeAssessmentSchema, type IntakeAssessment } from "./intake";
+// Preserve legacy catalogue/rollback contract; compact instructions have their own taskIntake tests.
+import { legacyChatIntakeInstructions as chatIntakeInstructions, chatProfessionData, intakeWarnings, intakeAssessmentSchema, type IntakeAssessment } from "./intake";
 import { destinationStandards, actionFields, commonIntakeFields } from "../../shared/intakeCatalog";
 import { standardsFor } from "../../shared/teamReview";
 import { proposedPlan } from "./plans";

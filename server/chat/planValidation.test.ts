@@ -27,7 +27,11 @@ async function run() {
     new AbortController().signal)) events.push(event);
   return events;
 }
-beforeEach(() => { vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-key"); });
+beforeEach(() => {
+  vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-key");
+  // These historical format-repair fixtures intentionally exercise the rollback path.
+  vi.stubEnv("CHAT_CONCISE_TASK_INTAKE_ENABLED", "false");
+});
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 describe("Chat proposal validation recovery — offline, no calls", () => {
   it("records all safe validation paths, never raw values/messages/unknown property names", () => {

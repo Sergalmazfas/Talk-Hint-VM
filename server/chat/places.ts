@@ -45,7 +45,7 @@ export class GooglePlacesSearch implements PlacesSearch {
       if (!encodedPolyline) throw new ChatError("PLACES_ROUTE_UNAVAILABLE", 422);
     }
     const data = await this.post("https://places.googleapis.com/v1/places:searchText",
-      "places.id,places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.regularOpeningHours.weekdayDescriptions,places.rating,places.googleMapsUri,places.attributions,places.location",
+      "places.id,places.displayName,places.formattedAddress,places.internationalPhoneNumber,places.regularOpeningHours.weekdayDescriptions,places.regularOpeningHours.periods,places.rating,places.googleMapsUri,places.attributions,places.location",
       {
         textQuery: [input.query, input.city, input.route].filter(Boolean).join(" "), pageSize: 5,
         ...(encodedPolyline ? { searchAlongRouteParameters: { polyline: { encodedPolyline } } }
@@ -61,6 +61,7 @@ export class GooglePlacesSearch implements PlacesSearch {
       places: (data.places ?? []).slice(0, 5).map((place: any) => ({
         id: place.id, name: place.displayName?.text, address: place.formattedAddress,
         phone: place.internationalPhoneNumber ?? null, hours: place.regularOpeningHours?.weekdayDescriptions ?? null,
+        periods: place.regularOpeningHours?.periods ?? null,
         rating: typeof place.rating === "number" ? place.rating : null,
         mapsUrl: /^https:\/\/(?:(?:www\.)?google\.com\/maps\/|maps\.google\.com\/)/.test(place.googleMapsUri ?? "") ? place.googleMapsUri : null,
         attributions: place.attributions ?? [], price: null, stock: "unverified", detourDistanceMeters: null,
