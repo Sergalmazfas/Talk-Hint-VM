@@ -4,6 +4,8 @@ import { configuredProduct, fixtureAt, fixturePlan, fixtureAnswer } from "./prod
 import { registerProductPlan } from "./productPlan";
 import { ProductCycle } from "./productCycle";
 import { applyMonthlyTopup } from "./sharedMonthlyBudget";
+import { approved682Observation, pin682Calls } from "./approved682Observation";
+import { log } from "./domain";
 
 function setup() {
   const { m } = configuredProduct(), c = m.state.deploymentCycle!;
@@ -22,6 +24,88 @@ function setup() {
 }
 
 describe("Maria reservation clock and durable deferred evenings — free fixtures", () => {
+  it("persists both evenings before an unfunded ready observation, then completes all three exactly once", async () => {
+    const { m, provider, deliverProduct } = setup(), p = m.state.deploymentCycle!.product!;
+    const card = p.cards["682@2"], releaseId = "fixture-release", activationId = "fixture-activation";
+    card.phase = "released"; card.publications.push({ id: releaseId, observedAt: fixtureAt, build: {} });
+    log(m.state, "owner", "approved_682_owner_operation",
+      { receipt: { action: "activate", requestId: activationId, at: fixtureAt } }, fixtureAt);
+    const calls = ["one", "two", "three"].map(callId => ({
+      callId, releaseId, startedAt: "2026-11-23T19:10:00.000Z",
+    }));
+    pin682Calls(m.state, calls);
+    p.sources.reports = calls.map(c => ({ ...c, id: c.callId, cardKey: "682@2", department: "secretary",
+      at: "2026-11-23T19:30:00.000Z", source: `fixture-report:${c.callId}`,
+      qaSource: null, qaAccepted: false, retrospective: false, facts: [] }));
+    const observation = approved682Observation(m.state)!;
+    expect(observation.ready).toBe(true);
+    let clock = "2026-11-24T03:00:00.000Z";
+    const cycle = () => new ProductCycle({ store: m, provider, deliverProduct, environment: "production",
+      owner: "owner", now: () => new Date(clock) });
+    await cycle().tick();
+    expect(m.state.deploymentCycle!.product!.pendingEvenings).toEqual(["2026-11-23"]);
+    clock = "2026-11-25T03:00:00.000Z";
+    await cycle().tick();
+    expect(provider.message).not.toHaveBeenCalled();
+    expect(m.state.deploymentCycle!.product!.requests[observation.id]).toBeUndefined();
+    expect(m.state.deploymentCycle!.product!.pendingEvenings).toEqual(["2026-11-23", "2026-11-24"]);
+    const notice = m.state.deploymentCycle!.product!.notices.find(n => n.budgetRound === 0)!;
+    expect(applyMonthlyTopup(m.state, notice.id, 20, "gmail:fixture-observation-funding", clock)).toBe(true);
+    for (let i = 0; i < 5; i++) await cycle().tick();
+    const after = m.state.deploymentCycle!.product!;
+    expect(provider.message).toHaveBeenCalledTimes(3); // observation + two evenings, local mocks only.
+    const ids = [observation.id, "evening:2026-11-23", "evening:2026-11-24"];
+    expect(Object.keys(after.requests).sort()).toEqual([...ids].sort());
+    expect(ids.every(id => after.requests[id].status === "done" && after.requests[id].cost === 240)).toBe(true);
+    expect(ids.map(id => after.notices.filter(n => n.id === id).length)).toEqual([1, 1, 1]);
+    expect(deliverProduct.mock.calls.filter((args: any[]) =>
+      ["evening", "observation"].includes(args[0].kind)).map((args: any[]) => args[0].id)).toEqual(ids);
+    expect(m.state.deploymentCycle!.budget["2026-11"]).toEqual({ spent: 720, reserved: 0 });
+    expect(after.pendingEvenings).toEqual([]);
+  });
+
+  it("recovers a letter after a crash between committing its paid output and saving the notice, with no model replay", async () => {
+    const { m, provider, deliverProduct } = setup();
+    m.state.secretaryBudget!["2026-11"].spent = 0;
+    const clock = "2026-11-24T03:00:00.000Z", id = "evening:2026-11-23";
+    const cycle = () => new ProductCycle({ store: m, provider, deliverProduct, environment: "production",
+      owner: "owner", now: () => new Date(clock) });
+    const change = m.change.bind(m);
+    let crash = true;
+    vi.spyOn(m, "change").mockImplementation(async (f, revision) => change(s => {
+      const result = f(s);
+      if (crash && s.deploymentCycle!.product!.notices.some(n => n.id === id)) {
+        crash = false;
+        throw Error("fixture crash before notice commit");
+      }
+      return result;
+    }, revision));
+    await expect(cycle().tick()).rejects.toThrow("fixture crash before notice commit");
+    const paid = m.state.deploymentCycle!.product!.requests[id];
+    expect(paid).toMatchObject({ status: "done", cost: 240 });
+    expect(paid.output).toBeDefined();
+    expect(provider.message).toHaveBeenCalledTimes(1);
+    expect(m.state.deploymentCycle!.product!.notices.some(n => n.id === id)).toBe(false);
+    expect(deliverProduct).not.toHaveBeenCalled();
+    const budgetBefore = structuredClone({ daily: m.state.budget, monthly: m.state.deploymentCycle!.budget,
+      secretary: m.state.secretaryBudget });
+    // New sources must not cause re-generation or replace the already paid answer.
+    m.state.deploymentCycle!.product!.sources.unavailable.push("fixture sources changed after paid answer");
+    provider.message.mockClear();
+    provider.message.mockImplementation(async () => { throw Error("model replay forbidden"); });
+    await Promise.all([cycle().tick(), cycle().tick()]);
+    await cycle().tick();
+    expect(provider.message).not.toHaveBeenCalled();
+    const notices = m.state.deploymentCycle!.product!.notices.filter(n => n.id === id);
+    expect(notices).toHaveLength(1); expect(notices[0].mail).toBe("sent");
+    expect(notices[0].body).toContain(paid.output.works);
+    expect(notices[0].sourceIds).toEqual(paid.output.sourceIds);
+    expect(deliverProduct).toHaveBeenCalledTimes(1);
+    expect(Object.keys(m.state.deploymentCycle!.product!.requests)).toEqual([id]);
+    expect({ daily: m.state.budget, monthly: m.state.deploymentCycle!.budget,
+      secretary: m.state.secretaryBudget }).toEqual(budgetBefore);
+  });
+
   it("reserves in the new UTC month when midnight passes while waiting for store.change", async () => {
     const { m, provider } = setup();
     let clock = "2026-11-30T23:59:59.000Z", firstChange = true;

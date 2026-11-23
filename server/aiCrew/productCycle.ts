@@ -177,6 +177,21 @@ export class ProductCycle {
           }
       });
       let state = await this.o.store.read(), p = state.deploymentCycle!.product!;
+      // Persist the evening before ANY paid step can stop/return this tick,
+      // especially an unfunded three-call observation.
+      const pending = await this.o.store.change(s => {
+        const product = s.deploymentCycle!.product!;
+        const activeCards = Object.values(product.cards).filter(c => ["accepted", "released"].includes(c.phase));
+        const due = activeCards.length ? eveningDue(at, activeCards.map(c => c.registeredAt).sort()[0]) : null;
+        const days = product.pendingEvenings ??= [];
+        if (due && !product.requests[`evening:${due}`] && !days.includes(due)) days.push(due);
+        // Paid attempts (including invalid/unknown) are never queued again.
+        product.pendingEvenings = days.filter(day => !product.requests[`evening:${day}`]).sort();
+        return activeCards.length ? product.pendingEvenings[0] : undefined;
+      });
+      // A committed model answer is enough to reconstruct its missing letter.
+      // This recovery tick does not call a model, even if other work is ready.
+      if (await this.restoreEveningNotices(at)) return;
       for (const card of Object.values(p.cards)) {
         if (card.phase !== "registered") continue;
         if (!card.maria) {
@@ -251,34 +266,12 @@ export class ProductCycle {
         });
         if (result.status === "done") return;
       }
-      const activeCards = Object.values(p.cards).filter(c => ["accepted", "released"].includes(c.phase));
-      const due = activeCards.length ? eveningDue(at, activeCards.map(c => c.registeredAt).sort()[0]) : null;
-      const pending = await this.o.store.change(s => {
-        const product = s.deploymentCycle!.product!;
-        const days = product.pendingEvenings ??= [];
-        if (due && !product.requests[`evening:${due}`] && !days.includes(due)) days.push(due);
-        // A durable paid attempt (including invalid/unknown) must never be retried.
-        product.pendingEvenings = days.filter(day => !product.requests[`evening:${day}`]).sort();
-        return activeCards.length ? product.pendingEvenings[0] : undefined;
-      });
       const id = `evening:${pending}`;
       if (pending) {
         const snapshot = productSnapshot(p, at);
         const result = await this.execute(id, "head-product", "evening", productQuestionInput(snapshot),
           nativeShape(productAnswerSchema), 3400, value => productAnswerFailures(value, snapshot));
-        if (result.status === "done") await this.o.store.change(s => {
-          const r = s.deploymentCycle!.product!;
-          const proposals = r.proposals.filter(p => !p.decision && p.text === result.output.passportProposal);
-          const proposal = proposals.length === 1 ? proposals[0] : null;
-          const failures = this.pendingFailures(s);
-          if (!r.notices.some(n => n.id === id)) r.notices.push({ id, at, kind: "evening", subject: "Мария · состояние продукта",
-            body: `Сверка за ${pending}; выполнена ${at}.\n${eveningLetter(result.output)}` +
-              "\n" + failures.map(f => f.line).join("\n") +
-              (proposal ? proposalDecisionText(proposal) : ""),
-            failureIds: failures.map(f => f.id),
-            ...(proposal ? { proposalId: proposal.id } : {}),
-            sourceIds: result.output.sourceIds, mail: "draft" });
-        });
+        if (result.status === "done") await this.restoreEveningNotices(at);
       }
     } catch (error) {
       if (!(error instanceof Error) || !["PRODUCT_BUDGET_NOT_RESERVED", "PRODUCT_REQUEST_BLOCKED"].includes(error.message)) throw error;
@@ -416,6 +409,31 @@ export class ProductCycle {
         await this.o.store.change(s => { s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!.mail = "unknown"; });
       }
     }
+  }
+
+  private async restoreEveningNotices(at: string) {
+    return this.o.store.change(s => {
+      const c = s.deploymentCycle, p = c?.product;
+      if (!c?.enabled || !p || !s.control.enabled || s.control.testSeriesId ||
+        this.o.owner && c.ownerId !== this.o.owner) return 0;
+      let restored = 0;
+      for (const request of Object.values(p.requests)) {
+        if (request.kind !== "evening" || request.status !== "done" || !request.output ||
+          p.notices.some(n => n.id === request.id)) continue;
+        const proposals = p.proposals.filter(p => !p.decision && p.text === request.output.passportProposal);
+        const proposal = proposals.length === 1 ? proposals[0] : null;
+        const failures = this.pendingFailures(s);
+        p.notices.push({ id: request.id, at, kind: "evening", subject: "Мария · состояние продукта",
+          body: `Сверка за ${request.id.replace(/^evening:/, "")}; выполнена ${request.completedAt ?? request.at}.\n` +
+            eveningLetter(request.output) + "\n" + failures.map(f => f.line).join("\n") +
+            (proposal ? proposalDecisionText(proposal) : ""),
+          failureIds: failures.map(f => f.id),
+          ...(proposal ? { proposalId: proposal.id } : {}),
+          sourceIds: request.output.sourceIds, mail: "draft" });
+        restored++;
+      }
+      return restored;
+    });
   }
 
   private pendingFailures(s: import("./domain").CrewState) {
