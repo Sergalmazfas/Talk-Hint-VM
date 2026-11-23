@@ -5857,3 +5857,17 @@ mtime_ms = 1795428848113
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb30e1a3-7aa2-4598-b867-546a46fb7754/87947806-f378-4981-89ea-25aded74cd9c"
 storage_version_token = "1795428876085234"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ZMK_I_OKsMGxqmnuYc33T"
+uri = "file://generated-artifacts/talkhint-682-v2-owner-3usd-stop-seva.zip"
+type = "unspecified"
+title = "682@2 — ZIP новой серии: отказ Севы, полные ответы и расход"
+description = "Два реальных ответа без обрезки, инструкция HEAD.06, карточка 682@2, 46 бесплатных тестов, неизменённые черновики журнала/паспорта, ledger и SHA-256 старых файлов. Пять следующих шагов не вызывались. Расход новой серии $0.044394."
+logical_id = "e47c917c-6b77-4fba-a77b-a0b83ae16207"
+content_hash = "sha256:16d8658bccb67af0bae3d42eccce9cb7e76f30564761f2c970d692aadb0f51cd"
+size = 329278
+mtime_ms = 1795443722579
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e47c917c-6b77-4fba-a77b-a0b83ae16207/43a60254-65b3-4093-a229-8a5cbfb73f92"
+storage_version_token = "1795443740525678"
+content_type = "application/octet-stream"
