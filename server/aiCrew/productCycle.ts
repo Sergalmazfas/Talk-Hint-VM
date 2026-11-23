@@ -9,6 +9,7 @@ import { planReceiptSchema, headReceiptSchema, productCardView, type PlanCard, t
 import { productSnapshot, productQuestionInput, productAnswerSchema, productAnswerFailures, eveningLetter, snapshotVersion } from "./productSnapshot";
 import { productBookDocumentId } from "../../shared/productBook";
 import { jointMonthlyReserveFits, queueMonthlyBudgetWarning } from "./sharedMonthlyBudget";
+import { approved682Observation } from "./approved682Observation";
 
 export type ProductCycleOptions = {
   environment: string; owner?: string; store: StateStore; provider: CrewProvider; now?: () => Date;
@@ -96,14 +97,20 @@ export class ProductCycle {
           cost > r.reserve || ["max_tokens", "refusal"].includes(response.stopReason ?? "")) failures.push("REQUEST_COMPLETION_UNCONFIRMED");
         const card = r.cardKey ? c.product!.cards[r.cardKey] : null;
         if (r.cardKey && (!card || card.phase === "superseded")) failures.push("PLAN_CHANGED");
-        if (kind === "evening" || kind === "question") {
+        if (kind === "evening" || kind === "question" || kind === "observation") {
           const used = JSON.parse(input).snapshot;
-          if (snapshotVersion(used) !== snapshotVersion(productSnapshot(c.product!, used.at))) failures.push("PRODUCT_SOURCES_CHANGED");
+          const currentProduct = structuredClone(c.product!);
+          if (kind === "observation") {
+            const window = approved682Observation(s);
+            if (!window?.ready || window.id !== id) failures.push("OBSERVATION_WINDOW_CHANGED");
+            currentProduct.sources.reports = window?.reports ?? [];
+          }
+          if (snapshotVersion(used) !== snapshotVersion(productSnapshot(currentProduct, used.at))) failures.push("PRODUCT_SOURCES_CHANGED");
         }
         r.failure = failures.length ? failures.join(";") : undefined;
         r.status = failures.length ? "invalid" : "done";
         if (!failures.length) { r.output = value; r.completedAt = this.at(); }
-        if (!failures.length && (kind === "evening" || kind === "question") && value.passportProposal) {
+        if (!failures.length && (kind === "evening" || kind === "question" || kind === "observation") && value.passportProposal) {
           const inputSnapshot = JSON.parse(input).snapshot;
           const key = inputSnapshot.cards.at(-1)?.key;
           const book = inputSnapshot.bookVersions.find((b: any) => b.id === productBookDocumentId);
@@ -180,6 +187,30 @@ export class ProductCycle {
         }
       }
       state = await this.o.store.read(); p = state.deploymentCycle!.product!;
+      const observation = approved682Observation(state);
+      if (observation?.ready && !p.notices.some(n => n.id === observation.id)) {
+        const windowProduct = structuredClone(p);
+        windowProduct.sources.reports = observation.reports;
+        const snapshot = productSnapshot(windowProduct, at);
+        const result = await this.execute(observation.id, "head-product", "observation",
+          productQuestionInput(snapshot), nativeShape(productAnswerSchema), 3400,
+          value => productAnswerFailures(value, snapshot), "682@2");
+        if (result.status === "done") await this.o.store.change(s => {
+          const r = s.deploymentCycle!.product!;
+          const proposals = r.proposals.filter(p => !p.decision && p.text === result.output.passportProposal);
+          const proposal = proposals.length === 1 ? proposals[0] : null;
+          if (!r.notices.some(n => n.id === observation.id))
+            r.notices.push({ id: observation.id, at, kind: "observation",
+              subject: "Мария · итог первых трёх звонков Кати · 682@2",
+              body: `Окно: первые три новых реальных звонка после включения ${observation.since}.\n` +
+                eveningLetter(result.output) +
+                "\nЭто отчёт наблюдения, не принятие стандарта и не разрешение записи книжек или паспорта." +
+                (proposal ? `\nТолько предложение ${proposal.id}: ${proposal.text}` : ""),
+              ...(proposal ? { proposalId: proposal.id } : {}),
+              sourceIds: [...observation.reports.map(r => r.source), ...result.output.sourceIds], mail: "draft" });
+        });
+        return;
+      }
       const activeCards = Object.values(p.cards).filter(c => ["accepted", "released"].includes(c.phase));
       const due = activeCards.length ? eveningDue(at, activeCards.map(c => c.registeredAt).sort()[0]) : null;
       const id = `evening:${due}`;

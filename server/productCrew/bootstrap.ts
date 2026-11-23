@@ -10,6 +10,9 @@ import { TEAM_OWNER } from "../team/plan";
 import { pgOwnerKeyStore, ProductCrewOwnerKey } from "./ownerKey";
 import { registerOwnerKeyRoutes } from "./ownerKeyRoutes";
 import { pgSecretKeyStore, ProductCrewSecretKey } from "./secretKey";
+import { registerApproved682Routes } from "../aiCrew/approved682Operation";
+import { CrewStore } from "../aiCrew/store";
+import { codeVersion } from "../codeVersion";
 
 // Verified published canonical origin; separate issuer from Secretary OAuth.
 export const PRODUCT_CREW_PRODUCTION_ORIGIN = "https://talkhint.app";
@@ -38,6 +41,13 @@ export function registerProductionProductCrew(app: Express) {
     store: integrationStore, admin: requireBenchmarkAdmin, production: true,
     repo: productionProductRepository(getPool),
     authorizedOwner, ownerKey: { owner: TEAM_OWNER, keys }, secretKey,
+  });
+  // After the MCP registration so its /api/product-crew rate limit also covers
+  // this closed operator path, without granting it OAuth or public-Dev rights.
+  registerApproved682Routes(app, {
+    owner: TEAM_OWNER, authorizedOwner, authenticate: header => secretKey.authenticate(header),
+    store: async () => new CrewStore(await getPool(), "production"),
+    build: () => ({ ...codeVersion(), env: "production" }),
   });
 }
 
