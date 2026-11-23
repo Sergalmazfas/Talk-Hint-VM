@@ -5969,3 +5969,31 @@ mtime_ms = 1795455978338
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/34625c15-7124-4cf9-b656-c1c2e361f4db/2a953b29-9f39-4678-9192-57fd5a307e3a"
 storage_version_token = "1795455997182833"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "PqHQEBlOjjE8i3lsNVRFx"
+uri = "file://generated-artifacts/talkhint-682-five-fixes-dev.zip"
+type = "unspecified"
+title = "682@2 — пять исправлений для проверки"
+description = "Код и diff, 294 теста, отчёт, bootstrap, SQL diff и квитанция v16. Платных вызовов не было."
+logical_id = "edca7195-de85-475c-9b3e-9e86dbaa500d"
+content_hash = "sha256:c2550e3c0cde088a9d617772461af6222c99ac794d9925e83d9cf5aba330064a"
+size = 242022
+mtime_ms = 1795458336750
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/edca7195-de85-475c-9b3e-9e86dbaa500d/e38c66ce-7e77-4dd5-9373-905b1612e570"
+storage_version_token = "1795458364196572"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "WRddEwu6rHTu6hR4_7pIh"
+uri = "file://generated-artifacts/approved-682-review/passport-v16-receipt.json"
+type = "unspecified"
+title = "Квитанция записи паспорта v16"
+description = "Ревизии 1340 → 1343, архив v15, совпадение утверждённого SHA-256 и сохранённое повторное чтение."
+logical_id = "dd8bb384-3900-47f0-aa46-6063b6692fb7"
+content_hash = "sha256:7974bd0760f26f98cc22cf8f5c013847656e540ccc1359532bbbc381a0a153e2"
+size = 1479
+mtime_ms = 1795458241475
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dd8bb384-3900-47f0-aa46-6063b6692fb7/95888997-663f-463f-b6cd-6fbf31093b51"
+storage_version_token = "1795458364788406"
+content_type = "application/octet-stream"
