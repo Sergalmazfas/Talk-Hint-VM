@@ -12,6 +12,7 @@ import { documentVolumeLength, documentVolumeManifest } from "../projectModel/do
 import { teamChangeInputs, buildTeamChange, projectionManagers } from "./teamChanges";
 import { orgHash } from "./approvedOrgR1324";
 import { secretaryDepartment } from "./secretaryDepartment";
+import { passportV16Approval, passportV16DocumentText } from "./approvedPassportV16";
 import { authorizeSecretaryDepartmentBatch } from "../projectModel/transactionBatch";
 import { effectiveOwnerProductPolicy } from "./ownerProductPolicy";
 const text = (n = 3000) => z.string().trim().min(1).max(n);
@@ -52,9 +53,12 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const fail = (s: number, m: string): never => { throw new ModelError(s, m); };
 const summary = (e: ModelElement) => ({ id: e.id, title: e.title, version: e.version, description: e.description, coordination: e.coordination, details: e.details });
 export class ProductCrewService {
-  constructor(private repo: ModelRepository, private options: { production?: boolean } = {}) {}
+  constructor(private repo: ModelRepository, private options: { production?: boolean; approvedPassportWrite?: boolean } = {}) {}
   async call(owner: string, name: ToolName, raw: unknown): Promise<any> {
     if (!Object.prototype.hasOwnProperty.call(inputs, name)) return fail(404, "Неизвестный инструмент");
+    if (name === "save_approved_passport_v16" &&
+        (!this.options.production || !this.options.approvedPassportWrite))
+      return fail(403, "Запись утверждённого паспорта доступна только закрытому owner-key пути.");
     if (this.options.production && name === "review_result")
       return fail(403, "MCP-клиент не принимает работу за владельца. Нужна отдельная приёмка.");
     if (!this.options.production && productionTeamTools.has(name))
@@ -173,6 +177,14 @@ export class ProductCrewService {
         coordination: { kind: "decision", state: "received", roleId: change.roleId,
           processId: change.targetId, relatedIds: [change.targetId],
           nextStep: "Повторное чтение и независимая сверка", origin: "owner_mcp", operations: [operation] } };
+      if (name === "save_approved_passport_v16") {
+        element.details.evidence = JSON.stringify({ documentId: change.targetId,
+          beforeVersion: 15, afterVersion: 16, beforeHash: passportV16Approval.sourceHash,
+          archiveId: passportV16Approval.archiveId, archiveHash: passportV16Approval.sourceHash,
+          approvedTextHash: passportV16Approval.approvedTextHash, afterHash: hash(passportV16DocumentText()),
+          ownerDecisionRef: passportV16Approval.ownerDecisionRef });
+        element.details.proofStatus = "Сохранён утверждённый текст и архив; не включение агентов и не приёмка эффекта Dev";
+      }
     } else if (name === "update_structure" || name === "update_team_character") {
       const selected = data.nodes.find(n => n.id === (a.nodeId ?? a.roleId)) ?? fail(404, "Узел не найден.");
       const selectedRole = selected.kind === "role" ? selected : role(selected.roleId ?? selected.executorId ?? "");
