@@ -5759,3 +5759,17 @@ mtime_ms = 1795401828710
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/33bedc8b-a3b8-4deb-bc2e-4e5b5e970ab5/4bfba1f6-5270-4986-988a-30f04fed5d16"
 storage_version_token = "1795401843395480"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "RB5dYJE_4-3ouysxkHQ77"
+uri = "file://generated-artifacts/katya-task-intake/katya-eight-word-dev.zip"
+type = "unspecified"
+title = "Катя: до 8 слов — пакет перед Publish"
+description = "Скачать: отчёт, фактический диалог и карточка JSON, подсчёт слов, все расходы серии, diff, тесты и откат. Commit aee42556. Миграций и iOS-дельты нет."
+logical_id = "bb3e5753-61a0-4ded-8a36-bea7f5609000"
+content_hash = "sha256:e363cea9b40d602daef73bfc3611d39818d35f050523461043c2a3a8d6bfb905"
+size = 175311
+mtime_ms = 1795405365240
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb3e5753-61a0-4ded-8a36-bea7f5609000/7874e913-7678-4dce-a15c-d1ab3fa88afb"
+storage_version_token = "1795405375233531"
+content_type = "application/octet-stream"
