@@ -5955,3 +5955,17 @@ mtime_ms = 1795454974224
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3b1ff9ce-6390-4356-9898-67b370be457b/0086b802-a95e-460f-b31a-82380a69d852"
 storage_version_token = "1795454974955625"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "IE_9c6j88eyvYC-SiJ1xo"
+uri = "file://generated-artifacts/talkhint-682-closed-launch-dev.zip"
+type = "unspecified"
+title = "682@2 — закрытый запуск, Dev-пакет"
+description = "Коммит 8aeb7cb1. Отчёт, diff, 258 проверок, точный бесплатный replay принятого пакета, пустой SQL-diff и инструкция запуска/отката. Production не включена."
+logical_id = "34625c15-7124-4cf9-b656-c1c2e361f4db"
+content_hash = "sha256:7d85675f18f67639e7ebbfc5a6b986ff388758e8bee39fcb49fa85957872e2b7"
+size = 109443
+mtime_ms = 1795455978338
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/34625c15-7124-4cf9-b656-c1c2e361f4db/2a953b29-9f39-4678-9192-57fd5a307e3a"
+storage_version_token = "1795455997182833"
+content_type = "application/octet-stream"
