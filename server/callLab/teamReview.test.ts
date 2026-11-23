@@ -7,8 +7,8 @@ import { renderHintDaily, dueHintDay } from "./dailyReport";
 import { runHintTeamReview } from "./teamReview";
 import { initialState } from "../aiCrew/domain";
 import { secretaryOutputSchema } from "../aiCrew/secretaryOutput";
-import { configureDeploymentCycle, observeDeployment } from "../aiCrew/deploymentCycle";
-import { deploymentStandard } from "../aiCrew/deployPacket";
+import { configureDeploymentCycle } from "../aiCrew/deploymentCycle";
+import { deploymentStandard, deploymentPacket } from "../aiCrew/deployPacket";
 const checks = () => [1,2,3,4].map(duty => ({ duty, confirmed: true, evidence: "цитата", note: null }));
 const intake = { entry: "чат приложения", plan_found: true, status: "не по стандарту",
   missing: ["ось"], unanswered: ["какая ось?"], opening_ready: null,
@@ -42,7 +42,9 @@ describe("two team contracts and mail", () => {
     const at = "2026-11-23T00:00:00.000Z", build = { sourceHash: "b".repeat(64), builtAt: at };
     configureDeploymentCycle(s, "owner", { revision: 0, enabled: true, writesApproved: false,
       compactSecretaryEnabled: true, approvalRef: "Explicit isolated test", monthlyLimitMicroUsd: 1e6 });
-    observeDeployment(s, { ...build, deployment: { ...deploymentStandard, department } }, at);
+    // Historical published packet: v2 no longer invents an accepted plan at boot.
+    const packet = deploymentPacket({ ...build, deployment: { ...deploymentStandard, department } }, at);
+    s.deploymentCycle!.packets.push(packet); s.deploymentCycle!.activeReleaseId = packet.id;
     const order: string[] = [];
     const inputs: any[] = [];
     const store: any = { read: async () => structuredClone(s), change: async (fn: any) => fn(s) };

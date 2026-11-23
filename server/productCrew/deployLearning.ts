@@ -31,6 +31,8 @@ function build(state: ProjectModelState, raw: unknown, verifiedOwner = false) {
     fail("Решение владельца требует отдельного подтверждённого источника.");
   let next: string;
   if (doc.id === productBookDocumentId) {
+    if (!verifiedOwner || a.entry.kind !== "owner_decision" || a.entry.ownerDecision !== true)
+      fail("Утверждённый паспорт меняет только владелец по конкретной версии предложения.");
     const book = readProductBook(doc) ?? fail("Неподдерживаемый паспорт, исходник не перезаписан.");
     const previous = (book.deploymentLearning ?? []) as any[];
     if (!Array.isArray(previous) || previous.some(e => e.id === a.entry.id)) fail("Запись уже существует или раздел повреждён.");

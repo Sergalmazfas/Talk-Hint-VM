@@ -21,6 +21,8 @@ export const deploymentStandard = {
     "не выдаёт ретроспективный прогон за доказательство эффекта после Publish", "молчание не приёмка"],
 } as const;
 export const deploymentChangeSchema = z.object({
+  planRef: z.object({ planId: z.string().min(1).max(100), version: z.number().int().positive(),
+    criteriaHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional(),
   id: z.string().min(1).max(160), department: z.string().min(1).max(80),
   before: z.string().min(1).max(2000), after: z.string().min(1).max(2000),
   hypothesis: z.string().min(1).max(2000),

@@ -5829,3 +5829,31 @@ mtime_ms = 1795423869713
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/00900237-9860-4b44-a15b-8d8569e731e1/07700581-ccae-4d88-9d81-218ec15a05ef"
 storage_version_token = "1795423906533280"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "V1tRyqO0YWfcAYSbZ3gzk"
+uri = "file://generated-artifacts/talkhint-682-maria-dev-partial.zip"
+type = "unspecified"
+title = "682 — Dev-код, проверки и частичный платный отчёт"
+description = "README, 26 изменённых файлов, patch, 960 бесплатных тестов, исходный ответ Марии и usage. Платная серия остановлена без повторов; Publish и запись не выполнялись."
+logical_id = "783f6436-ba24-43ec-93e9-de2ea2d52e0f"
+content_hash = "sha256:fcb268c14d41319f93b28abdb54d0ddbe3c8223ca7d860b6a78bce6e17307fef"
+size = 593058
+mtime_ms = 1795428070677
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/783f6436-ba24-43ec-93e9-de2ea2d52e0f/66e0b4d1-f78d-425a-92fc-1fafec2e135d"
+storage_version_token = "1795428156728164"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "3cfmBltqUEiQBJn7iosIu"
+uri = "file://generated-artifacts/talkhint-682-maria-dev-partial-reviewed.zip"
+type = "unspecified"
+title = "Обновлённый ZIP 682 — с исправленным чтением Hint"
+description = "Итоговый Dev-код, patch, бесплатные проверки, исходный платный ответ и usage. Полная платная цепочка не пройдена; Publish и запись не выполнялись."
+logical_id = "bb30e1a3-7aa2-4598-b867-546a46fb7754"
+content_hash = "sha256:a007b553d367f680159dd857b5b4ec4162ecee1efc8bb4e71dc315164ab4e254"
+size = 600847
+mtime_ms = 1795428848113
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb30e1a3-7aa2-4598-b867-546a46fb7754/87947806-f378-4981-89ea-25aded74cd9c"
+storage_version_token = "1795428876085234"
+content_type = "application/octet-stream"

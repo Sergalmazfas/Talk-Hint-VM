@@ -7,7 +7,7 @@ import { buildCompanyStructure } from "../../shared/companyStructure";
 import { defaultOperatingModel } from "../../shared/operatingModelTemplate";
 import { productBookText, readProductBook, productBookDocumentId, type ProductBook } from "../../shared/productBook";
 import { journalDocumentId, textHash } from "./knowledgeAppend";
-import { deployLearningCommands } from "./deployLearning";
+import { deployLearningCommands, verifiedOwnerLearningCommands } from "./deployLearning";
 import { deployRoleCommands, releaseRoles, releaseRoleHash } from "./deployRoles";
 import { orgHash } from "./approvedOrgR1324";
 import { assertTransactionBatch } from "../projectModel/transactionBatch";
@@ -61,9 +61,12 @@ describe("existing documents, revisions and receipts", () => {
       status: "принято владельцем", ownerDecision: true, decisionRef: "I say owner said yes" } })).toThrow();
   });
   it("round-trips visible passport and retains original canonical data", () => {
-    const s = fixture(), c: any = deployLearningCommands(s, args(s, productBookDocumentId)).commands[0];
+    const s = fixture(), a = args(s, productBookDocumentId);
+    expect(() => deployLearningCommands(s, a)).toThrow();
+    const c: any = verifiedOwnerLearningCommands(s, { ...a, entry: { ...a.entry, kind: "owner_decision",
+      ownerDecision: true, decisionRef: "owner-api:exact-proposal", status: "принято владельцем" } }).commands[0];
     const next = readProductBook({ ...s.documents.find(d => d.id === productBookDocumentId)!, text: c.text })!;
-    expect(next.version).toBe(15); expect(next.current).toContain("гипотеза");
+    expect(next.version).toBe(15); expect(next.current).toContain("принято владельцем");
     expect(next.previousPassport).toBe(book.previousPassport);
     expect(next.features).toEqual(book.features);
   });

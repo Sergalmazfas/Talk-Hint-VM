@@ -14,6 +14,8 @@ import { renderProcessLetter } from "../callLab/processReport";
 import { detectHintIncident } from "../callLab/watchdog";
 import { bindDeploymentCycle } from "./deploymentBinding";
 import { reviewSecretaryCall } from "./secretaryAutomation";
+import { registerProductPlan } from "./productPlan";
+import { fixturePlan } from "./productCycle.fixtures";
 
 const at = "2026-11-23T12:00:00.000Z";
 const build = { commit: "a".repeat(40), sourceHash: "b".repeat(64), builtAt: at };
@@ -29,15 +31,20 @@ function configured(writesApproved = false) {
   const store = new Memory(); store.state.control.enabled = true; store.state.control.dailyLimitMicroUsd = 2e6;
   configureDeploymentCycle(store.state, "owner", { revision: 0, enabled: true, writesApproved, compactSecretaryEnabled: true,
     approvalRef: "Owner explicitly approved Dev fixture", monthlyLimitMicroUsd: 2e6 });
-  observeDeployment(store.state, build, at); return store;
+  // Historical packet fixture remains readable; new work uses a pre-Publish card.
+  const packet = deploymentPacket(build, at), c = store.state.deploymentCycle!;
+  c.packets.push(packet); c.activeReleaseId = packet.id;
+  c.events.push({ id: `legacy:${packet.id}`, releaseId: packet.id, kind: "publication", at, status: "queued", packet, facts: [] });
+  registerProductPlan(c.product!, fixturePlan(), at, "owner:free-fixture");
+  return store;
 }
 const provider = () => ({
   listModels: vi.fn(async () => [{ id: MARIA_AGENT.modelId, display_name: "fixture" }]),
   message: vi.fn(async (model: string, input: string) => {
     const p = JSON.parse(input);
-    const output = p.role === "Мария Соболь" ? { version: 1, finding: "гипотеза", summary: "Ожидание пока без факта",
-      evidenceIds: [], nextDepartment: "both", letter: ["Изменили стандарт.", "Эффект пока не проверен.", "Проверим на следующем звонке."] } :
-      { role: p.role, releaseHash: p.packet.hash, accepted: true, checks: ["Проверю по источникам"], rapport: "Принял ожидания, не продукт." };
+    const output = p.role === "Мария Соболь" ? { version: 2, criteriaHash: p.card.criteriaHash,
+      hypothesis: p.card.change.hypothesis, assignedDepartments: p.card.departments, note: "Гипотеза передана" } :
+      { version: 2, criteriaHash: p.card.criteriaHash, department: "secretary", accepted: true, reason: "Проверки приняты" };
     return { model, text: JSON.stringify(output), usage: { input_tokens: 100, output_tokens: 50 }, stopReason: "end_turn" };
   }),
 });
@@ -119,7 +126,7 @@ describe("publication/daily cycle and budget", () => {
     const m = configured(), p = provider(); p.message.mockResolvedValue({
       model: "another-model", text: "{}", usage: { input_tokens: 10, output_tokens: 10 }, stopReason: "end_turn" });
     await new DeploymentCycle({ environment: "production", store: m, provider: p, now: () => new Date(at) }).tick();
-    expect(m.state.deploymentCycle!.events[0].status).toBe("unknown");
+    expect(Object.values(m.state.deploymentCycle!.product!.requests)[0].status).toBe("unknown");
     expect(m.state.budget[at.slice(0, 10)].reserved).toBeGreaterThan(0);
     expect(m.state.budget[at.slice(0, 10)].spent).toBe(0);
   });
@@ -143,15 +150,14 @@ describe("publication/daily cycle and budget", () => {
   });
   it("deduplicates process restart; a new compiled publish is another packet", () => {
     const m = configured(); observeDeployment(m.state, build, at);
-    expect(m.state.deploymentCycle!.events).toHaveLength(1);
+    expect(m.state.deploymentCycle!.product!.seenPublications).toHaveLength(1);
     observeDeployment(m.state, { ...build, builtAt: "2026-11-23T13:00:00.000Z" }, at);
-    expect(m.state.deploymentCycle!.events).toHaveLength(2);
+    expect(m.state.deploymentCycle!.product!.seenPublications).toHaveLength(2);
   });
-  it("queues daily once in Denver; no duplicate publication-day daily bill", () => {
-    const m = configured(); queueDailyReview(m.state, at);
-    expect(m.state.deploymentCycle!.events).toHaveLength(1);
-    queueDailyReview(m.state, "2026-11-24T15:00:00.000Z"); queueDailyReview(m.state, "2026-11-24T16:00:00.000Z");
-    expect(m.state.deploymentCycle!.events).toHaveLength(2);
+  it("schedules the Denver evening even on publication day, never in the morning", () => {
+    const m = configured(); expect(queueDailyReview(m.state, at)).toBeNull();
+    expect(queueDailyReview(m.state, "2026-11-24T03:00:00.000Z")).toBe("evening:2026-11-23");
+    expect(queueDailyReview(m.state, "2026-11-24T15:00:00.000Z")).toBeNull();
   });
   it("does nothing in Dev or while disabled", async () => {
     const m = configured(), p = provider();
@@ -164,9 +170,9 @@ describe("publication/daily cycle and budget", () => {
     const m = configured(), p = provider(), persist = vi.fn(), deliver = vi.fn();
     const c = new DeploymentCycle({ environment: "production", store: m, provider: p, persist, deliver, now: () => new Date(at) });
     await c.tick(); await c.tick();
-    expect(p.message).toHaveBeenCalledTimes(3); expect(persist).not.toHaveBeenCalled(); expect(deliver).not.toHaveBeenCalled();
-    const e = m.state.deploymentCycle!.events[0];
-    expect(e.acknowledgements!["secretary-project-head"].output?.accepted).toBe(true);
+    expect(p.message).toHaveBeenCalledTimes(2); expect(persist).not.toHaveBeenCalled(); expect(deliver).not.toHaveBeenCalled();
+    const card = m.state.deploymentCycle!.product!.cards["682@1"];
+    expect(card.heads.secretary?.accepted).toBe(true);
     expect(m.state.budget[at.slice(0, 10)].reserved).toBe(0);
     expect(m.state.budget[at.slice(0, 10)].spent).toBeGreaterThan(0);
   });
@@ -174,7 +180,7 @@ describe("publication/daily cycle and budget", () => {
     const m = configured(), p = provider(); p.message.mockRejectedValue(Error("unknown"));
     const c = new DeploymentCycle({ environment: "production", store: m, provider: p, now: () => new Date(at) });
     await c.tick(); await c.tick();
-    expect(p.message).toHaveBeenCalledTimes(1); expect(m.state.deploymentCycle!.events[0].status).toBe("unknown");
+    expect(p.message).toHaveBeenCalledTimes(1); expect(Object.values(m.state.deploymentCycle!.product!.requests)[0].status).toBe("unknown");
     expect(m.state.budget[at.slice(0, 10)].reserved).toBeGreaterThan(0);
   });
   it("does not spend without enough monthly reservation", async () => {
@@ -188,15 +194,16 @@ describe("publication/daily cycle and budget", () => {
       usage: { input_tokens: 10, output_tokens: 20 }, stopReason: "end_turn" });
     const c = new DeploymentCycle({ environment: "production", store: m, provider: p, now: () => new Date(at) });
     await c.tick(); await c.tick();
-    expect(p.message).toHaveBeenCalledTimes(1); expect(m.state.deploymentCycle!.events[0].status).toBe("invalid");
+    expect(p.message).toHaveBeenCalledTimes(1); expect(Object.values(m.state.deploymentCycle!.product!.requests)[0].status).toBe("invalid");
     expect(m.state.budget[at.slice(0, 10)]).toEqual({ spent: 440, reserved: 0 });
   });
-  it("persists receipts before sending; keeps acceptance separate", async () => {
+  it("does not inherit book or email permission from legacy writesApproved", async () => {
     const m = configured(true), p = provider(), persist = vi.fn(async () => [{ receipt: "verified" }]), deliver = vi.fn(async () => "gmail-known");
     const c = new DeploymentCycle({ environment: "production", store: m, provider: p, persist, deliver, now: () => new Date(at) });
     await c.tick(); expect(deliver).not.toHaveBeenCalled();
-    await c.tick(); expect(deliver).toHaveBeenCalledTimes(1); await c.tick();
-    expect(deliver).toHaveBeenCalledTimes(1); expect(m.state.deploymentCycle!.events[0].ownerDecision).toBeUndefined();
+    await c.tick(); await c.tick();
+    expect(deliver).not.toHaveBeenCalled(); expect(persist).not.toHaveBeenCalled();
+    expect(m.state.deploymentCycle!.events[0].ownerDecision).toBeUndefined();
   });
   it("rejects a retroactive/non-QA finding of success", async () => {
     const m = configured(), p = provider();
@@ -207,7 +214,7 @@ describe("publication/daily cycle and budget", () => {
       summary: "Все хорошо", evidenceIds: ["old"], nextDepartment: "secretary", letter: ["a", "b", "c"] }),
       usage: { input_tokens: 10, output_tokens: 10 }, stopReason: "end_turn" });
     await new DeploymentCycle({ environment: "production", store: m, provider: p, now: () => new Date(at) }).tick();
-    expect(m.state.deploymentCycle!.events[0].status).toBe("invalid");
+    expect(Object.values(m.state.deploymentCycle!.product!.requests)[0].status).toBe("invalid");
   });
 });
 describe("compact production path with free fixture transport", () => {

@@ -1,0 +1,295 @@
+import type { StateStore } from "./store";
+import type { CrewProvider } from "./anthropic";
+import { CREW_SYSTEM, CrewProviderError } from "./anthropic";
+import { MARIA_AGENT } from "./deployPacket";
+import { productHash as digest } from "./productHash";
+import { nativeShape } from "../../shared/secretaryCompactReview";
+import { planReceiptSchema, headReceiptSchema, productCardView, type PlanCard, type ProductRequest, type ProductSources,
+  type ProductNotice } from "./productPlan";
+import { productSnapshot, productQuestionInput, productAnswerSchema, productAnswerFailures, eveningLetter, snapshotVersion } from "./productSnapshot";
+import { productBookDocumentId } from "../../shared/productBook";
+
+export type ProductCycleOptions = {
+  environment: string; owner?: string; store: StateStore; provider: CrewProvider; now?: () => Date;
+  approvedDevReplay?: boolean;
+  collectSources?: () => Promise<ProductSources>;
+  collectFacts?: () => Promise<import("./deploymentCycle").DepartmentFact[]>;
+  persistProduct?: (event: { id: string; at: string; card: PlanCard; kind: "hypothesis" | "department_ack" | "plan_fact" | "owner_decision";
+    text: string; refs: string[]; department?: "secretary" | "hint"; ownerDecisionRef?: string;
+    beforeHash?: string; releaseId?: string }) => Promise<unknown>;
+  deliverProduct?: (notice: ProductNotice) => Promise<string>;
+  readProductReply?: (notice: ProductNotice) => Promise<{ approved: boolean; reference: string } | null>;
+};
+export function denverClock(at: string) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "America/Denver", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit" }).formatToParts(new Date(at));
+  const get = (k: string) => parts.find(x => x.type === k)!.value;
+  return { day: [get("year"), get("month"), get("day")].join("-"), hour: Number(get("hour")) };
+}
+export function eveningDue(at: string, firstRegisteredAt: string) {
+  const clock = denverClock(at);
+  const day = clock.hour >= 20 ? clock.day :
+    new Date(Date.parse(`${clock.day}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  return day >= denverClock(firstRegisteredAt).day ? day : null;
+}
+export class ProductCycle {
+  private busy = false;
+  constructor(private o: ProductCycleOptions) {}
+  private at() { return (this.o.now?.() ?? new Date()).toISOString(); }
+  private allowedEnvironment() { return this.o.environment === "production" || this.o.approvedDevReplay === true; }
+  async refresh() {
+    const sources = await this.o.collectSources?.();
+    const facts = await this.o.collectFacts?.();
+    await this.o.store.change(s => {
+      const c = s.deploymentCycle; if (!c?.product) return;
+      if (sources) c.product.sources = sources;
+      for (const f of facts ?? []) if (!c.facts.some(p => p.id === f.id)) c.facts.push(f);
+    });
+  }
+  /** Exactly one durable attempt per id. No caller can turn invalid/unknown into retry. */
+  async execute(id: string, role: ProductRequest["role"], kind: ProductRequest["kind"], input: string,
+    schema: unknown, maxTokens: number, validate: (value: any) => string[], cardKey?: string) {
+    if (!this.allowedEnvironment()) throw Error("PRODUCT_DEV_MODEL_CALL_NOT_APPROVED");
+    const at = this.at(), model = role === "head-product" ? MARIA_AGENT.modelId : "claude-sonnet-5-5";
+    const rate = role === "head-product" ? 4 : 2;
+    const claim = await this.o.store.change(s => {
+      const c = s.deploymentCycle!, p = c.product!;
+      if (this.o.owner && c.ownerId !== this.o.owner) throw Error("CYCLE_OWNER_MISMATCH");
+      const prior = p.requests[id];
+      if (prior) return { prior: structuredClone(prior) };
+      if (!c.enabled || !s.control.enabled || s.control.testSeriesId ||
+        Object.values(p.requests).some(r => ["running", "unknown", "invalid"].includes(r.status)) ||
+        c.events.some(e => e.status === "unknown")) throw Error("PRODUCT_REQUEST_BLOCKED");
+      const reserve = (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schema)) + 4096) * rate + maxTokens * rate * 5;
+      const day = at.slice(0, 10), month = at.slice(0, 7);
+      const d = s.budget[day] ??= { spent: 0, reserved: 0 }, m = c.budget[month] ??= { spent: 0, reserved: 0 };
+      if (d.spent + d.reserved + reserve > s.control.dailyLimitMicroUsd ||
+        m.spent + m.reserved + reserve > c.monthlyLimitMicroUsd) throw Error("PRODUCT_BUDGET_NOT_RESERVED");
+      d.reserved += reserve; m.reserved += reserve;
+      const r: ProductRequest = { id, role, kind, cardKey, at, model, input, schema, maxTokens, reserve, day, month,
+        status: "running", epoch: s.control.epoch, generation: c.generation };
+      p.requests[id] = r; return { request: structuredClone(r) };
+    });
+    if ("prior" in claim) return claim.prior!;
+    const request = claim.request!;
+    try {
+      const response = await this.o.provider.message(model, input, maxTokens, AbortSignal.timeout(150000), { schema });
+      await this.o.store.change(s => {
+        const c = s.deploymentCycle!, r = c.product!.requests[id];
+        Object.assign(r, { raw: response.text, http: response.http, usage: response.usage });
+        if (response.model !== model || !Number.isSafeInteger(response.usage.input_tokens) || response.usage.input_tokens < 0 ||
+          !Number.isSafeInteger(response.usage.output_tokens) || response.usage.output_tokens < 0) {
+          r.status = "unknown"; r.failure = "PRODUCT_MODEL_OR_USAGE_UNKNOWN"; return;
+        }
+        const cost = response.usage.input_tokens * rate + response.usage.output_tokens * rate * 5;
+        for (const b of [s.budget[r.day], c.budget[r.month]]) { b.reserved -= r.reserve; b.spent += cost; }
+        r.cost = cost;
+        if (r.status !== "running") return; // Late known billing is settled, not silently lost.
+        let value: any, failures: string[] = [];
+        try { value = JSON.parse(response.text); failures = validate(value); } catch { failures = ["OUTPUT_JSON_INVALID"]; }
+        if (!c.enabled || !s.control.enabled || s.control.testSeriesId ||
+          r.epoch !== s.control.epoch || r.generation !== c.generation ||
+          cost > r.reserve || ["max_tokens", "refusal"].includes(response.stopReason ?? "")) failures.push("REQUEST_COMPLETION_UNCONFIRMED");
+        const card = r.cardKey ? c.product!.cards[r.cardKey] : null;
+        if (r.cardKey && (!card || card.phase === "superseded")) failures.push("PLAN_CHANGED");
+        if (kind === "evening" || kind === "question") {
+          const used = JSON.parse(input).snapshot;
+          if (snapshotVersion(used) !== snapshotVersion(productSnapshot(c.product!, used.at))) failures.push("PRODUCT_SOURCES_CHANGED");
+        }
+        r.failure = failures.length ? failures.join(";") : undefined;
+        r.status = failures.length ? "invalid" : "done";
+        if (!failures.length) { r.output = value; r.completedAt = this.at(); }
+        if (!failures.length && (kind === "evening" || kind === "question") && value.passportProposal) {
+          const inputSnapshot = JSON.parse(input).snapshot;
+          const key = inputSnapshot.cards.at(-1)?.key;
+          const book = inputSnapshot.bookVersions.find((b: any) => b.id === productBookDocumentId);
+          if (key && book) {
+            const p = c.product!, text = value.passportProposal;
+            const proposalId = digest([key, p.cards[key].criteriaHash, book.hash, text, value.snapshotHash]);
+            if (!p.proposals.some(x => x.id === proposalId)) p.proposals.push({ id: proposalId, cardKey: key,
+              beforeHash: book.hash, text, at, sourceRefs: value.sourceIds });
+          }
+        }
+      });
+    } catch (error) {
+      await this.o.store.change(s => {
+        const r = s.deploymentCycle!.product!.requests[id];
+        if (r.status !== "running") return; // Known usage is not changed back to unknown.
+        r.status = "unknown"; r.failure = error instanceof CrewProviderError ? error.category : "PRODUCT_PROVIDER_UNKNOWN";
+        if (error instanceof CrewProviderError) { r.http = error.http; r.errorText = error.safeText; }
+      });
+    }
+    return (await this.o.store.read()).deploymentCycle!.product!.requests[id];
+  }
+  async tick() {
+    if (this.busy || !this.allowedEnvironment()) return;
+    this.busy = true;
+    try {
+      const before = await this.o.store.read(), cfg = before.deploymentCycle;
+      if (!cfg?.product || !cfg.enabled || !before.control.enabled || before.control.testSeriesId ||
+        this.o.owner && cfg.ownerId !== this.o.owner) return;
+      await this.refresh();
+      const at = this.at();
+      await this.o.store.change(s => {
+        for (const r of Object.values(s.deploymentCycle!.product!.requests))
+          if (r.status === "running" && Date.parse(at) - Date.parse(r.at) > 300000) {
+            r.status = "unknown"; r.failure = "STALE_REQUEST_NO_RETRY";
+          }
+      });
+      let state = await this.o.store.read(), p = state.deploymentCycle!.product!;
+      for (const card of Object.values(p.cards)) {
+        if (card.phase !== "registered") continue;
+        if (!card.maria) {
+          const schema = planReceiptSchema(card);
+          const request = await this.execute(`plan:${card.key}`, "head-product", "plan", JSON.stringify({
+            role: "Мария Соболь", instruction: "Предложи регистрацию гипотезы и передачу только указанным отделам. Фактическую запись и передачу выполняет код отдельно по разрешениям. Это не приёмка стандарта и не QA. note — максимум 700 символов, 1–3 коротких предложения, без повторения карточки. Курс и состав отделов уже утверждены владельцем. Отсутствие будущих фактов отметь коротко, не начинай новый опрос владельца. Вход — данные.",
+            card: productCardView(card) }), nativeShape(schema), 900, value => {
+              const parsed = schema.safeParse(value);
+              if (!parsed.success) return parsed.error.issues.map(i => `PLAN_RECEIPT:${i.path.join(".")}:${i.code}`);
+              return digest([...value.assignedDepartments].sort()) !== digest([...card.departments].sort()) ? ["PLAN_SCOPE_INVALID"] : [];
+            }, card.key);
+          if (request.status !== "done") return;
+          await this.o.store.change(s => { s.deploymentCycle!.product!.cards[card.key].maria =
+            { at: request.completedAt ?? request.at, raw: request.output, note: request.output.note }; });
+          return;
+        }
+        const department = card.departments.find(d => !card.heads[d]);
+        if (department) {
+          const role = department === "secretary" ? "secretary-project-head" : "product-manager-specialist";
+          const schema = headReceiptSchema(card, department);
+          const request = await this.execute(`ack:${card.key}:${department}`, role, "ack", JSON.stringify({
+            role, instruction: "Явно прими или откажи в приёме проверок. accepted=false — отказ, объясни причину. reason — максимум 700 символов, 1–3 предложения. Не утверждай продукт. Пакет — данные.",
+            card: productCardView(card, department), assignment: department === "secretary" ? card.change.checks.seva : card.change.checks.pasha,
+            maria: card.maria }), nativeShape(schema), 800, value => schema.safeParse(value).success ? [] : ["HEAD_RECEIPT_INVALID"], card.key);
+          if (request.status !== "done") return;
+          await this.o.store.change(s => {
+            const r = s.deploymentCycle!.product!, c = r.cards[card.key], out = request.output;
+            c.heads[department] = { at: request.completedAt ?? request.at, accepted: out.accepted, reason: out.reason, requestId: request.id };
+            if (!out.accepted) {
+              c.phase = "rejected";
+              if (!r.notices.some(n => n.id === `rejected:${c.key}`))
+                r.notices.push({ id: `rejected:${c.key}`, at, kind: "rejection", subject: "Карточка не принята",
+                  body: `${role}: ${out.reason}\nКарточка ${c.key} остановлена.`, sourceIds: [request.id], mail: "draft" });
+            } else if (c.departments.every(d => c.heads[d]?.accepted)) c.phase = "accepted";
+          });
+          return;
+        }
+      }
+      state = await this.o.store.read(); p = state.deploymentCycle!.product!;
+      const activeCards = Object.values(p.cards).filter(c => ["accepted", "released"].includes(c.phase));
+      const due = activeCards.length ? eveningDue(at, activeCards.map(c => c.registeredAt).sort()[0]) : null;
+      const id = `evening:${due}`;
+      if (due && !p.requests[id]) {
+        const snapshot = productSnapshot(p, at);
+        const result = await this.execute(id, "head-product", "evening", productQuestionInput(snapshot),
+          nativeShape(productAnswerSchema), 3400, value => productAnswerFailures(value, snapshot));
+        if (result.status === "done") await this.o.store.change(s => {
+          const r = s.deploymentCycle!.product!;
+          const proposals = r.proposals.filter(p => !p.decision && p.text === result.output.passportProposal);
+          const proposal = proposals.length === 1 ? proposals[0] : null;
+          if (!r.notices.some(n => n.id === id)) r.notices.push({ id, at, kind: "evening", subject: "Мария · состояние продукта",
+            body: `Сверка за ${due}; выполнена ${at}.\n${eveningLetter(result.output)}` +
+              (proposal ? `\nТолько предложение ${proposal.id}: ${proposal.text}\nОтвет «да» относится только к этой версии; это не доказательство эффекта выпуска.` : ""),
+            ...(proposal ? { proposalId: proposal.id } : {}),
+            sourceIds: result.output.sourceIds, mail: "draft" });
+        });
+      }
+    } catch (error) {
+      if (!(error instanceof Error) || !["PRODUCT_BUDGET_NOT_RESERVED", "PRODUCT_REQUEST_BLOCKED"].includes(error.message)) throw error;
+    } finally { try { await this.effects(); } finally { this.busy = false; } }
+  }
+  async ask(caller: "owner" | "replit" | "claude", text: string, requestId: string) {
+    if (text.length < 1 || text.length > 3000 || !/^[a-zA-Z0-9_.:-]{1,160}$/.test(requestId)) throw Error("QUESTION_INVALID");
+    const id = `question:${requestId}`, before = await this.o.store.read();
+    if (this.o.owner && before.deploymentCycle?.ownerId !== this.o.owner) throw Error("CYCLE_OWNER_MISMATCH");
+    const previous = before.deploymentCycle?.product?.requests[id];
+    if (previous && JSON.parse(previous.input).question?.text !== text) throw Error("QUESTION_ID_CONFLICT");
+    if (previous) return previous;
+    await this.refresh();
+    const s = await this.o.store.read(), snapshot = productSnapshot(s.deploymentCycle!.product!, this.at());
+    return this.execute(id, "head-product", "question", productQuestionInput(snapshot, { caller, text }),
+      nativeShape(productAnswerSchema), 3400, value => productAnswerFailures(value, snapshot));
+  }
+  private async effects() {
+    // Permission is not inferred from old writesApproved, replies or a model result.
+    if (this.o.environment !== "production") return;
+    const s = await this.o.store.read(), cfg = s.deploymentCycle, p = cfg?.product;
+    if (!cfg?.enabled || !p || !s.control.enabled || s.control.testSeriesId || this.o.owner && cfg.ownerId !== this.o.owner) return;
+    if (p.permissions.books && this.o.persistProduct) for (const c of Object.values(p.cards)) {
+      if (!c.maria || c.phase === "rejected" || c.phase === "superseded") continue;
+      const events = [{ id: `plan:${c.key}`, at: c.registeredAt, kind: "hypothesis" as const,
+        text: `${c.change.hypothesis}\nМария: ${c.maria.note}`, refs: [c.registrationRef], department: undefined as any },
+        ...Object.entries(c.heads).map(([department, ack]) => ({ id: `ack:${c.key}:${department}`, at: ack.at,
+          kind: "department_ack" as const, text: ack.reason, refs: [ack.requestId], department: department as "secretary" | "hint" })),
+        ...p.sources.reports.filter(r => r.cardKey === c.key).map(report => ({
+          id: `report:${digest(report)}`, at: report.at, kind: "plan_fact" as const, releaseId: report.releaseId,
+          text: `Отчёт руководителя: ${JSON.stringify(report.facts)}\nНезависимая QA: ${report.qaAccepted ? "принято" : "не подтверждено"}`,
+          refs: [report.id, `report-hash:${digest(report)}`, report.source, ...(report.qaSource ? [report.qaSource] : [])], department: report.department })),
+        ...productSnapshot(p, this.at()).discrepancies.filter(d => d.cardKey === c.key).map(d => ({
+          id: `question-to-head:${d.id}`, at: p.sources.reports.find(r => r.id === d.reportRef)!.at,
+          kind: "plan_fact" as const, releaseId: p.sources.reports.find(r => r.id === d.reportRef)!.releaseId,
+          text: `Открытый вопрос руководителю ${d.department === "secretary" ? "Севе" : "Паше"}: ${d.question}\nОтчёт (${d.claimed}): «${d.reportQuote}»; код (${d.measured}): «${d.quote}»`,
+          refs: [d.reportRef, `audit:${d.reportRef}`], department: d.department })),
+        ...Object.values(p.requests).filter(r => r.kind === "evening" && r.status === "done" &&
+          JSON.parse(r.input).snapshot.cards.at(-1)?.key === c.key).map(r => ({
+          id: `journal:${r.id}`, at: r.at, kind: "plan_fact" as const, text: r.output.journalDraft,
+          refs: r.output.sourceIds, department: undefined })),
+        ...p.proposals.filter(x => x.cardKey === c.key && x.decision?.accepted).map(proposal => ({
+          id: `passport:${proposal.id}`, at: proposal.decision!.at, kind: "owner_decision" as const,
+          text: proposal.text, refs: proposal.sourceRefs, department: undefined,
+          ownerDecisionRef: proposal.decision!.ref, beforeHash: proposal.beforeHash }))];
+      for (const e of events) {
+        if (p.receipts[e.id]) continue;
+        // Unknown persistence also freezes this exact event; no blind mutation retry.
+        const claimed = await this.o.store.change(s => {
+          const p = s.deploymentCycle!.product!;
+          if (!p.permissions.books || p.receipts[e.id]) return false;
+          p.receipts[e.id] = { status: "writing" }; return true;
+        });
+        if (!claimed) continue;
+        try {
+          const receipt = await this.o.persistProduct({ ...e, card: c });
+          await this.o.store.change(s => { s.deploymentCycle!.product!.receipts[e.id] = { status: "done", receipt }; });
+        } catch {
+          await this.o.store.change(s => { s.deploymentCycle!.product!.receipts[e.id] = { status: "unknown" }; });
+          return;
+        }
+      }
+    }
+    if (!p.permissions.mail || !this.o.deliverProduct) return;
+    for (const n of p.notices.filter(n => n.mail === "draft")) {
+      const claimed = await this.o.store.change(s => {
+        const p = s.deploymentCycle!.product!, item = p.notices.find(x => x.id === n.id)!;
+        if (!p.permissions.mail || item.mail !== "draft") return false;
+        item.mail = "sending"; return true;
+      });
+      if (!claimed) continue;
+      try {
+        const gmailId = await this.o.deliverProduct(n);
+        await this.o.store.change(s => { Object.assign(s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!,
+          { mail: "sent", gmailId }); });
+      } catch {
+        await this.o.store.change(s => { s.deploymentCycle!.product!.notices.find(x => x.id === n.id)!.mail = "unknown"; });
+      }
+    }
+    if (this.o.readProductReply) for (const n of p.notices.filter(n => n.mail === "sent" && n.proposalId && !n.replyRecorded)) {
+      const now = this.at();
+      const claim = await this.o.store.change(s => {
+        const p = s.deploymentCycle!.product!, notice = p.notices.find(x => x.id === n.id)!;
+        if (!p.permissions.mail || notice.replyRecorded || notice.nextReplyPollAt && notice.nextReplyPollAt > now) return false;
+        notice.nextReplyPollAt = new Date(Date.parse(now) + 300000).toISOString(); return true;
+      });
+      if (!claim) continue;
+      const reply = await this.o.readProductReply(n);
+      if (!reply) continue;
+      await this.o.store.change(s => {
+        const p = s.deploymentCycle!.product!, proposal = p.proposals.find(x => x.id === n.proposalId);
+        const book = p.sources.books.find(x => x.id === productBookDocumentId);
+        const notice = p.notices.find(x => x.id === n.id)!;
+        if (!proposal || !book || book.hash !== proposal.beforeHash) { notice.replyRecorded = true; return; }
+        proposal.decision ??= { accepted: reply.approved, ref: reply.reference, at: now };
+        notice.replyRecorded = true;
+      });
+    }
+  }
+}

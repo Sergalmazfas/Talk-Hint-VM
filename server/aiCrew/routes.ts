@@ -24,6 +24,7 @@ import { commandFailure } from "./commandError";
 import { bindPhoneRollout, changePhoneVariant, phoneRolloutInput, rolloutState } from "../secretary/phoneRollout";
 import { configureDeploymentCycle, cycleConfiguration, observeDeployment } from "./deploymentCycle";
 import { bindDeploymentCycle } from "./deploymentBinding";
+import { registerProductRoutes } from "./productRoutes";
 
 const environment = () => process.env.NODE_ENV === "production" ? "production" : "development";
 export function registerCrewRoutes(app: Express) {
@@ -70,6 +71,8 @@ export function registerCrewRoutes(app: Express) {
   };
   const api = "/api/admin/ai-crew";
   app.use(api, requireBenchmarkAdmin, adminActionOrigin);
+  registerProductRoutes(app, { owner: TEAM_OWNER, store, cycle: getDeploymentCycle, protect,
+    operatorKey: () => process.env.CREW_TEST_KEY });
   app.get("/admin/ai-crew", requireBenchmarkAdmin, (_req, res) =>
     res.set("Cache-Control", "no-store").type("html").send(crewControlPage));
   const deployment = async () => {

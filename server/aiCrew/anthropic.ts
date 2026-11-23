@@ -2,7 +2,7 @@ export type Usage = { input_tokens: number; output_tokens: number };
 export type CrewHttp = { httpStatus: number | null; requestId: string | null };
 export class CrewProviderError extends Error {
   constructor(public category: "http_rejected" | "transport_or_parse" | "aborted" | "unsafe_response" | "invalid_response" | "completion_unconfirmed",
-    public http: CrewHttp = { httpStatus: null, requestId: null }) {
+    public http: CrewHttp = { httpStatus: null, requestId: null }, public safeText?: string) {
     super("ANTHROPIC_REQUEST_UNCONFIRMED");
   }
 }
@@ -27,7 +27,11 @@ export class AnthropicCrewProvider implements CrewProvider {
       const id = r.headers?.get("request-id");
       http = { httpStatus: Number.isInteger(r.status) ? r.status : null,
         requestId: id && /^req_[A-Za-z0-9_-]{1,120}$/.test(id) && !id.includes(key) ? id : null };
-      if (!r.ok) throw new CrewProviderError("http_rejected", http);
+      if (!r.ok) {
+        const body = (await r.text()).slice(0, 12000).split(key).join("[REDACTED]")
+          .replace(/\bBearer\s+\S+|\bsk-[a-zA-Z0-9_-]+/g, "[REDACTED]");
+        throw new CrewProviderError("http_rejected", http, body);
+      }
       const body = await r.json();
       if (JSON.stringify(body).includes(key)) throw new CrewProviderError("unsafe_response", http);
       return { body, http };
