@@ -142,12 +142,17 @@ describe("Secretary chain, evidence and budget", () => {
     expect(s.tasks[0].secretaryReview!.status).toBe("reported");
     expect(s.control.enabled).toBe(true); // Continuous owner-approved department, not a one-off Hint pilot.
   });
-  it("the dispatcher does not call a model without a monthly reserve and does not leave a spinning queue", async () => {
+  it("the dispatcher leaves an unfunded run queued without spinning, discarding or reserving it", async () => {
     const h = harness(); await h.store.change((s: any) => { s.secretarySettings.monthlyLimitMicroUsd = 1; });
     let called = 0;
-    await new CrewRuntime(h.store, { message: async () => { called++; throw Error(); } } as any, "production", () => new Date(at)).tick();
-    expect(called).toBe(0); expect(h.state().runs[0].status).toBe("discarded");
-    expect(h.state().tasks[0].secretaryReview!.error).toBe("DEPARTMENT_MONTHLY_BUDGET");
+    const runtime = new CrewRuntime(h.store, { message: async () => { called++; throw Error(); } } as any,
+      "production", () => new Date(at));
+    await runtime.tick(); await runtime.tick();
+    expect(called).toBe(0); expect(h.state().runs[0].status).toBe("queued");
+    expect(h.state().runs[0].reserved).toBeUndefined();
+    expect(h.state().tasks[0].secretaryReview!.status).toBe("author");
+    expect(h.state().tasks[0].secretaryReview!.error).toBeUndefined();
+    expect(h.state().secretaryBudget!["2026-11"].reserved).toBe(0);
   });
   it("a provider failure remains unknown with both reserves held; no second request", async () => {
     const h = harness(); let calls = 0;

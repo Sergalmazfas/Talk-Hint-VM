@@ -71,7 +71,7 @@ export function applyMonthlyTopup(s: CrewState, noticeId: string, dollars: numbe
   const month = at.slice(0, 7);
   if (notice.budgetMonth !== month) {
     p.notices.push({ id: `${notice.id}:expired`, at, kind: "budget",
-      subject: "Месяц бюджета уже сменился", body: "месяц уже сменился, лимит снова $20",
+      subject: "Месяц бюджета уже сменился", body: "месяц сменился, лимит снова $20",
       sourceIds: [reference], mail: "draft" });
     return false;
   }

@@ -24,7 +24,7 @@ export type ProductCycleOptions = {
     beforeHash?: string; releaseId?: string; proposalId?: string; secretaryBookBeforeHash?: string }) => Promise<unknown>;
   deliverProduct?: (notice: ProductNotice) => Promise<string>;
   readProductReply?: (notice: ProductNotice) => Promise<{ approved: boolean; reference: string } | null>;
-  readBudgetReply?: (notice: ProductNotice) => Promise<{ dollars: number; reference: string } | null>;
+  readBudgetReply?: (notice: ProductNotice) => Promise<{ dollars: number; reference: string; sentAt: string } | null>;
 };
 export function denverClock(at: string) {
   const parts = new Intl.DateTimeFormat("en", { timeZone: "America/Denver", hourCycle: "h23",
@@ -307,7 +307,14 @@ export class ProductCycle {
       });
       if (!claim) continue;
       const reply = await this.o.readBudgetReply(n);
-      if (reply) await this.o.store.change(s => { applyMonthlyTopup(s, n.id, reply.dollars, reply.reference, now); });
+      if (reply) await this.o.store.change(s => {
+        const sentAt = Date.parse(reply.sentAt);
+        if (!Number.isFinite(sentAt)) return; // Never fund an undated/unverified reply.
+        // Read the clock after network I/O AND acquiring the state lock. A
+        // delayed/behind local clock must not backdate the owner's sent reply.
+        const appliedAt = new Date(Math.max(Date.parse(this.at()), sentAt)).toISOString();
+        applyMonthlyTopup(s, n.id, reply.dollars, reply.reference, appliedAt);
+      });
     }
     if (p.permissions.books && this.o.persistProduct) for (const c of Object.values(p.cards)) {
       if (!c.maria || c.phase === "rejected" || c.phase === "superseded") continue;

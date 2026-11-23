@@ -33,6 +33,12 @@ function warning(m: ReturnType<typeof setup>["m"]) {
   const n = m.state.deploymentCycle!.product!.notices.at(-1)!;
   n.mail = "sent"; n.gmailId = "gmail-fixture"; return n;
 }
+function monthBoundarySetup() {
+  const fixture = setup();
+  // Isolate the free mail path: no missed evening from earlier fixture dates.
+  fixture.card.registeredAt = "2026-11-30T23:59:58.000Z";
+  return fixture;
+}
 describe("owner-funded UTC monthly wallet — no paid transport", () => {
   it("warns strictly below $3, includes arithmetic, days and reply instructions", () => {
     const { m } = setup();
@@ -118,7 +124,7 @@ describe("owner-funded UTC monthly wallet — no paid transport", () => {
     expect(jointMonthlyBudget(m.state, "2026-12")!.limit).toBe(20e6);
     expect(jointMonthlyBudget(m.state, month)!.limit).toBe(40e6);
     expect(JSON.stringify(m.state.secretaryBudget)).toBe(oldLedger);
-    expect(m.state.deploymentCycle!.product!.notices.at(-1)!.body).toBe("месяц уже сменился, лимит снова $20");
+    expect(m.state.deploymentCycle!.product!.notices.at(-1)!.body).toBe("месяц сменился, лимит снова $20");
   });
   it("waits without creating a paid request; resumes same queued ID after +10", async () => {
     const { m, options, provider } = setup(); m.state.secretaryBudget![month].spent = 20e6;
@@ -198,15 +204,81 @@ describe("owner-funded UTC monthly wallet — no paid transport", () => {
   it("polls exact budget mail via the closed reader; a replay adds nothing", async () => {
     const { m, options, provider } = setup(); m.state.secretaryBudget![month].spent = 18e6;
     warning(m);
-    const readBudgetReply = vi.fn(async () => ({ dollars: 10, reference: "gmail:verified" }));
+    const readBudgetReply = vi.fn(async () => ({ dollars: 10, reference: "gmail:verified", sentAt: fixtureAt }));
     const cycle = new ProductCycle({ ...options, readBudgetReply });
     await cycle.tick(); await cycle.tick();
     expect(jointMonthlyBudget(m.state, month)!.limit).toBe(30e6);
     expect(readBudgetReply).toHaveBeenCalledTimes(1); expect(provider.message).not.toHaveBeenCalled();
   });
+  it.each([
+    { afterRead: "2026-12-01T00:00:01.000Z", sentAt: "2026-11-30T23:59:59.500Z" },
+    { afterRead: "2026-12-01T00:00:01.000Z", sentAt: "2026-12-01T00:00:00.500Z" },
+    // The verified owner's sending time is a lower bound even if our clock lags.
+    { afterRead: "2026-11-30T23:59:59.000Z", sentAt: "2026-12-01T00:00:01.000Z" },
+  ])("does not backdate a budget reply across UTC midnight: $afterRead / $sentAt", async ({ afterRead, sentAt }) => {
+    const { m, options, provider } = monthBoundarySetup(); m.state.secretaryBudget![month].spent = 18e6;
+    warning(m);
+    const beforeLedger = structuredClone(m.state.secretaryBudget);
+    let clock = "2026-11-30T23:59:59.000Z";
+    const readBudgetReply = vi.fn(async () => {
+      expect(clock).toBe("2026-11-30T23:59:59.000Z");
+      clock = afterRead;
+      return { dollars: 20, reference: "gmail:month-boundary", sentAt };
+    });
+    await new ProductCycle({ ...options, now: () => new Date(clock), readBudgetReply }).tick();
+    expect(readBudgetReply).toHaveBeenCalledTimes(1);
+    expect(m.state.sharedMonthlyTopups).toBeUndefined();
+    expect(jointMonthlyBudget(m.state, "2026-12")!.limit).toBe(20e6);
+    expect(m.state.secretaryBudget).toEqual(beforeLedger);
+    const expired = m.state.deploymentCycle!.product!.notices.find(n => n.id.endsWith(":expired"))!;
+    expect(expired.body).toBe("месяц сменился, лимит снова $20");
+    expect(expired.at).toBe("2026-12-01T00:00:01.000Z");
+    expect(provider.message).not.toHaveBeenCalled();
+  });
+  it("checks the month after acquiring the write lock, not before waiting for it", async () => {
+    const { m, options, provider } = monthBoundarySetup(); m.state.secretaryBudget![month].spent = 18e6;
+    warning(m);
+    let clock = "2026-11-30T23:59:59.000Z", waitingForLock = false;
+    const change = m.change.bind(m);
+    vi.spyOn(m, "change").mockImplementation(async f => {
+      if (waitingForLock) { clock = "2026-12-01T00:00:01.000Z"; waitingForLock = false; }
+      return change(f);
+    });
+    await new ProductCycle({ ...options, now: () => new Date(clock), readBudgetReply: async () => {
+      waitingForLock = true;
+      return { dollars: 20, reference: "gmail:lock-boundary", sentAt: clock };
+    } }).tick();
+    expect(m.state.sharedMonthlyTopups).toBeUndefined();
+    expect(m.state.deploymentCycle!.product!.notices.find(n => n.id.endsWith(":expired"))!.at)
+      .toBe("2026-12-01T00:00:01.000Z");
+    expect(provider.message).not.toHaveBeenCalled();
+  });
+  it("funds the same month once using the fresh post-read timestamp", async () => {
+    const { m, options, provider } = monthBoundarySetup(); m.state.secretaryBudget![month].spent = 18e6;
+    warning(m);
+    let clock = "2026-11-30T23:59:58.000Z";
+    const cycle = new ProductCycle({ ...options, now: () => new Date(clock), readBudgetReply: async () => {
+      clock = "2026-11-30T23:59:59.000Z";
+      return { dollars: 20, reference: "gmail:still-november", sentAt: clock };
+    } });
+    await cycle.tick(); await cycle.tick();
+    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(40e6);
+    expect(m.state.sharedMonthlyTopups![month]).toHaveLength(1);
+    expect(m.state.sharedMonthlyTopups![month][0].at).toBe("2026-11-30T23:59:59.000Z");
+    expect(provider.message).not.toHaveBeenCalled();
+  });
+  it("does not fund a reply without a valid verified sending timestamp", async () => {
+    const { m, options, provider } = setup(); m.state.secretaryBudget![month].spent = 18e6;
+    const n = warning(m);
+    await new ProductCycle({ ...options, readBudgetReply: async () =>
+      ({ dollars: 20, reference: "gmail:undated", sentAt: "invalid" }) }).tick();
+    expect(m.state.sharedMonthlyTopups).toBeUndefined();
+    expect(m.state.deploymentCycle!.product!.notices.find(x => x.id === n.id)!.replyRecorded).not.toBe(true);
+    expect(provider.message).not.toHaveBeenCalled();
+  });
   it.each(["disabled", "mail-off", "foreign-owner", "Dev"] as const)("cannot fund through mail when %s", async mode => {
     const { m, options } = setup(); m.state.secretaryBudget![month].spent = 18e6; warning(m);
-    const readBudgetReply = vi.fn(async () => ({ dollars: 20, reference: "gmail:verified" }));
+    const readBudgetReply = vi.fn(async () => ({ dollars: 20, reference: "gmail:verified", sentAt: fixtureAt }));
     if (mode === "disabled") m.state.control.enabled = false;
     if (mode === "mail-off") m.state.deploymentCycle!.product!.permissions.mail = false;
     await new ProductCycle({ ...options, readBudgetReply,
@@ -339,7 +411,7 @@ describe("owner-funded UTC monthly wallet — no paid transport", () => {
     }) };
     const mail = new GmailLabMail(sdk as any), binding = { recipient: "owner@example.test", connection_id: "mock" };
     expect(await mail.ownerBudgetReply(binding, "original")).toEqual({
-      dollars: 20, reference: "gmail:reply:reply-to:original",
+      dollars: 20, reference: "gmail:reply:reply-to:original", sentAt: "1970-01-01T00:00:00.200Z",
     });
     expect(await mail.ownerDecision(binding, "original")).toBeNull();
     expect(sdk.proxy.mock.calls.every(([, path]) => !path.includes("/send"))).toBe(true);

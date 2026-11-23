@@ -69,12 +69,16 @@ export class GmailLabMail {
       /^(да|нет)[.!]?$/.test(text) ? { approved: /^да/.test(text) } : null);
   }
 
-  async ownerBudgetReply(binding: MailBinding, gmailId: string): Promise<{ dollars: number; reference: string } | null> {
-    return this.readVerifiedReply(binding, gmailId, parseBudgetReply);
+  async ownerBudgetReply(binding: MailBinding, gmailId: string): Promise<{ dollars: number; reference: string; sentAt: string } | null> {
+    return this.readVerifiedReply(binding, gmailId, (text, message) => {
+      const answer = parseBudgetReply(text), sentAt = Number(message.internalDate);
+      if (!answer || !Number.isSafeInteger(sentAt) || sentAt < 0 || !Number.isFinite(new Date(sentAt).getTime())) return null;
+      return { ...answer, sentAt: new Date(sentAt).toISOString() };
+    });
   }
 
   private async readVerifiedReply<T extends object>(binding: MailBinding, gmailId: string,
-    parse: (text: string) => T | null): Promise<(T & { reference: string }) | null> {
+    parse: (text: string, message: any) => T | null): Promise<(T & { reference: string }) | null> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(gmailId)) throw Error("LAB_BAD_PROVIDER_ID");
     await this.verify(binding);
     const original = await this.sdk.proxy("google-mail",
@@ -92,7 +96,7 @@ export class GmailLabMail {
     const thread: any = await response.json();
     for (const message of (thread.messages ?? []).slice().reverse()) {
       const own = verifiedReplyText(message, sent, binding.recipient, rfcId);
-      const answer = own === null ? null : parse(own);
+      const answer = own === null ? null : parse(own, message);
       if (answer) return { ...answer, reference: `gmail:${message.id}:reply-to:${gmailId}` };
     }
     return null;

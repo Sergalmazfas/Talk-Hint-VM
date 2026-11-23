@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CREW_SYSTEM, CrewProviderError, type CrewProvider, type CrewHttp } from "./anthropic";
 import { log, type Agent, type CrewState } from "./domain";
 import type { StateStore } from "./store";
-import { finishPilotRun, hintMaxOutput, pilotInput } from "./hintPilot";
+import { finishPilotRun, hintMaxOutput, pilotInput, HINT_AGENTS } from "./hintPilot";
 import { crewDiagnostic } from "./dispatcher";
 import { enforceTestSafety, validGrant, unknownTestRun, stopTest, TEST_ACTOR } from "./testGrant";
 import { isSupersededChargedUnknown } from "./failedPilot";
@@ -38,88 +38,89 @@ export class CrewRuntime {
             s.runs.push({ id: randomUUID(), taskId: task.id, agentId: schedule.agentId, eventId, at, status: "queued" });
           schedule.nextAt = new Date(+now + schedule.everyMinutes * 60000).toISOString();
         }
-        const run = s.runs.find(r => r.status === "queued" &&
+        // Scan one finite snapshot. A budget-blocked department keeps FIFO, but
+        // cannot hold up another department with an independent budget.
+        const blockedDepartments = new Set<string>();
+        for (const run of s.runs.filter(r => r.status === "queued" &&
           (!s.tasks.find(t => t.id === r.taskId)?.secretaryReview || s.secretarySettings?.enabled) &&
           (!s.control.testSeriesId ||
-          s.tasks.find(t => t.id === r.taskId)?.testSeriesId === s.control.testSeriesId));
-        if (!run) return null;
-        const task = s.tasks.find(t => t.id === run.taskId), agent = s.agents.find(a => a.agentId === run.agentId);
-        if (!task || task.closed || task.phase !== "analysis" || !agent) return null;
-        const series = task.testSeriesId;
-        if (series && (!validGrant(s, +now) || s.testGrant?.id !== series ||
-            s.control.testSeriesId !== series || s.runs.some(r => r.testSeriesId === series &&
-              r.status === "unknown" && !isSupersededChargedUnknown(s, r))))
-          return null;
-        let secretaryPrepared: string | undefined;
-        if (task.secretaryReview) {
-          try { secretaryPrepared = secretaryInput(s, task, agent.agentId, agent.modelId); }
-          catch {
-            task.secretaryReview.status = "blocked"; task.secretaryReview.error = "SECRETARY_PRECHECK_FAILED";
+          s.tasks.find(t => t.id === r.taskId)?.testSeriesId === s.control.testSeriesId))) {
+          const task = s.tasks.find(t => t.id === run.taskId), agent = s.agents.find(a => a.agentId === run.agentId);
+          if (!task || task.closed || task.phase !== "analysis" || !agent) return null;
+          const department = task.secretaryReview ? "secretary" :
+            task.hintPilot || HINT_AGENTS.some(a => a.agentId === agent.agentId) ? "hint" : `agent:${agent.agentId}`;
+          if (blockedDepartments.has(department)) continue;
+          const series = task.testSeriesId;
+          if (series && (!validGrant(s, +now) || s.testGrant?.id !== series ||
+              s.control.testSeriesId !== series || s.runs.some(r => r.testSeriesId === series &&
+                r.status === "unknown" && !isSupersededChargedUnknown(s, r))))
+            return null;
+          let secretaryPrepared: string | undefined;
+          if (task.secretaryReview) {
+            try { secretaryPrepared = secretaryInput(s, task, agent.agentId, agent.modelId); }
+            catch {
+              task.secretaryReview.status = "blocked"; task.secretaryReview.error = "SECRETARY_PRECHECK_FAILED";
+              run.status = "discarded"; run.cost = 0; run.completedAt = at;
+              log(s, agent.agentId, "secretary_precheck_failed", { taskId: task.id, runId: run.id }, at);
+              return null;
+            }
+          }
+          const input = secretaryPrepared ?? (task.hintPilot ? pilotInput(s, task, agent.agentId, agent.modelId) : JSON.stringify({ title: task.title, problem: task.steps[0].note,
+            analysis: task.steps.filter(x => x.phase === "analysis").at(-1)?.note }));
+          if (Buffer.byteLength(input, "utf8") > (task.secretaryReview ? 128000 : task.hintPilot ? 48000 : 16000)) {
+            if (!task.secretaryReview) throw Error("TASK_TOO_LARGE");
+            task.secretaryReview.status = "blocked"; task.secretaryReview.error = "SECRETARY_INPUT_TOO_LARGE";
             run.status = "discarded"; run.cost = 0; run.completedAt = at;
-            log(s, agent.agentId, "secretary_precheck_failed", { taskId: task.id, runId: run.id }, at);
+            log(s, agent.agentId, "secretary_input_too_large", { taskId: task.id, runId: run.id }, at);
             return null;
           }
-        }
-        const input = secretaryPrepared ?? (task.hintPilot ? pilotInput(s, task, agent.agentId, agent.modelId) : JSON.stringify({ title: task.title, problem: task.steps[0].note,
-          analysis: task.steps.filter(x => x.phase === "analysis").at(-1)?.note }));
-        if (Buffer.byteLength(input, "utf8") > (task.secretaryReview ? 128000 : task.hintPilot ? 48000 : 16000)) {
-          if (!task.secretaryReview) throw Error("TASK_TOO_LARGE");
-          task.secretaryReview.status = "blocked"; task.secretaryReview.error = "SECRETARY_INPUT_TOO_LARGE";
-          run.status = "discarded"; run.cost = 0; run.completedAt = at;
-          log(s, agent.agentId, "secretary_input_too_large", { taskId: task.id, runId: run.id }, at);
-          return null;
-        }
-        const nativeTeam = !!task.secretaryReview?.evidence.teamIntake;
-        const canComplete = !!task.secretaryReview && !nativeTeam && agent.agentId === "secretary-lab-engineer";
-        const maxTokens = agent.agentId === "secretary-lab-engineer" ? 6000 :
-          agent.agentId === "secretary-qa" ? (nativeTeam ? 6000 : 4000) :
-          nativeTeam && task.secretaryReview?.status === "summary" ? 4000 : hintMaxOutput(agent.agentId);
-        const schema = task.secretaryReview?.evidence.reviewVersion === 3 ?
-          nativeShape(compactSchema(task.secretaryReview.status)) : task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status,
-          !!task.secretaryReview.evidence.teamIntake) : undefined;
-        // No tools, images or caching. Thinking (required by Opus 5.5) and
-        // visible text share maxTokens and the same billed output rate.
-        // Conservative UTF-8 byte bound + framing; owner-frozen rates.
-        const requestBound = Buffer.byteLength(input + CREW_SYSTEM, "utf8") +
-          (schema ? Buffer.byteLength(JSON.stringify(schema), "utf8") : 0) + 4096;
-        // Reserve BOTH known requests before the first: completion adds at most
-        // 64k bytes of serialized partial + 4096 framing, never an unbounded retry.
-        const reserve = (requestBound * (nativeTeam || canComplete ? 2 : 1) +
-          (nativeTeam || canComplete ? 64000 + 4096 : 0)) *
-          agent.inputMicroUsdPerToken + (nativeTeam ? maxTokens + 2400 : maxTokens * (canComplete ? 3 : 1)) *
-          agent.outputMicroUsdPerToken;
-        if (!Number.isSafeInteger(reserve) || reserve <= 0) throw Error("UNPRICED_AGENT");
-        const day = at.slice(0, 10), b = s.budget[day] ??= { spent: 0, reserved: 0 };
-        if (series && s.testGrant!.spent + s.testGrant!.reserved + reserve > s.testGrant!.limit) {
-          stopTest(s, at, "series_budget_exhausted"); return null;
-        }
-        if ((!task.secretaryReview || !monthlyOnly(s)) && b.spent + b.reserved + reserve > s.control.dailyLimitMicroUsd) {
-          if (task.secretaryReview) {
-            task.secretaryReview.status = "blocked"; task.secretaryReview.error = "GLOBAL_DAILY_BUDGET";
-            run.status = "discarded"; run.cost = 0; run.completedAt = at;
+          const nativeTeam = !!task.secretaryReview?.evidence.teamIntake;
+          const canComplete = !!task.secretaryReview && !nativeTeam && agent.agentId === "secretary-lab-engineer";
+          const maxTokens = agent.agentId === "secretary-lab-engineer" ? 6000 :
+            agent.agentId === "secretary-qa" ? (nativeTeam ? 6000 : 4000) :
+            nativeTeam && task.secretaryReview?.status === "summary" ? 4000 : hintMaxOutput(agent.agentId);
+          const schema = task.secretaryReview?.evidence.reviewVersion === 3 ?
+            nativeShape(compactSchema(task.secretaryReview.status)) : task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status,
+            !!task.secretaryReview.evidence.teamIntake) : undefined;
+          // No tools, images or caching. Thinking (required by Opus 5.5) and
+          // visible text share maxTokens and the same billed output rate.
+          // Conservative UTF-8 byte bound + framing; owner-frozen rates.
+          const requestBound = Buffer.byteLength(input + CREW_SYSTEM, "utf8") +
+            (schema ? Buffer.byteLength(JSON.stringify(schema), "utf8") : 0) + 4096;
+          // Reserve BOTH known requests before the first: completion adds at most
+          // 64k bytes of serialized partial + 4096 framing, never an unbounded retry.
+          const reserve = (requestBound * (nativeTeam || canComplete ? 2 : 1) +
+            (nativeTeam || canComplete ? 64000 + 4096 : 0)) *
+            agent.inputMicroUsdPerToken + (nativeTeam ? maxTokens + 2400 : maxTokens * (canComplete ? 3 : 1)) *
+            agent.outputMicroUsdPerToken;
+          if (!Number.isSafeInteger(reserve) || reserve <= 0) throw Error("UNPRICED_AGENT");
+          const day = at.slice(0, 10), b = s.budget[day] ??= { spent: 0, reserved: 0 };
+          if (series && s.testGrant!.spent + s.testGrant!.reserved + reserve > s.testGrant!.limit) {
+            stopTest(s, at, "series_budget_exhausted"); return null;
           }
-          crewDiagnostic("run_budget_blocked", { reserveMicroUsd: reserve,
-            limitMicroUsd: s.control.dailyLimitMicroUsd, spentMicroUsd: b.spent, reservedMicroUsd: b.reserved });
-          return null;
+          if ((!task.secretaryReview || !monthlyOnly(s)) && b.spent + b.reserved + reserve > s.control.dailyLimitMicroUsd) {
+            crewDiagnostic("run_budget_blocked", { reserveMicroUsd: reserve,
+              limitMicroUsd: s.control.dailyLimitMicroUsd, spentMicroUsd: b.spent, reservedMicroUsd: b.reserved });
+            blockedDepartments.add(department);
+            continue;
+          }
+          const secretaryMonth = task.secretaryReview ? at.slice(0, 7) : undefined;
+          if (secretaryMonth && !secretaryReserve(s, reserve, secretaryMonth, at)) {
+            blockedDepartments.add(department);
+            continue;
+          }
+          b.reserved += reserve;
+          if (series) s.testGrant!.reserved += reserve;
+          Object.assign(run, { status: "running", day, epoch: s.control.epoch, reserved: reserve,
+            ...(secretaryMonth ? { secretaryMonth, startedAt: at } : {}),
+            modelId: agent.modelId, ...(series ? { testSeriesId: series, startedAt: at } : {}) });
+          log(s, series ? TEST_ACTOR : agent.agentId, "run_reserved", { runId: run.id, taskId: run.taskId,
+            agentId: agent.agentId, day, reserve, modelId: agent.modelId, maxOutputTokens: maxTokens }, at);
+          if (task.secretaryReview) task.secretaryReview.outputVersion = task.secretaryReview.evidence.reviewVersion === 3 ? 3 : 2;
+          return { run: structuredClone(run), agent: { ...agent }, input, maxTokens, schema, canComplete,
+            nativeTeam, secretaryStage: task.secretaryReview?.status };
         }
-        const secretaryMonth = task.secretaryReview ? at.slice(0, 7) : undefined;
-        if (secretaryMonth && !secretaryReserve(s, reserve, secretaryMonth, at)) {
-          if (monthlyOnly(s)) return null; // Durable queued run resumes after owner top-up.
-          task.secretaryReview!.status = "blocked"; task.secretaryReview!.error = "DEPARTMENT_MONTHLY_BUDGET";
-          run.status = "discarded"; run.cost = 0; run.completedAt = at;
-          log(s, agent.agentId, "secretary_budget_blocked", { taskId: task.id, month: secretaryMonth }, at);
-          return null;
-        }
-        b.reserved += reserve;
-        if (series) s.testGrant!.reserved += reserve;
-        Object.assign(run, { status: "running", day, epoch: s.control.epoch, reserved: reserve,
-          ...(secretaryMonth ? { secretaryMonth, startedAt: at } : {}),
-          modelId: agent.modelId, ...(series ? { testSeriesId: series, startedAt: at } : {}) });
-        log(s, series ? TEST_ACTOR : agent.agentId, "run_reserved", { runId: run.id, taskId: run.taskId,
-          agentId: agent.agentId, day, reserve, modelId: agent.modelId, maxOutputTokens: maxTokens }, at);
-        if (task.secretaryReview) task.secretaryReview.outputVersion = task.secretaryReview.evidence.reviewVersion === 3 ? 3 : 2;
-        return { run: structuredClone(run), agent: { ...agent }, input, maxTokens, schema, canComplete,
-          nativeTeam, secretaryStage: task.secretaryReview?.status };
+        return null;
       });
       if (!claimed) return;
       const controller = new AbortController();
