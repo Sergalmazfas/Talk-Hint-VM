@@ -5815,3 +5815,17 @@ mtime_ms = 1795419228527
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/db0b9eb2-8ff0-45af-82e3-05caa414b081/701be548-7b37-4b41-99ea-93bfde5fb31f"
 storage_version_token = "1795419251585549"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ORoF6O1eOdAvJaPY3kajD"
+uri = "file://.local/tasks/maria-product-cycle-final.md"
+type = "text"
+title = "План 682 — Мария ведёт продукт по фактам"
+description = "План на согласование: карточка до Publish, отказ руководителя, вечерняя сверка, три вопроса, одна серия в остатке $1.916026 и свежая read-only проверка 11 FK. Реализация ещё не начата."
+logical_id = "00900237-9860-4b44-a15b-8d8569e731e1"
+content_hash = "sha256:b228ff28282c0466b8e6e96013c3200654da29a9fefc89cb17e90d41abcfa07f"
+size = 26185
+mtime_ms = 1795423869713
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/00900237-9860-4b44-a15b-8d8569e731e1/07700581-ccae-4d88-9d81-218ec15a05ef"
+storage_version_token = "1795423906533280"
+content_type = "text/markdown"
