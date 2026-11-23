@@ -79,6 +79,20 @@ describe("Owner-approved telephone first phrase", () => {
     await e.respond([{ role: "user", content: "Hello" }], c.signal, s => out.push(s));
     expect(out.join("")).toBe("White.");
   });
+  it.each(["Please hold.", "One moment.", "One moment, please?",
+    "Hello, how can I help you? One moment, please."])(
+    "keeps the approved first phrase silent during hold: %s", async content => {
+      const { e, calls } = engine(), out: string[] = [];
+      const turns = [{ role: "user" as const, content }];
+      await e.respond(turns, abort(), s => out.push(s));
+      expect(out).toEqual([]);
+      expect(calls).toEqual([]);
+      expect(e.report.events.some(x => x.type === "approved_first_phrase_sent")).toBe(false);
+      await e.respond([...turns, { role: "user", content: "Thanks for waiting. How can I help you?" }],
+        abort(), s => out.push(s));
+      expect(out).toEqual([simplePlan.secretaryOpening!.firstPhrase]);
+      expect(calls).toEqual([]);
+    });
   it("never truncates a large plan, and rollback affects only new engines", () => {
     const old = engine().e;
     const long = { ...simplePlan, ownerFacts: Array.from({ length: 19 }, (_, i) => `${i}:` + "x".repeat(470)) };

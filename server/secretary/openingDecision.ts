@@ -13,7 +13,7 @@ export function openingDecision(raw: string, context: { ivr?: boolean } = {}): O
   if (!text) return { answeredBy: "silence", action: "listen", reason: "no_speech" };
   const invite = lastIndex(text, /how (?:can|may) I (?:help|direct)|what can I do for you|who are you calling for|чем (?:могу )?помочь|как (?:я )?могу помочь/gi);
   const keypad = lastIndex(text, /\bpress\b|\bdial\s+(?:\d|one|two|zero)\b|para espa[ñn]ol|нажмите/gi);
-  const hold = lastIndex(text, /please (?:hold|wait)|stay on the line|your call is important|оставайтесь на линии/gi);
+  const hold = lastIndex(text, /please (?:hold|wait)|\b(?:one|a) moment\b|stay on the line|your call is important|оставайтесь на линии/gi);
   const vm = lastIndex(text, /(?:at|after) the (?:tone|beep)|(?:record|leave) (?:your |a )?(?:message|name)|your call has been forwarded|(?:person|subscriber).*(?:not available|unavailable)|\bis not available\b|\bmailbox\b|после (?:звукового )?сигнала|абонент.*недоступен/gi);
   // A mailbox OPTION is not entry into a mailbox. Wait for the rest of
   // fragmented ASR; never let a trailing menu label override press N.
@@ -23,7 +23,7 @@ export function openingDecision(raw: string, context: { ivr?: boolean } = {}): O
   // A question mark on a keypad/voicemail instruction is NOT an invitation.
   const tail = text.split(/[.!]\s+/).at(-1) ?? text;
   const tailQuestion = /[?？]["'”’\s]*$/.test(tail) &&
-    !/\bpress\b|please (?:hold|wait)|stay on the line|leave .*message|(?:at|after) the (?:tone|beep)|нажмите/i.test(tail);
+    !/\bpress\b|please (?:hold|wait)|\b(?:one|a) moment\b|stay on the line|leave .*message|(?:at|after) the (?:tone|beep)|нажмите/i.test(tail);
   const questionAt = tailQuestion ? text.length - tail.length : -1;
   const addressed = Math.max(invite, questionAt) > control;
   if (addressed) return {
