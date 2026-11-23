@@ -5913,3 +5913,31 @@ mtime_ms = 1795448082325
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4e3ff4b4-303f-4f89-9d02-ce3c9b31f9ec/b0b2d615-6e01-4de5-955e-3c84e53f81c1"
 storage_version_token = "1795448134382229"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "Kdfe1WQkZHPAvg2r9R7id"
+uri = "file://generated-artifacts/publish-682-preflight/passport-v16-exact.md"
+type = "text"
+title = "Полный v16 — 18 791 знак"
+description = "Для вашего просмотра. SHA-256: cab5f58ffd729909e57b4e34da55218e4912f4a3a083982e03bdb3c876129ef9. В new-country не записан."
+logical_id = "2cb7cec1-5864-472a-8d71-09c017179c6d"
+content_hash = "sha256:cab5f58ffd729909e57b4e34da55218e4912f4a3a083982e03bdb3c876129ef9"
+size = 29729
+mtime_ms = 1795449803644
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2cb7cec1-5864-472a-8d71-09c017179c6d/f129d38a-c633-48b9-8218-178c5e3e63d7"
+storage_version_token = "1795451305199226"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "0ROyWFiqpcl16r9k1ozOx"
+uri = "file://generated-artifacts/talkhint-ready-publish-682-v16.zip"
+type = "unspecified"
+title = "Готово к Publish — отчёт и доказательства"
+description = "224 теста, пустой SQL diff, проверка флагов, общий лимит $20, импорт 682@2, риски и откат. Код c0906624. Ничего не опубликовано."
+logical_id = "f283c839-0eb2-4495-85ec-1ec1bc6efef6"
+content_hash = "sha256:704f549484ec15c7acb3f050485c974319fbf9d6bbcb4ca64be606c664aeda88"
+size = 112743
+mtime_ms = 1795451274232
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f283c839-0eb2-4495-85ec-1ec1bc6efef6/056222c5-27b4-4ee5-bb69-4fb01ab08470"
+storage_version_token = "1795451305835615"
+content_type = "application/octet-stream"
