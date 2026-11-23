@@ -5899,3 +5899,17 @@ mtime_ms = 1795446400339
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e8742bd6-fb4e-42b5-93d2-f13fe9582084/484eba71-4806-4036-a398-a85e9e25f2cc"
 storage_version_token = "1795446407340195"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "-lXNI84M8FwuJy0Ix0Jp2"
+uri = "file://generated-artifacts/passport-v16-2026-11-23/passport-v16-short-owner-review.md"
+type = "text"
+title = "Паспорт v16 — короткий текст с правками"
+description = "6845 знаков. История не вложена; v15 сохранён. Черновик до окончательного «да», без записи в new-country."
+logical_id = "4e3ff4b4-303f-4f89-9d02-ce3c9b31f9ec"
+content_hash = "sha256:9dd5fe26d3194b451f95f21bbb39907285afbe71b18f046129e9a30b13cae3d7"
+size = 11421
+mtime_ms = 1795448082325
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4e3ff4b4-303f-4f89-9d02-ce3c9b31f9ec/b0b2d615-6e01-4de5-955e-3c84e53f81c1"
+storage_version_token = "1795448134382229"
+content_type = "text/markdown"

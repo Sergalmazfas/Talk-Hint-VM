@@ -17,3 +17,16 @@ implementation observations and plans. Recheck availability, languages, incoming
 calls and commercial limits before stronger claims. Approval to prepare the
 passport is not approval of all its contents; only an explicit owner decision
 approves it. Update this baseline if the owner later confirms changed scope.
+
+## Хранение текущего паспорта
+
+Текущая версия описывает только состояние «как есть»; цель — не более 20 000
+знаков. Прежнюю версию не сокращать: сохранить архивом, а в новой указать ID
+документа и SHA-256. Историю внутрь текущего паспорта не вкладывать.
+
+**Why:** Владелец утвердил такой способ хранения, чтобы рост истории не делал
+текущий документ слишком большим.
+
+**How to apply:** Считать отдельно знаки и UTF-8 байты. Перед сменой версии
+проверять доступность неизменного архива; локальный черновик и согласование
+содержания не заменяют разрешение записать точный окончательный текст.
