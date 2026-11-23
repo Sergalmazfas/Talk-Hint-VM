@@ -6053,3 +6053,17 @@ mtime_ms = 1795470931779
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4f02f06c-f892-4d81-ab2e-b002a47c7dde/90f897b9-ebb2-4d6e-b377-3792a7218d9d"
 storage_version_token = "1795470953100086"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "-Z5INJhn2nLH6y8Njo1Lf"
+uri = "file://generated-artifacts/TalkHint_682_Queue_Maria_Evening_ac2f86c5_Claude.zip"
+type = "unspecified"
+title = "682 — три правки до активации: ZIP для Claude"
+description = "Кандидат ac2f86c5. Patch от 1a31a3a6, runtime.ts, productCycle.ts, тип JSON-состояния, тесты и tests.json: 618 passed / 7 skipped / 0 failed. Отчёт, риски, откат и SHA256SUMS."
+logical_id = "78b5fac8-50c2-4496-9cc1-a8c2da04ec6b"
+content_hash = "sha256:525cd82e3352663ecaa63062d141b9726f2c71689cc04d16de02a89f483c2488"
+size = 80322
+mtime_ms = 1795472262523
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/78b5fac8-50c2-4496-9cc1-a8c2da04ec6b/09dfa4ab-8e6b-4339-8e32-343c747df518"
+storage_version_token = "1795472281207433"
+content_type = "application/octet-stream"
