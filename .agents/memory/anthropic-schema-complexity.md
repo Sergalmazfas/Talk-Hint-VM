@@ -57,3 +57,14 @@ prevented the downstream worker from starting; no downstream model had run.
 provider offline with a dummy key and network disabled. If an already-paid stage
 is retained for continuation, reuse its authorized receipt and original usage
 ledger; do not erase the spend or silently pay for the same stage again.
+
+Keep structured HTTP status/category/request ID when a paid request throws,
+separately from token usage and reservation status.
+
+**Why:** a chain retained its financial reservation but discarded the provider
+error. A later wire-schema inspection suggested a compatibility problem, yet
+could not establish the actual HTTP failure or resolve the unknown charge.
+
+**How to apply:** capture safe failure metadata on the first attempt. Do not
+replay a paid request just to discover its error, or present a probable schema
+issue as a confirmed provider rejection without the original evidence.

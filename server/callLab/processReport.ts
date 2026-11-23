@@ -85,6 +85,14 @@ export function processReport(report: any) {
 }
 
 export function renderProcessLetter(report: any): { subject: string; body: string } {
+  if (report.mode === "secretary" && report.team_review?.version === 3) {
+    const path = report.private_report_path;
+    const link = typeof path === "string" && /^\/api\/admin\/call-lab\/reports\/[a-f0-9]{64}$/.test(path)
+      ? `${reportOrigin(report.environment)}${path} (вход владельца)` : "В закрытой лаборатории владельца.";
+    return { subject: "Катя · что узнали и что исправить",
+      body: [...teamMailHeader(report), `Полный разбор: ${link}`,
+        "Новое правило на сохранённом звонке; разбор команды не является вашим согласием. Ответьте да/нет по ID."].join("\n") };
+  }
   const rendered = renderProcessLetterContent(report), v = report.code_version;
   const versionLine = v && typeof v === "object"
     ? `Версия кода звонка: ${v.commit ?? "commit неизвестен"}; source ${v.sourceHash ?? "неизвестен"}${v.dirty ? "; рабочая версия с изменениями" : ""}.`

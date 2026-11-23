@@ -1,5 +1,5 @@
 /** Authoring check, not a speech truncator. Values remain intact for slow repeat on request. */
-export function secretarySpeechWords(text: string, context = ""): number {
+export function secretarySpeechWords(text: string, context = "", confirmedOnly = false): number {
   const names = new Set(Array.from((text + " " + context).matchAll(new RegExp(
     "(?:\\bfor|\\bnamed|\\bname is|Имя(?: владельца)?:|для|зовут)\\s+([\\p{Lu}][\\p{L}'’-]+)", "gu")), m => m[1].toLowerCase()));
   const withoutValues = text
@@ -11,8 +11,8 @@ export function secretarySpeechWords(text: string, context = ""): number {
     const lower = word.toLowerCase().replace(/’/g, "'");
     // Proper names/brands are lexical hints only, not permission or source verification.
     // A capitalized ordinary sentence is NOT a list of names.
-    if (names.has(lower) || new RegExp("\\p{Ll}\\p{Lu}", "u").test(word) ||
-        /^(?:USD|EUR|CDL|USDOT|MC|BOL|POD|GAF)$/.test(word)) return false;
+    if (!confirmedOnly && (names.has(lower) || new RegExp("\\p{Ll}\\p{Lu}", "u").test(word) ||
+        /^(?:USD|EUR|CDL|USDOT|MC|BOL|POD|GAF)$/.test(word))) return false;
     return true;
   }).length;
 }

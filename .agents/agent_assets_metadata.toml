@@ -5801,3 +5801,17 @@ mtime_ms = 1795412014478
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/79779372-7814-4ca0-b4c0-4c4475c954e2/58d7f125-ac33-4dc8-9ce9-7ac206ba2129"
 storage_version_token = "1795412028118043"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lSPzXbhcAuxgH6EUZ2tk5"
+uri = "file://generated-artifacts/secretary-682/talkhint-secretary-682-dev-review.zip"
+type = "unspecified"
+title = "Пакет 682: Dev, доказательства и ограничения"
+description = "73 файла: код и diff, роли before/after, текущие схемы, аудит звонка, тесты и фактический платный ledger. Полный платный разбор остановлен; публикации и записей в new-country не было."
+logical_id = "db0b9eb2-8ff0-45af-82e3-05caa414b081"
+content_hash = "sha256:eb8efacb0fce2990df208a25a490ddfc2ac91b55cd57fc8cc891bd9ab62b99dc"
+size = 368378
+mtime_ms = 1795419228527
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/db0b9eb2-8ff0-45af-82e3-05caa414b081/701be548-7b37-4b41-99ea-93bfde5fb31f"
+storage_version_token = "1795419251585549"
+content_type = "application/octet-stream"

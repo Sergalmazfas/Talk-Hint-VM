@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import release from "../docs/releases/current.json";
+import { deploymentChangeSchema } from "./aiCrew/deployPacket";
 
 declare const __TALKHINT_BUILD__: ReturnType<typeof sourceVersion>;
 /** Source fingerprint distinguishes uncommitted review code from a clean HEAD.
@@ -27,7 +28,7 @@ export function sourceVersion() {
     dirty = !!execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
   } catch { /* unknown is explicit, never guessed */ }
   return { commit, dirty, sourceHash: hash.digest("hex"), builtAt: new Date().toISOString(),
-    taskRef: release.taskRef, fixes: release.fixes };
+    taskRef: release.taskRef, fixes: release.fixes, deployment: deploymentChangeSchema.parse(release.deployment) };
 }
 let cached: ReturnType<typeof sourceVersion> | undefined;
 export function codeVersion() {

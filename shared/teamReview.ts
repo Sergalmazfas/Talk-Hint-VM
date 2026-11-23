@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { compactMailLines } from "./secretaryCompactReview";
 import { actionStandards, destinationStandards } from "./intakeCatalog";
 
 /** Owner-approved post-call contracts. Never used by the telephone engines. */
@@ -193,6 +194,7 @@ function hintExecutionLine(value: string): string {
 }
 export function teamMailHeader(report: any): string[] {
   const t = report?.team_review;
+  if (report?.mode === "secretary" && t?.version === 3) return compactMailLines(t);
   if (!t) return [];
   const parsed = teamIntakeSchema.safeParse(t.intake);
   const p = parsed.success ? parsed.data : intakeForDisplay(t);

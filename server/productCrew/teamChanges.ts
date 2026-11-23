@@ -11,6 +11,8 @@ import { applyOwnerProductPolicyInput, ownerProductPolicyCommands } from "./owne
 import { createHintPrepRole, createHintPrepRoleInput } from "./hintCallPrepRole";
 import { approveSecretaryNameCommands, approveSecretaryNameInput } from "./approveSecretaryName";
 import { knowledgeAppendInputs, knowledgeAppendCommands } from "./knowledgeAppend";
+import { deployLearningInput, deployLearningCommands } from "./deployLearning";
+import { deployRoleInput, deployRoleCommands } from "./deployRoles";
 import { approvedRoleJsonInput, approvedOrgPatchInput, createApprovedOrgRole, patchApprovedOrgRole } from "./approvedOrgR1324";
 
 const text = (n: number) => z.string().trim().min(1).max(n);
@@ -19,6 +21,8 @@ const mode = z.enum(["company", "hint", "secretary", "copilot", "translator"]);
 const base = { revision: z.number().int().min(0), requestId: z.string().uuid(),
   reason: text(3000), ownerDecisionRef: text(1000) };
 export const teamChangeInputs = {
+  apply_release_role_contract: deployRoleInput,
+  record_deploy_learning: deployLearningInput,
   ...knowledgeAppendInputs,
   apply_approved_org_role_patch: approvedOrgPatchInput,
   approve_secretary_name: approveSecretaryNameInput,
@@ -57,6 +61,8 @@ export function projectionManagers(documents: ProjectModelState["documents"]) {
 }
 /** Pure command builder. No storage, provider calls, activation or arbitrary patches. */
 export function buildTeamChange(state: ProjectModelState, name: keyof typeof teamChangeInputs, a: any) {
+  if (name === "apply_release_role_contract") return deployRoleCommands(state, a);
+  if (name === "record_deploy_learning") return deployLearningCommands(state, a);
   if (name === "apply_approved_org_role_patch") return patchApprovedOrgRole(state, a);
   if (name === "create_planned_role" && (a.mode === "chatterbox" || a.approvedRoleJson !== undefined))
     return createApprovedOrgRole(state, a);

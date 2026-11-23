@@ -14,6 +14,8 @@ import type { CrewState } from "./domain";
 import { runTeamStage, type StageResult } from "./teamStage";
 import { intakeJsonSchema, intakeForSource, teamIntakeInput, teamReviewConfirmed } from "../../shared/teamReview";
 import { knownIntakeOrigin, professionCardFromProfile } from "../../shared/taskIntake";
+import { attachSpeechAudit, compactIntakeInput, compactIntakeValidator, compactMailLines } from "./secretaryCompact";
+import { assignedDeployment } from "./deployPacket";
 
 /** Per-call, not first-five-only; receipt lives with the task, not a prunable journal row. */
 export function recordSecretaryCallFact(s: CrewState, taskId: string, at: string, details: Record<string, unknown>) {
@@ -32,7 +34,8 @@ export function bindSecretaryAutomation(value: Binding) {
   binding = { ...value, intake: value.intake ?? ((input, owner, sourceOwner, callId) =>
     runTeamStage({ store: value.store(), environment: value.environment, owner, sourceOwner, callId,
       mode: "secretary", stage: "intake", input, schema: intakeJsonSchema,
-      validator: intakeForSource(JSON.parse(input).source) })) };
+      validator: JSON.parse(input).compactVersion === 3 ? compactIntakeValidator(JSON.parse(input).source) :
+        intakeForSource(JSON.parse(input).source) })) };
 }
 export type SecretaryOutcome = null | { pending: true } | {
   pending: false; succeeded: string[]; failed: string[]; needsOwner: string[];
@@ -114,8 +117,17 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       if (cSelection) evidence.cRollout = { ordinal: cSelection.ordinal, measurements };
     }
     if (dependencies.intake) {
-      const intake = await dependencies.intake(teamIntakeInput("secretary", evidence.intakeSource),
+      if (state.deploymentCycle?.compactSecretaryEnabled && process.env.SECRETARY_COMPACT_REVIEW_ENABLED !== "false") {
+        attachSpeechAudit(evidence, ownerNamesFromPlan(evidence));
+        const packet = assignedDeployment(state.deploymentCycle, call);
+        if (packet) evidence.deploymentAssignment = { id: packet.id, hash: packet.hash, createdAt: packet.createdAt, change: packet.change };
+      }
+      const intake = await dependencies.intake(evidence.reviewVersion === 3 ? compactIntakeInput(evidence) :
+        teamIntakeInput("secretary", evidence.intakeSource),
         ownerId, String(call.user_id), call.call_sid);
+      if (evidence.reviewVersion === 3 && (!intake.record ||
+        intake.record.status === "unknown" || intake.record.status === "running"))
+        return unavailable(`SECRETARY_INTAKE_NOT_SETTLED_NO_DOWNSTREAM_SPEND: ${intake.note ?? "unknown"}`);
       evidence.teamIntake = { output: intake.output, primary: intake.output ?? intake.rawOutput ?? null, note: intake.note };
     }
     await store.change(s => {
@@ -196,6 +208,29 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   try { summary = JSON.parse(doc(p.summaryId) ?? "null"); } catch {}
   try { author = JSON.parse(doc(p.authorId) ?? "null"); } catch {}
   try { review = JSON.parse(doc(p.reviewId) ?? "null"); } catch {}
+  if (p.evidence.reviewVersion === 3) {
+    const team = { version: 3, intake: p.evidence.teamIntake?.output ?? null, author, qa: review,
+      letter: p.error ? null : summary, confirmed: p.verdict === "confirmed" && !p.error,
+      codeAudit: p.evidence.speechAudit, validationFailures: p.validationFailures,
+      ownerDecision: null, historicalReplay: p.evidence.retrospective === true,
+      deploymentAssignmentId: p.evidence.deploymentAssignment?.id ?? null, retrospective: p.evidence.retrospective === true };
+    const lines = compactMailLines(team);
+    const intakeRun = state.postCallStages?.[secretaryHash([ownerId, call.call_sid, "secretary", "intake"])];
+    await store.change(s => {
+      if (cCall) recordSecretaryCallFact(s, existing!.id, now.toISOString(), {
+        callRef: ref, comparison: summary?.planFact ?? [], verdict: p.verdict, ownerAcceptance: false,
+      });
+      // The completed-report collector binds facts to the exact call-start
+      // build; never use whichever release happens to be latest at review time.
+    });
+    return { pending: false, ...cost,
+      costMicroUsd: spent + (intakeRun?.cost ?? (intakeRun?.status === "unknown" ? intakeRun.reserve : 0)),
+      teamReview: team, checklist: author?.points ?? [],
+      summaryTop: { learned: lines.slice(0, 3).join(" "), wentWrong: lines[3], nextAction: lines[4] },
+      succeeded: lines, failed: team.confirmed ? [] : ["QA не подтвердила: цитаты/действия доступны в полном JSON"],
+      needsOwner: [summary?.improvement ? `${summary.improvement.id} — да/нет` : "Доказательного предложения нет"],
+    };
+  }
   const secretaryTurns = p.evidence.transcript.filter(t => t.speaker === "secretary").length;
   author = normalizeSecretaryMeasurements(author, secretaryTurns);
   review = normalizeSecretaryMeasurements(review, secretaryTurns);
@@ -262,4 +297,12 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       ...(p.error ? [p.error] : []),
       ...(warning ? ["Достигнуто 80% месячного лимита отдела, включая unknown"] : [])],
     needsOwner: ["Мария получает результат; изменения продукта и приёмка остаются за владельцем"] };
+}
+
+function ownerNamesFromPlan(evidence: import("./secretaryReview").SecretaryEvidence): string[] {
+  // Explicit named answers only, not arbitrary capitalized words or profession.
+  const plan: any = evidence.intakeSource?.plan;
+  return ["Katya", "Катя", ...(plan?.expectedQuestions ?? [])
+    .filter((q: any) => /who|name|кто|имя/i.test(q.q) && typeof q.answer === "string")
+    .map((q: any) => q.answer.replace(/[.!]$/, "").replace(/, according to the owner$/i, "").trim())];
 }

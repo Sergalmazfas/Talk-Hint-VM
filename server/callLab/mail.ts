@@ -62,6 +62,31 @@ export class GmailLabMail {
     return this.sendNotice(binding, messageId, letter.subject, letter.body, canSend);
   }
 
+  /** Only the owner's own SENT reply to this exact known message may approve.
+   * A forged inbound From header, another thread or quoted "да" has no authority. */
+  async ownerDecision(binding: MailBinding, gmailId: string): Promise<{ approved: boolean; reference: string } | null> {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(gmailId)) throw Error("LAB_BAD_PROVIDER_ID");
+    await this.verify(binding);
+    const original = await this.sdk.proxy("google-mail",
+      `/gmail/v1/users/me/messages/${encodeURIComponent(gmailId)}?format=metadata`,
+      { method: "GET", connectionId: binding.connection_id });
+    if (!original.ok) throw Error("OWNER_REPLY_ORIGINAL_UNAVAILABLE");
+    const sent: any = await original.json();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(sent.threadId ?? "")) throw Error("OWNER_REPLY_THREAD_INVALID");
+    const rfcId = singleMailHeader(sent.payload?.headers, "message-id");
+    if (!rfcId) throw Error("OWNER_REPLY_MESSAGE_ID_MISSING");
+    const response = await this.sdk.proxy("google-mail",
+      `/gmail/v1/users/me/threads/${encodeURIComponent(sent.threadId)}?format=full`,
+      { method: "GET", connectionId: binding.connection_id });
+    if (!response.ok) throw Error("OWNER_REPLY_UNAVAILABLE");
+    const thread: any = await response.json();
+    for (const message of (thread.messages ?? []).slice().reverse()) {
+      const answer = verifiedReply(message, sent, binding.recipient, rfcId);
+      if (answer) return { approved: answer.approved, reference: `gmail:${message.id}:reply-to:${gmailId}` };
+    }
+    return null;
+  }
+
   async sendNotice(binding: MailBinding, messageId: string, subject: string, body: string,
     canSend?: () => Promise<boolean>): Promise<string> {
     await this.verify(binding);
@@ -75,6 +100,33 @@ export class GmailLabMail {
     if (typeof data.id !== "string") throw new Error("LAB_GMAIL_SEND_RESPONSE_UNKNOWN");
     return data.id;
   }
+}
+
+function singleMailHeader(headers: any, key: string): string | null {
+  const values = Array.isArray(headers) ? headers.filter(h => String(h?.name).toLowerCase() === key) : [];
+  return values.length === 1 && typeof values[0].value === "string" ? values[0].value : null;
+}
+function plainReply(part: any): string | null {
+  if (part?.mimeType === "text/plain" && typeof part.body?.data === "string" && part.body.data.length < 180000)
+    return Buffer.from(part.body.data, "base64url").toString("utf8");
+  if (part?.mimeType === "multipart/alternative" || part?.mimeType === "multipart/mixed") {
+    for (const p of (part.parts ?? []).slice(0, 20)) { const text = plainReply(p); if (text !== null) return text; }
+  }
+  return null;
+}
+export function verifiedReply(message: any, sent: any, recipient: string, rfcId: string) {
+  if (message?.id === sent.id || message?.threadId !== sent.threadId ||
+      !message?.labelIds?.includes("SENT") || !(Number(message.internalDate) > Number(sent.internalDate))) return null;
+  const from = singleMailHeader(message.payload?.headers, "from");
+  const address = from?.match(/<([^<>]+)>$/)?.[1] ?? from;
+  if (address?.toLowerCase().trim() !== recipient.toLowerCase() ||
+      singleMailHeader(message.payload?.headers, "in-reply-to")?.trim() !== rfcId.trim()) return null;
+  const text = plainReply(message.payload);
+  if (text === null) return null;
+  const own = text.replace(/^\s*>.*$/gm, "")
+    .split(/\n(?:On .{1,300}wrote:|.{1,300}написал[аи]?:|--\s*$)/im)[0].trim().toLowerCase();
+  if (!/^(да|нет)[.!]?$/.test(own)) return null;
+  return { approved: /^да/.test(own) };
 }
 
 export function encodeLetter(recipient: string, messageId: string, report: any) {

@@ -221,7 +221,11 @@ describe("production MCP protocol boundary", () => {
     expect(initialized.result.instructions).not.toContain("Расходы, production, публикация");
     const list = await (await request(token, "tools/list")).json() as any;
     const names = list.result.tools.map((t: any) => t.name);
-    expect(names).toHaveLength(29); expect(names).toContain("update_structure"); expect(names).not.toContain("review_result");
+    expect(names).toHaveLength(31); expect(names).toContain("update_structure"); expect(names).not.toContain("review_result");
+    expect(names).toEqual(expect.arrayContaining(["record_deploy_learning", "apply_release_role_contract"]));
+    const deploy = list.result.tools.find((t: any) => t.name === "record_deploy_learning").inputSchema;
+    expect(deploy.properties.entry.properties.ownerDecision.anyOf[0]).toEqual({ type: "boolean" });
+    expect(deploy.properties.entry.properties.at.format).toBe("date-time");
     const plannedSchema = list.result.tools.find((t: any) => t.name === "create_planned_role").inputSchema;
     expect(plannedSchema.properties.mode.enum).toEqual(["secretary", "copilot", "translator", "chatterbox"]);
     expect(plannedSchema.properties.approvedRoleJson.maxLength).toBe(40000);

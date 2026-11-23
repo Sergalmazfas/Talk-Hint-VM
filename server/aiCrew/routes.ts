@@ -22,6 +22,8 @@ import { TEAM_OWNER } from "../team/plan";
 import { auditStructure } from "./structureAudit";
 import { commandFailure } from "./commandError";
 import { bindPhoneRollout, changePhoneVariant, phoneRolloutInput, rolloutState } from "../secretary/phoneRollout";
+import { configureDeploymentCycle, cycleConfiguration, observeDeployment } from "./deploymentCycle";
+import { bindDeploymentCycle } from "./deploymentBinding";
 
 const environment = () => process.env.NODE_ENV === "production" ? "production" : "development";
 export function registerCrewRoutes(app: Express) {
@@ -39,6 +41,10 @@ export function registerCrewRoutes(app: Express) {
   const readCompany = () => company.read(TEAM_OWNER, "new-country");
   bindSecretaryAutomation({ store, model: readCompany, environment: environment() });
   bindPhoneRollout(store);
+  let deploymentCycle: ReturnType<typeof bindDeploymentCycle> | undefined;
+  const getDeploymentCycle = () => deploymentCycle ??= bindDeploymentCycle({
+    environment: environment(), owner: TEAM_OWNER, store: store(), company, pool: pool!, provider,
+  });
   // Read-only deployment evidence. No agent/model/Retell call and no initialization.
   void store().read().then(state => {
     const phone = rolloutState(state);
@@ -69,6 +75,7 @@ export function registerCrewRoutes(app: Express) {
   const deployment = async () => {
     const build = codeVersion();
     await store().change(s => {
+      observeDeployment(s, build, new Date().toISOString());
       // Same code can be published twice; a process restart of the same
       // compiled build is not a second publication.
       if (s.journal.some(e => e.kind === "publication_observed" &&
@@ -97,6 +104,30 @@ export function registerCrewRoutes(app: Express) {
       await deployment();
       res.json({ initialized: true, agentsStarted: false });
     } catch { res.status(503).json({ error: "CREW_INITIALIZATION_FAILED" }); }
+  });
+  app.get(api + "/deployment-cycle", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (String(req.user!.id) !== TEAM_OWNER) return res.status(403).json({ error: "OWNER_ONLY" });
+    try {
+      const s = await store().read();
+      res.json({ revision: s.revision, deploymentCycle: s.deploymentCycle ?? null,
+        defaultEnabled: false, automaticWritesUntilOwnerApproval: false });
+    } catch { res.status(503).json({ error: "DEPLOYMENT_CYCLE_UNAVAILABLE" }); }
+  });
+  app.post(api + "/deployment-cycle", protect, async (req, res) => {
+    if (String(req.user!.id) !== TEAM_OWNER) return res.status(403).json({ error: "OWNER_ONLY" });
+    const a = cycleConfiguration.safeParse(req.body);
+    if (!a.success) return res.status(400).json({ error: "INVALID_DEPLOYMENT_CYCLE_CONFIGURATION" });
+    try {
+      await store().change(s => {
+        configureDeploymentCycle(s, TEAM_OWNER, a.data);
+        if (a.data.enabled) observeDeployment(s, codeVersion(), new Date().toISOString());
+        log(s, TEAM_OWNER, "deployment_cycle_owner_configured",
+          { enabled: a.data.enabled, writesApproved: a.data.writesApproved,
+            monthlyLimitMicroUsd: a.data.monthlyLimitMicroUsd, approvalRef: a.data.approvalRef }, new Date().toISOString());
+      }, a.data.revision);
+      res.json({ saved: true, revision: a.data.revision + 1, productionPublished: false });
+    } catch { res.status(409).json({ error: "CYCLE_CONFIGURATION_CONFLICT_REREAD" }); }
   });
   app.post(api + "/secretary-phone-variant", protect, async (req, res) => {
     const parsed = phoneRolloutInput.safeParse(req.body);
@@ -229,6 +260,6 @@ export function registerCrewRoutes(app: Express) {
   // Production server owns the dispatcher. No timer in Dev, no provider call
   // until the durable global switch, positive budget and assignments all exist.
   startCrewDispatcher({ environment: environment(), observePublication: deployment,
-    tick: () => getRuntime().tick() });
+    tick: async () => { await Promise.all([getRuntime().tick(), getDeploymentCycle().tick()]); } });
   startCrewMaintenance({ environment: environment(), store, model: readCompany, stopLocal: () => runtime?.stopLocal() });
 }

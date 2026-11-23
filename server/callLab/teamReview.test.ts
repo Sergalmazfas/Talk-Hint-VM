@@ -7,6 +7,8 @@ import { renderHintDaily, dueHintDay } from "./dailyReport";
 import { runHintTeamReview } from "./teamReview";
 import { initialState } from "../aiCrew/domain";
 import { secretaryOutputSchema } from "../aiCrew/secretaryOutput";
+import { configureDeploymentCycle, observeDeployment } from "../aiCrew/deploymentCycle";
+import { deploymentStandard } from "../aiCrew/deployPacket";
 const checks = () => [1,2,3,4].map(duty => ({ duty, confirmed: true, evidence: "цитата", note: null }));
 const intake = { entry: "чат приложения", plan_found: true, status: "не по стандарту",
   missing: ["ось"], unanswered: ["какая ось?"], opening_ready: null,
@@ -35,13 +37,19 @@ describe("two team contracts and mail", () => {
     expect(teamIntakeSchema.safeParse({ ...intake, duties_done: intake.duties_done.slice(1) }).success).toBe(false);
     expect(intakeForSource({ plan_found: false, entry: null }).safeParse(intake).success).toBe(false);
   });
-  it("runs Pasha before the worker, preserves QA/model routing and asks Pasha for the letter last", async () => {
+  it.each(["secretary", "hint"])("passes only applicable %s release checks, preserves models and the old Hint header", async department => {
     const s = initialState(); s.control.enabled = true; s.control.dailyLimitMicroUsd = 1e6;
+    const at = "2026-11-23T00:00:00.000Z", build = { sourceHash: "b".repeat(64), builtAt: at };
+    configureDeploymentCycle(s, "owner", { revision: 0, enabled: true, writesApproved: false,
+      compactSecretaryEnabled: true, approvalRef: "Explicit isolated test", monthlyLimitMicroUsd: 1e6 });
+    observeDeployment(s, { ...build, deployment: { ...deploymentStandard, department } }, at);
     const order: string[] = [];
+    const inputs: any[] = [];
     const store: any = { read: async () => structuredClone(s), change: async (fn: any) => fn(s) };
     const pashaIntake = { ...intake, entry: null, plan_found: true, status: "не по стандарту", missing: ["ожидаемый результат"] };
     let requests = 0;
-    const provider: any = { message: async () => {
+    const provider: any = { message: async (_model: string, input: string) => {
+      inputs.push(JSON.parse(input));
       const first = requests++ === 0;
       order.push(first ? "intake" : "letter");
       return { model: "claude-sonnet-5-5", text: JSON.stringify(first ? pashaIntake :
@@ -54,15 +62,19 @@ describe("two team contracts and mail", () => {
       expect(source.team_intake).toEqual(pashaIntake);
       expect(options.qaModel).toBe("claude-opus-5-5");
       expect(source.goal).toBe("unchanged goal");
+      expect(!!source.team_contract.publishedExpectations).toBe(department === "hint");
       return { qa_status: "QA: принято", analysis: { summary_ru: "Факт" }, team_review: { qa, raw: { qa } } };
     };
     const result = await runHintTeamReview(null as any, { call_id: "old", owner_verified: true,
-      processing_authorized: true, call_plan: null, goal: "unchanged goal" }, "owner", "production", {},
+      processing_authorized: true, call_plan: null, goal: "unchanged goal", code_version: build,
+      ended_at: "2026-11-23T00:01:00.000Z", duration_ms: 60000 }, "owner", "production", {},
     { store, provider, run });
     expect(order).toEqual(["intake","worker","letter"]);
     expect(result.team_review.confirmed).toBe(true);
     expect(result.team_review.letter.summary_ru).toBe("Разбор");
     expect(Object.values(s.postCallStages!)).toHaveLength(2);
+    expect(!!inputs[0].publishedExpectations).toBe(department === "hint");
+    expect(!!inputs[1].publishedExpectations).toBe(department === "hint");
   });
   it.each(["hint", "secretary"])("puts QA first and all four header lines before old %s content", mode => {
     const r: any = { mode, qa_status: "QA: расхождения не устранены", qa_issues: ["Не проверена ось"],

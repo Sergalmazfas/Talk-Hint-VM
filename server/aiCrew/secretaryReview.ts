@@ -12,6 +12,7 @@ import { voicemailAnnouncement, voicemailWasSkipped } from "../secretary/voicema
 import { machineOpening, type openingTiming } from "../secretary/opening";
 import { teamStandards, standardsFor, teamDuties, teamReviewRules, factReviewRules, normalizedRoleReport, teamAuthorSchema, teamQASchema,
   teamLetterSchema, teamReviewConfirmed, type TeamIntake } from "../../shared/teamReview";
+import { compactInput, compactFailures } from "./secretaryCompact";
 
 export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-lab-engineer" },
@@ -19,6 +20,10 @@ export const SECRETARY_AGENTS = [
   { ...HINT_AGENTS[0], agentId: "secretary-project-head" },
 ] as const;
 export type SecretaryEvidence = {
+  reviewVersion?: 3;
+  retrospective?: boolean;
+  deploymentAssignment?: Pick<import("./deployPacket").DeployPacket, "id" | "hash" | "createdAt" | "change">;
+  speechAudit?: import("./secretarySpeechAudit").SpeechAudit;
   intakeSource?: { entry: string | null; plan: unknown; plan_found: boolean; opening_ready: boolean | null;
     profession_card?: unknown; basis?: string };
   teamIntake?: { output: TeamIntake | null; primary?: unknown; note: string | null };
@@ -50,7 +55,7 @@ export type SecretaryReview = {
   authorId?: string; reviewId?: string; summaryId?: string;
   verdict?: "confirmed" | "not_confirmed"; authorValid?: boolean; error?: string;
   validationFailures?: Partial<Record<"author" | "review" | "summary", string[]>>;
-  outputVersion?: 2;
+  outputVersion?: 2 | 3;
   factRecordedAt?: string;
 };
 export type SecretarySettings = { ownerId: string; enabled: boolean; activatedAt: string;
@@ -221,6 +226,7 @@ export function secretaryInput(s: CrewState, task: Task, agentId: string, modelI
   if (!a || a.agentId !== agentId || a.modelId !== modelId || agent?.inputMicroUsdPerToken !== a.inputMicroUsdPerToken ||
       agent.outputMicroUsdPerToken !== a.outputMicroUsdPerToken || secretaryHash(p.evidence) !== p.evidenceHash ||
       s.runs.some(r => r.taskId === task.id && r.status === "unknown")) throw Error("SECRETARY_ASSIGNMENT_OR_EVIDENCE_CHANGED");
+  if (p.evidence.reviewVersion === 3) return compactInput(s, p, task.id);
   const doc = (id?: string) => id ? s.documents.find(d => d.id === id && d.taskId === task.id)?.text : undefined;
   const instruction = index === 0
     ? 'Лёва: каждый пункт поручения, тип, цитата и индекс реплики. Ответ JSON: {"points":[{"index":0,"kind":"say|ask|unknown","status":"выполнено|частично|нет|не проверено","quote":"","turn":0,"reason":""}],"openingLanguage":"en|ru|es|unknown","recognitionIssues":[],"unverified":[]}. Паузы/акцент без аудио не проверены.'
@@ -367,6 +373,24 @@ function recordValidation(p: SecretaryReview, checks: Record<string, boolean>, o
 export function finishSecretaryRun(s: CrewState, task: Task, documentId: string, text: string, at: string) {
   const p = task.secretaryReview!;
   let result: any; try { result = JSON.parse(text); } catch { result = null; }
+  if (p.evidence.reviewVersion === 3) {
+    const stage = p.status as "author" | "review" | "summary";
+    const failures = compactFailures(stage, result, p.evidence);
+    (p.validationFailures ??= {})[stage] = failures;
+    if (stage === "author") {
+      p.authorId = documentId; p.authorValid = failures.length === 0;
+      p.status = "review"; enqueue(s, task, 1, at);
+    } else if (stage === "review") {
+      p.reviewId = documentId;
+      p.verdict = !failures.length && p.authorValid && !!p.evidence.teamIntake?.output &&
+        result.checks.every((c: any) => c.confirmed === true) ? "confirmed" : "not_confirmed";
+      p.status = "summary"; enqueue(s, task, 2, at);
+    } else if (stage === "summary") {
+      p.summaryId = documentId; p.status = "reported"; task.steps.at(-1)!.holder = "head-product";
+      if (failures.length) p.error = "SUMMARY_FORMAT_UNVERIFIED";
+    } else throw Error("SECRETARY_STATE_CHANGED");
+    return;
+  }
   const originalResult = result;
   const secretaryTurns = p.evidence.transcript.filter(t => t.speaker === "secretary").length;
   result = normalizeSecretaryMeasurements(result, secretaryTurns);

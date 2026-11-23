@@ -9,6 +9,7 @@ import { isSupersededChargedUnknown } from "./failedPilot";
 import { finishSecretaryRun, secretaryInput, secretaryReserve, secretarySettle } from "./secretaryReview";
 import { secretaryOutputSchema, decodeSecretaryOutput } from "./secretaryOutput";
 import { nativeSecretaryResponse } from "./secretaryNative";
+import { compactSchema, nativeShape } from "./secretaryCompact";
 
 export class CrewRuntime {
   private active = new Map<string, AbortController>();
@@ -72,7 +73,8 @@ export class CrewRuntime {
         const maxTokens = agent.agentId === "secretary-lab-engineer" ? 6000 :
           agent.agentId === "secretary-qa" ? (nativeTeam ? 6000 : 4000) :
           nativeTeam && task.secretaryReview?.status === "summary" ? 4000 : hintMaxOutput(agent.agentId);
-        const schema = task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status,
+        const schema = task.secretaryReview?.evidence.reviewVersion === 3 ?
+          nativeShape(compactSchema(task.secretaryReview.status)) : task.secretaryReview ? secretaryOutputSchema(task.secretaryReview.status,
           !!task.secretaryReview.evidence.teamIntake) : undefined;
         // No tools, images or caching. Thinking (required by Opus 5.5) and
         // visible text share maxTokens and the same billed output rate.
@@ -113,7 +115,7 @@ export class CrewRuntime {
           modelId: agent.modelId, ...(series ? { testSeriesId: series, startedAt: at } : {}) });
         log(s, series ? TEST_ACTOR : agent.agentId, "run_reserved", { runId: run.id, taskId: run.taskId,
           agentId: agent.agentId, day, reserve, modelId: agent.modelId, maxOutputTokens: maxTokens }, at);
-        if (task.secretaryReview) task.secretaryReview.outputVersion = 2;
+        if (task.secretaryReview) task.secretaryReview.outputVersion = task.secretaryReview.evidence.reviewVersion === 3 ? 3 : 2;
         return { run: structuredClone(run), agent: { ...agent }, input, maxTokens, schema, canComplete,
           nativeTeam, secretaryStage: task.secretaryReview?.status };
       });

@@ -18,7 +18,7 @@ type Row = {
   action_delivery?: string | null;
   action_summary_delivery?: string | null;
   lab_mode?: string; has_report?: boolean;
-  header_required?: boolean; email_header?: unknown;
+  header_required?: boolean; email_header?: unknown; team_version?: number;
 };
 export type Incident = {
   code: string; lastStep: string; expected: string; reason: string;
@@ -64,11 +64,16 @@ export function detectHintIncident(row: Row, now = Date.now()): Incident | null 
     return { code: "SECRETARY_MAIL_10_MIN", lastStep: "Звонок Секретаря завершён",
       expected: "Письмо владельцу за 10 минут", reason: "Нет подтверждения отправки; утренняя сводка не заменяет письмо." };
   const header = row.email_header;
-  if (row.header_required && (!Array.isArray(header) || header.length !== 4 ||
-      !["Постановка:", "Выполнение:", "Где сломалось:", "Нашла команда:"]
+  const compactSecretary = row.lab_mode === "secretary" && row.team_version === 3;
+  if (row.header_required && (!Array.isArray(header) || header.length !== (compactSecretary ? 5 : 4) ||
+      !(compactSecretary ?
+        ["Что узнали:", "Что узнали:", "Что узнали:", "Где сломалось:", "Одно улучшение:"] :
+        ["Постановка:", "Выполнение:", "Где сломалось:", "Нашла команда:"])
         .every((p, i) => typeof header[i] === "string" && header[i].startsWith(p))))
     return { code: "TEAM_MAIL_HEADER_MISSING", lastStep: "Разбор по контракту сохранён",
-      expected: "Четыре первые строки письма", reason: "Отсутствует полный заголовок Постановка / Выполнение / Где сломалось / Нашла команда." };
+      expected: compactSecretary ? "Пять коротких строк письма" : "Четыре первые строки письма",
+      reason: compactSecretary ? "Нет трёх фактов, одной поломки и одного улучшения." :
+        "Отсутствует полный заголовок Постановка / Выполнение / Где сломалось / Нашла команда." };
   if (!row.job_key) return older(row.ended_at, watchdogPolicy.missingEventMs, now)
     ? { code: "JOB_MISSING", lastStep: "Звонок завершён",
       expected: "Задание лаборатории", reason: "Задание не появилось за время ожидания." } : null;
@@ -172,7 +177,7 @@ export async function hintWatchdogTick(pool: Pool, configuration: () => Config,
       j.report->>'action_delivery' AS action_delivery,
       j.report->>'action_summary_delivery' AS action_summary_delivery,
       (j.report->'team_review' IS NOT NULL) AS header_required,
-      j.report->'email_header' AS email_header,
+      j.report->'email_header' AS email_header, j.report->'team_review'->'version' AS team_version,
       o.status AS mail_status,o.updated_at AS mail_updated
       FROM (${ownerCallsSql}) c
       LEFT JOIN call_lab_jobs j ON j.call_sid=c.call_sid AND j.owner_id=$1 AND j.environment=$3
