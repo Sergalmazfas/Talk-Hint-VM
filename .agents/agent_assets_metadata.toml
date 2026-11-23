@@ -6011,3 +6011,17 @@ mtime_ms = 1795460797382
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/2cf521ed-df63-48bf-92db-ad09a4758899/bca4e88c-3de4-41f7-b418-acf96fcdf7e3"
 storage_version_token = "1795460817127714"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "RTyO9HZsxAl4H_ljnj9lt"
+uri = "file://generated-artifacts/monthly-budget-corrections-report.txt"
+type = "text"
+title = "Исправления бюджета — готово к Publish"
+description = "SHA, тесты, границы Hint, один раунд — одна прибавка, однократные строки сбоев и откат."
+logical_id = "b416a01b-a98a-452a-837e-2d6370be01f1"
+content_hash = "sha256:8175c495018cfc3f111739c9a2b04954e2ef124919c368a0c151623a911dd8b5"
+size = 3300
+mtime_ms = 1795463789487
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/b416a01b-a98a-452a-837e-2d6370be01f1/683f57c2-7256-45d1-8e86-9402bf9a6aa3"
+storage_version_token = "1795463799287602"
+content_type = "text/plain"
