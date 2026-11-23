@@ -5787,3 +5787,17 @@ mtime_ms = 1795406162568
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c5204512-3411-422e-aca2-302f1bbf543c/f49af9db-f7a0-453e-b19e-11f3ada7dd2e"
 storage_version_token = "1795406177863553"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "owLuf_kZpsrfEUcEVCfpB"
+uri = "file://generated-artifacts/talkhint-org-1340/talkhint-new-country-r1340.zip"
+type = "unspecified"
+title = "TalkHint — оргструктура new-country, ревизия 1340"
+description = "Полная структура, 49 должностей и их действия, журналы, полный паспорт Марии, расхождения и исходные документы. ZIP 1,36 МБ. Только чтение."
+logical_id = "79779372-7814-4ca0-b4c0-4c4475c954e2"
+content_hash = "sha256:09a44e9d73d29a2e779999dc8db21d4efdcb116dd12cbeb39d65c5d655ad6383"
+size = 1356478
+mtime_ms = 1795412014478
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/79779372-7814-4ca0-b4c0-4c4475c954e2/58d7f125-ac33-4dc8-9ce9-7ac206ba2129"
+storage_version_token = "1795412028118043"
+content_type = "application/octet-stream"
