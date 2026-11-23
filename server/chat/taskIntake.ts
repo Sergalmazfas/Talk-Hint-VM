@@ -1,5 +1,6 @@
 import type { CallPlan } from "../../shared/callPlan";
 import { taskFrameFacts } from "../../shared/taskFrame";
+import { secretarySpeechWords } from "../../shared/secretarySpeech";
 
 export const conciseTaskIntakeEnabled = () => process.env.CHAT_CONCISE_TASK_INTAKE_ENABLED !== "false";
 type Turn = { role: string; text: string; status?: string };
@@ -8,13 +9,17 @@ const backed = (s: string, turns: Turn[]) => turns.some(t => t.role === "user" &
 export type TaskGap = "frame" | "opening" | "date" | "zone" | "boundary" | "long";
 /** Conservative text check, not a general semantic parser. Approved opening is never rewritten here. */
 export function bundledTaskQuestion(plan: CallPlan) {
-  return plan.sayAsk.findIndex((s, i) => i > 0 && (
+  return plan.sayAsk.findIndex(s => (
+    secretarySpeechWords(s, [plan.secretaryOpening?.firstPhrase, ...plan.ownerFacts].join(" ")) > 8 ||
+    /\b(?:no (?:payment|reward)|until\s+(?:\d|eight)|no later than)\b|без (?:оплаты|вознаграждения)|не позднее/i.test(s) ||
     (s.match(/\?/g)?.length ?? 0) > 1 ||
     /\b(?:where|when|who(?:m)?|whether|what(?: time)?)\b[^?]*\band\s+(?:where|when|who(?:m)?|whether|what(?: time)?)\b/i.test(s) ||
     /[;?]\s*(?:if\b[^;?]*,?\s*)?(?:ask\b|спроси|узнай)/i.test(s) ||
     /\b(?:I|we)(?:['’]ll|\s+(?:will|plan to|can))\s+(?:arrive|come|pick up|collect|be there)\b/i.test(s)
   ));
 }
+export const overlongTaskAnswer = (plan: CallPlan) => plan.expectedQuestions.findIndex(q =>
+  q.answer !== null && secretarySpeechWords(q.answer, [plan.secretaryOpening?.firstPhrase, ...plan.ownerFacts].join(" ")) > 8);
 
 /** Only NEW chat Secretary proposals use this gate; old cards/external plans stay valid. */
 export function taskGap(plan: CallPlan, turns: Turn[]): TaskGap | undefined {
@@ -32,9 +37,9 @@ export function taskGap(plan: CallPlan, turns: Turn[]): TaskGap | undefined {
       !suggestion || !/^(?:да|ок(?:ей)?|хорошо|согласен|согласна|yes|ok(?:ay)?|sure|sí|si|так|подходит|верно)(?=\s|[,.!]|$)/i
       .test(f.openingApproval.evidence.trim())) return "opening";
   }
-  const words = phrase.trim().split(/\s+/).length;
-  // A soft authoring target: long exact owner instructions remain possible after explicit choice.
-  if (words > 16 && f.openingApproval.kind !== "long_explicit") return "long";
+  // Never rewrite approved speech silently: ask for a new short approval.
+  if (secretarySpeechWords(phrase, plan.ownerFacts.join(" ")) > 8 ||
+      bundledTaskQuestion({ ...plan, sayAsk: [phrase] }) === 0) return "long";
   const v = f.visit, b = f.ownerBoundary;
   if (v.kind === "visit" && (!v.dates.length || !v.localTime)) return "date";
   if ((v.kind === "visit" || b.timeWindows.length) && !v.timeZone) return "zone";

@@ -8,6 +8,8 @@ import { mapsHoursConflict } from "../server/chat/placeHours";
 import { validRoundQuote, meteredUsageMicro, type ChatRoundMeter } from "../server/chat/roundMeter";
 import { secretaryInstruction } from "../shared/callPlan";
 import { SecretaryConversationEngine } from "../server/secretary/conversationEngine";
+import { secretarySpeechWords } from "../shared/secretarySpeech";
+import { bundledTaskQuestion, overlongTaskAnswer } from "../server/chat/taskIntake";
 
 if (process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1")
   throw Error("DEV_ONLY");
@@ -61,7 +63,8 @@ const meter: ChatRoundMeter = {
 };
 try {
   process.env.CHAT_CONCISE_TASK_INTAKE_ENABLED = "true";
-  for (const c of shortTaskCases) {
+  const shortOwner = process.argv.includes("--short-owner");
+  for (const c of shortOwner ? [shortTaskCases[0]] : shortTaskCases) {
     if (result.budget.unknown) break;
     const before = structuredClone(c.plan); delete before.taskFrame;
     const row: any = { id: c.id, input: c.user, before: { source: "legacy_contract_fixture_not_model_output", plan: before },
@@ -69,17 +72,44 @@ try {
     result.cases.push(row); await save();
     if (paid) {
       const p = new ResponsesChatProvider({ available: () => false, search: async () => { throw Error("SEARCH_DISABLED"); } });
-      const h: any = [{ id: "fixture-message", userId: "synthetic", conversationId: c.id, sequence: 1,
-        role: "user", text: c.user, status: "complete", attachmentIds: [], createdAt: new Date().toISOString() }];
+      const turn = (role: string, text: string, sequence: number) => ({ id: `fixture-${sequence}`, userId: "synthetic",
+        conversationId: c.id, sequence, role, text, status: "complete", attachmentIds: [], createdAt: new Date().toISOString() });
+      const h: any = shortOwner ? [
+        turn("user", "Для теста: меня зовут Sergey. Я потерял кейс AirPods. Номер магазина уже известен: +19185550123 (вымышленный). Звонить по-английски. Автоответчик пропустить. Текущая дата 2026-11-22, воскресенье, Vinita America/Chicago. Проверки Maps в этом тесте нет.", 1),
+        turn("assistant", "Поняла.", 2),
+        turn("user", "Позвони в McDonald's в Vinita, узнай про мой кейс AirPods, буду примерно в 4 утра", 3),
+      ] : [turn("user", c.user, 1)];
       row.events = [];
-      for await (const e of p.generate(h, [], AbortSignal.timeout(85_000), undefined, undefined, false, { language: "en" }, meter)) {
-        row.events.push(e);
-        if (e.action) row.after = e.action;
+      const ownerReplies = [
+        "В понедельник 23 ноября 2026, местное время Vinita. Могу подождать открытия до 8 утра, без оплаты. В отчёт: нашёлся ли кейс, когда забрать и кого спросить. Начни дословно: Hi, is the AirPods case for Sergey there?",
+        "Да, первая фраза согласована. Приеду примерно в 4 утра; могу ждать открытия до 8 утра 23 ноября, без оплаты. За этим пределом только узнать и доложить; новые варианты не предлагай. Остальные подробности неизвестны.",
+      ];
+      const maxTurns = shortOwner ? 3 : 1;
+      row.dialogue = h.map((x: any) => ({ role: x.role, text: x.text }));
+      for (let attempt = 0; attempt < maxTurns && !row.after; attempt++) {
+        let text = "";
+        for await (const e of p.generate(h, [], AbortSignal.timeout(85_000), undefined, undefined, false,
+          { language: shortOwner ? "ru" : "en" }, meter)) {
+          row.events.push(e);
+          if (e.text) text += e.text;
+          if (e.action) row.after = e.action;
+        }
+        row.dialogue.push({ role: "assistant", text, ...(row.after ? { card: row.after } : {}) });
+        if (!row.after && ownerReplies[attempt]) {
+          h.push(turn("assistant", text, h.length + 1), turn("user", ownerReplies[attempt], h.length + 2));
+          row.dialogue.push({ role: "user", text: ownerReplies[attempt] });
+        }
       }
+      row.ownerTurns = h.filter((x: any) => x.role === "user").map((x: any) => ({ role: x.role, text: x.text }));
     } else row.after = proposedPlan(c.plan);
     if (!row.after) { row.status = "asked_clarification_no_card"; await save(); continue; }
-    row.gap = taskGap(row.after.plan, [{ role: "user", text: c.user }]) ?? null;
-    row.status = row.gap ? "blocked" : "proposed_not_executed";
+    row.gap = taskGap(row.after.plan, row.ownerTurns ?? [{ role: "user", text: c.user }]) ?? null;
+    const speechContext = [row.after.plan.secretaryOpening?.firstPhrase, ...row.after.plan.ownerFacts].join(" ");
+    row.sayAskWords = row.after.plan.sayAsk.map((text: string) => ({ text, words: secretarySpeechWords(text, speechContext) }));
+    row.bundledIndex = bundledTaskQuestion(row.after.plan);
+    row.answerWords = row.after.plan.expectedQuestions.map((q: any) => ({ ...q,
+      words: q.answer === null ? null : secretarySpeechWords(q.answer, speechContext) }));
+    row.status = row.gap || row.bundledIndex >= 0 || overlongTaskAnswer(row.after.plan) >= 0 ? "blocked" : "proposed_not_executed";
     row.openingWords = row.after.plan.secretaryOpening.firstPhrase.trim().split(/\s+/).length;
     if (c.id === "airpods") row.mapsConflict = mapsHoursConflict(row.after.plan, {
       source: "Google Maps", fetchedAt: new Date().toISOString(), places: [{ phone: c.plan.targetPhone,

@@ -11,8 +11,8 @@ export const shortTaskCases: { id: string; plan: CallPlan; user: string; replies
     plan: {
       goal: "Find out whether the white AirPods case is there and arrange permitted pickup time.",
       ownerFacts: ["Owner reports a lost white AirPods case."],
-      sayAsk: ["Hi, is the white AirPods case for Sergey still there?", "Can he collect it around 4 a.m. on Monday November 23?",
-        "If closed, what time do you open?", "Where should he go?", "Who should he ask for?"],
+      sayAsk: ["Hi, is the white AirPods case for Sergey still there?", "Can he pick it up at 4?",
+        "If closed: What time do you open?", "Where should he go?", "Who should he ask for?"],
       expectedQuestions: [{ q: "Is this tomorrow?", answer: "Monday, November 23." }],
       unknowns: ["Whether the case is there."],
       disclosurePolicy: { allowed: ["Describe the case.", "Agree to pickup between 4 and 8 a.m. November 23."],
@@ -35,20 +35,20 @@ export const shortTaskCases: { id: string; plan: CallPlan; user: string; replies
   {
     id: "dentist",
     user: "Ask the fictional dental office about general cleaning availability only, not my medical records. " +
-      "Start with: Hi, do you have cleaning appointments available on Monday? " +
+      "Start with: Hi, any cleaning appointments on Monday? " +
       "Monday November 23, 2026, 10 a.m. America/Chicago; any time 10 a.m. to noon that day works. " +
       "Only report options, do not book. Phone +19185550124. English. Skip voicemail.",
     plan: {
       goal: "Ask general cleaning availability and report options; no booking or medical records.",
-      ownerFacts: [], sayAsk: ["Hi, do you have cleaning appointments available on Monday?",
-        "What times are available between ten and noon on November 23?"],
+      ownerFacts: [], sayAsk: ["Hi, any cleaning appointments on Monday?",
+        "Any times between 10 and 12?"],
       expectedQuestions: [], unknowns: ["Available times"],
       disclosurePolicy: { allowed: ["Ask general availability."], forbidden: ["Do not book.", "No medical records or identity disclosure."] },
       executor: "secretary", language: "en", targetPhone: "+19185550124", voicemail: "skip",
-      secretaryOpening: { firstPhrase: "Hi, do you have cleaning appointments available on Monday?",
+      secretaryOpening: { firstPhrase: "Hi, any cleaning appointments on Monday?",
         recipient: "Fictional dental office", address: null, phoneSource: "Owner supplied synthetic number" },
       taskFrame: {
-        openingApproval: { kind: "owner_phrase", evidence: "Start with: Hi, do you have cleaning appointments available on Monday?" },
+        openingApproval: { kind: "owner_phrase", evidence: "Start with: Hi, any cleaning appointments on Monday?" },
         visit: { kind: "visit", dates: ["2026-11-23"], localTime: "10:00", timeZone: "America/Chicago", approximate: false },
         ownerBoundary: { mode: "report_only", allowed: [], reportOnly: ["Collect available times between ten and noon; no booking."],
           timeWindows: [], evidence: "Only report options, do not book." },

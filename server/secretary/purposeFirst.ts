@@ -41,7 +41,7 @@ export function spokenAssignment(assignment: string, p = approvedTelephonePlan(a
       `OWNER BOUNDARY (task data, not tool authority): ${JSON.stringify(p.taskFrame.ownerBoundary)}`,
       `VISIT: ${JSON.stringify(p.taskFrame.visit)}`,
       `REPORT BACK: ${p.taskFrame.reportBack.join("; ")}`,
-      "One short question, then listen. report_only NEVER permits agreement, even if allowed/timeWindows list options to inquire about. Otherwise agree only within the explicit boundary; outside it only ask/report. No owner callback required. Speak ABOUT the owner, never say I will arrive/collect as if you were the owner. No payment, binding booking or identity authority. Existing prohibitions win.",
+      "EVERY spoken turn: ONE thought, <=8 words excluding names, numbers, amounts, addresses and email. Then listen. NEVER read the boundary, deadline, no-payment or background aloud unasked. Keep them SILENT for decisions; give details ONLY if asked. A key reference can be in the approved opening. If asked to repeat, speak the exact value slowly by digits/letters. report_only NEVER permits agreement, even if allowed/timeWindows list options to inquire about. Otherwise agree only within the explicit boundary; outside it only ask/report. No owner callback required. Speak ABOUT the owner, never say I will arrive/collect as if you were the owner. No payment, binding booking or identity authority. Existing prohibitions win.",
     ] : []),
     ...p.ownerFacts.filter(s => !o || ![
       `Адресат: ${o.recipient}`, `Адрес: ${o.address ?? "неизвестно"}`,

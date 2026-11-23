@@ -20,7 +20,7 @@ import { readableAnswersEnabled } from "./answerPresentation";
 import { AGATA_CHAT_INSTRUCTIONS } from "./agata/instructions";
 import { HINT_INTAKE_GROUNDING_RULES } from "../../shared/prompts";
 import { CONCISE_CHAT_INSTRUCTIONS } from "./taskInstructions";
-import { bundledTaskQuestion, conciseTaskIntakeEnabled, taskGap, taskGapQuestion, type TaskGap } from "./taskIntake";
+import { bundledTaskQuestion, overlongTaskAnswer, conciseTaskIntakeEnabled, taskGap, taskGapQuestion, type TaskGap } from "./taskIntake";
 import { TASK_FRAME_OPENAPI } from "../../shared/taskFrame";
 import { mapsHoursConflict, PlacesEvidenceCache } from "./placeHours";
 
@@ -270,6 +270,9 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
           if (proposal?.plan.executor === "secretary" && bundledTaskQuestion(proposal.plan) >= 0)
             throw new PlanValidationError({ phase: "schema", issueCount: 1,
               issues: [{ path: "sayAsk", code: "bundled_questions" }] });
+          if (proposal?.plan.executor === "secretary" && overlongTaskAnswer(proposal.plan) >= 0)
+            throw new PlanValidationError({ phase: "schema", issueCount: 1,
+              issues: [{ path: "expectedQuestions", code: "bundled_questions" }] });
         }
         const assessment = intake === undefined ? undefined : intakeAssessmentSchema.safeParse(intake);
         if (assessment && !assessment.success) throw new PlanValidationError(planValidation("intake", assessment.error.issues));

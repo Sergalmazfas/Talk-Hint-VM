@@ -75,4 +75,22 @@ describe("New task gate through actual chat provider, network mocked", () => {
     expect(out.find(e => e.action)?.action.plan.taskFrame).toEqual(c.plan.taskFrame);
     expect(mock.create.mock.calls[1][0].input.at(-1).output).toContain("ONE-question");
   });
+  it("repairs overlong sayAsk, not the exact opening or silent owner limits", async () => {
+    const c = shortTaskCases[0], bad = structuredClone(c.plan);
+    bad.sayAsk[1] = "Please check whether he can come and collect the case early tomorrow morning.";
+    mock.create.mockReturnValueOnce(round("propose_call_plan", bad)).mockReturnValueOnce(round("propose_call_plan", c.plan));
+    const out = await run(new ResponsesChatProvider({ available: () => false, search: vi.fn() }), c.user);
+    expect(mock.create).toHaveBeenCalledTimes(2);
+    expect(out.find(e => e.action)?.action.plan.secretaryOpening).toEqual(c.plan.secretaryOpening);
+    expect(out.find(e => e.action)?.action.plan.taskFrame).toEqual(c.plan.taskFrame);
+    expect(mock.create.mock.calls[1][0].input.at(-1).output).toContain("SILENT");
+  });
+  it("applies the length check to answers-on-request too", async () => {
+    const c = shortTaskCases[0], bad = structuredClone(c.plan);
+    bad.expectedQuestions[0].answer = "The owner can wait here at the restaurant for several hours in the morning.";
+    mock.create.mockReturnValueOnce(round("propose_call_plan", bad)).mockReturnValueOnce(round("propose_call_plan", c.plan));
+    const out = await run(new ResponsesChatProvider({ available: () => false, search: vi.fn() }), c.user);
+    expect(mock.create).toHaveBeenCalledTimes(2);
+    expect(out.find(e => e.action)?.action.plan.expectedQuestions).toEqual(c.plan.expectedQuestions);
+  });
 });
