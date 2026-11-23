@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { configuredProduct, fixtureAt, fixturePlan } from "./productCycle.fixtures";
+import { configuredProduct, fixtureAt, fixturePlan, fixtureAnswer } from "./productCycle.fixtures";
 import { registerProductPlan } from "./productPlan";
-import { jointMonthlyBudget, queueMonthlyBudgetWarning, applyMonthlyTopup, chargeUnknown } from "./sharedMonthlyBudget";
+import { jointMonthlyBudget, queueMonthlyBudgetWarning, queueBudgetWait, applyMonthlyTopup, chargeUnknown } from "./sharedMonthlyBudget";
 import { secretaryReserve, secretaryEvidence, queueSecretaryReview, SECRETARY_AGENTS } from "./secretaryReview";
 import { ProductCycle } from "./productCycle";
 import { CrewRuntime } from "./runtime";
@@ -9,6 +9,7 @@ import { runTeamStage } from "./teamStage";
 import { MARIA_AGENT } from "./deployPacket";
 import { GmailLabMail, parseBudgetReply, verifiedReplyText } from "../callLab/mail";
 import { z } from "zod";
+import { applyOwnerCommand } from "./domain";
 
 const month = "2026-11";
 function setup() {
@@ -61,6 +62,45 @@ describe("owner-funded UTC monthly wallet — no paid transport", () => {
     }
     expect(jointMonthlyBudget(m.state, month)!.limit).toBe(100e6);
     expect(m.state.sharedMonthlyTopups![month]).toHaveLength(8);
+  });
+  it.each([false, true])("one shortage round funds once across warning and reminders, reminder first=%s", reminderFirst => {
+    const { m } = setup(); m.state.secretaryBudget![month].spent = 18e6;
+    const n = warning(m);
+    queueBudgetWait(m.state, month, fixtureAt);
+    queueBudgetWait(m.state, month, "2026-11-24T10:00:00Z");
+    const reminders = m.state.deploymentCycle!.product!.notices.filter(n => n.id.startsWith("budget-wait:"));
+    expect(reminders.map(x => x.budgetRound)).toEqual([n.budgetRound, n.budgetRound]);
+    const letters = reminderFirst ? [reminders[0], n, reminders[1]] : [n, ...reminders];
+    letters.forEach(n => { n.mail = "sent"; });
+    expect(applyMonthlyTopup(m.state, letters[0].id, 20, "gmail:first", fixtureAt)).toBe(true);
+    for (const [i, letter] of letters.slice(1).entries()) {
+      expect(applyMonthlyTopup(m.state, letter.id, 20, `gmail:duplicate:${i}`, fixtureAt)).toBe(false);
+      expect(m.state.deploymentCycle!.product!.notices.at(-1)!.body).toBe("уже добавлено");
+    }
+    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(40e6);
+    expect(m.state.sharedMonthlyTopups![month]).toHaveLength(1);
+    // A genuinely new shortage opens a new round; an old reminder cannot close it.
+    m.state.secretaryBudget![month].spent = 38e6;
+    const next = warning(m); expect(next.budgetRound).toBe(1);
+    expect(applyMonthlyTopup(m.state, next.id, 10, "gmail:new-round", fixtureAt)).toBe(true);
+    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(50e6);
+  });
+  it("cannot fund a new round through a reminder when the balance is not below $3", () => {
+    const { m } = setup();
+    queueBudgetWait(m.state, month, fixtureAt);
+    const n = m.state.deploymentCycle!.product!.notices.at(-1)!; n.mail = "sent";
+    expect(n.budgetRound).toBeUndefined();
+    expect(applyMonthlyTopup(m.state, n.id, 20, "gmail:no-shortage", fixtureAt)).toBe(false);
+    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(20e6);
+  });
+  it("atomically applies competing verified replies to the same round only once", async () => {
+    const { m } = setup(); m.state.secretaryBudget![month].spent = 18e6;
+    const n = warning(m); queueBudgetWait(m.state, month, fixtureAt);
+    const reminder = m.state.deploymentCycle!.product!.notices.at(-1)!; reminder.mail = "sent";
+    const results = await Promise.all([n, reminder].map((n, i) =>
+      m.change(s => applyMonthlyTopup(s, n.id, 20, `gmail:race:${i}`, fixtureAt))));
+    expect(results).toEqual([true, false]);
+    expect(jointMonthlyBudget(m.state, month)!.limit).toBe(40e6);
   });
   it("starts a new warning immediately if a top-up still leaves less than $3", () => {
     const { m } = setup(); m.state.secretaryBudget![month].spent = 29e6;
@@ -209,6 +249,65 @@ describe("owner-funded UTC monthly wallet — no paid transport", () => {
     expect(first.record!.status).toBe("unknown"); expect(first.record!.unknownCharged).toBe(first.record!.reserve);
     expect((await runTeamStage({ ...o, callId: "two" })).record!.status).toBe("done");
     expect(m.state.secretaryBudget![month].reserved).toBe(0);
+  });
+  it.each([0, 1])("Hint/Pasha keeps its own daily limit %i with enabled 682@2", async daily => {
+    const { m, provider, options } = setup(); m.state.control.dailyLimitMicroUsd = daily;
+    const result = await runTeamStage({ store: m, provider: provider as any, environment: "production",
+      owner: "owner", sourceOwner: "owner", callId: "hint", mode: "hint", stage: "intake",
+      input: "{}", schema: {}, validator: z.object({}), now: () => new Date(fixtureAt) });
+    expect(result.record).toBeNull(); expect(provider.message).not.toHaveBeenCalled();
+    expect(m.state.postCallStages ?? {}).toEqual({});
+    await expect(new ProductCycle(options).execute("pasha", "product-manager-specialist", "ack", "{}", {}, 10, () => []))
+      .rejects.toThrow("PRODUCT_BUDGET_NOT_RESERVED");
+    expect(provider.message).not.toHaveBeenCalled();
+    expect(m.state.deploymentCycle!.product!.notices).toEqual([]);
+  });
+  it("does not exempt unrelated laboratory runtime jobs from a zero daily limit", async () => {
+    const { m, provider } = setup(), s = m.state;
+    applyOwnerCommand(s, { kind: "task", title: "Unrelated lab", holder: "lab", problem: "fixture" }, "owner", fixtureAt);
+    const taskId = s.tasks[0].id;
+    applyOwnerCommand(s, { kind: "advance", taskId, holder: "lab", note: "fixture" }, "owner", fixtureAt);
+    applyOwnerCommand(s, { kind: "agent", agentId: "lab", modelId: "fixture-model",
+      inputMicroUsdPerToken: 1, outputMicroUsdPerToken: 2 }, "owner", fixtureAt, ["fixture-model"]);
+    applyOwnerCommand(s, { kind: "enqueue", taskId, agentId: "lab", eventId: crypto.randomUUID() }, "owner", fixtureAt);
+    await new CrewRuntime(m, provider as any, "production", () => new Date(fixtureAt)).tick();
+    expect(provider.message).not.toHaveBeenCalled();
+    expect(m.state.runs[0].status).toBe("queued");
+  });
+  it("reports each unknown/invalid once in the nearest evening, never in a separate letter", async () => {
+    const { m, options, provider } = setup();
+    provider.message.mockRejectedValueOnce(Error("timeout"));
+    const deliverProduct = vi.fn(async () => "mock-mail"), c = new ProductCycle({ ...options, deliverProduct });
+    await c.execute("failed-unknown", "head-product", "question", "{}", {}, 10, () => []);
+    await c.execute("failed-invalid", "head-product", "question", "{}", {}, 10, () => ["BAD"]);
+    // Neither failure sends an immediate letter.
+    await c.tick(); expect(deliverProduct).not.toHaveBeenCalled();
+    m.state.postCallStages = { "failed-stage": { status: "invalid", mode: "secretary", stage: "intake",
+      role: "gleb", day: "2026-11-23", month, at: fixtureAt, epoch: 1,
+      model: "fixture", reserve: 1, hash: "fixture" } };
+    m.state.runs.push({ id: "failed-run", taskId: "fixture", agentId: "secretary-qa", eventId: "fixture",
+      status: "unknown", at: fixtureAt, secretaryMonth: month });
+    provider.message.mockImplementation(async (model, ...args: any[]) => ({
+      model, text: JSON.stringify(fixtureAnswer(JSON.parse(args[0]).snapshot)),
+      usage: { input_tokens: 10, output_tokens: 10 },
+    }));
+    const evening = (at: string) => new ProductCycle({ ...options, provider: provider as any, deliverProduct,
+      now: () => new Date(at) });
+    await evening("2026-11-24T03:00:00Z").tick();
+    let letters = m.state.deploymentCycle!.product!.notices.filter(n => n.kind === "evening");
+    expect(letters).toHaveLength(1);
+    expect(letters[0].failureIds).toEqual(["product:failed-unknown", "product:failed-invalid",
+      "stage:failed-stage", "run:failed-run"]);
+    expect(letters[0].body.split("\n").filter(l => l.startsWith("failed-"))).toHaveLength(4);
+    expect(deliverProduct).toHaveBeenCalledTimes(1);
+    await evening("2026-11-25T03:00:00Z").tick();
+    letters = m.state.deploymentCycle!.product!.notices.filter(n => n.kind === "evening");
+    expect(letters).toHaveLength(2); expect(letters[1].failureIds).toEqual([]);
+    expect(letters[1].body).not.toContain("failed-unknown:");
+    expect(letters[1].body).not.toContain("failed-invalid:");
+    expect(letters[1].body).not.toContain("failed-stage:");
+    expect(letters[1].body).not.toContain("failed-run:");
+    expect(m.state.deploymentCycle!.product!.notices.every(n => n.kind === "evening")).toBe(true);
   });
   it.each(["+10", "+20", "добавь 10", "добавь 20", "да +10", "ДА +20!"])("parses exact owner top-up %s", text => {
     expect(parseBudgetReply(text)?.dollars).toBe(text.includes("10") ? 10 : 20);

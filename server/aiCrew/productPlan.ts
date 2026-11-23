@@ -55,6 +55,7 @@ export type ProductSources = { at: string; books: BookSource[]; reports: HeadRep
   competitors: { text: string; ref: string }[]; costs: { text: string; ref: string }[]; unavailable: string[] };
 export type ProductNotice = { id: string; at: string; kind: "rejection" | "evening" | "budget" | "observation" | "observation_failure";
   budgetMonth?: string; budgetRound?: number;
+  failureIds?: string[];
   subject: string; body: string; sourceIds: string[]; mail: "draft" | "sending" | "sent" | "unknown"; gmailId?: string;
   proposalId?: string; nextReplyPollAt?: string; replyRecorded?: boolean };
 export type PassportProposal = { id: string; cardKey: string; beforeHash: string; text: string;

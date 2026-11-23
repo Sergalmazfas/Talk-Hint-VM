@@ -64,20 +64,22 @@ export class ProductCycle {
     const rate = role === "head-product" ? 4 : 2;
     const claim = await this.o.store.change(s => {
       const c = s.deploymentCycle!, p = c.product!;
+      const sharedMonthly = role !== "product-manager-specialist" && monthlyOnly(s);
       if (this.o.owner && c.ownerId !== this.o.owner) throw Error("CYCLE_OWNER_MISMATCH");
       const prior = p.requests[id];
       if (prior) return { prior: structuredClone(prior) };
       if (!c.enabled || !s.control.enabled || s.control.testSeriesId ||
-        Object.values(p.requests).some(r => (monthlyOnly(s) ? r.status === "running" : ["running", "unknown", "invalid"].includes(r.status)) &&
+        Object.values(p.requests).some(r => (sharedMonthly ? r.status === "running" : ["running", "unknown", "invalid"].includes(r.status)) &&
           !(kind === "evening" && r.kind === "observation")) ||
-        (!monthlyOnly(s) && c.events.some(e => e.status === "unknown"))) throw Error("PRODUCT_REQUEST_BLOCKED");
+        (!sharedMonthly && c.events.some(e => e.status === "unknown"))) throw Error("PRODUCT_REQUEST_BLOCKED");
       const reserve = (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schema)) + 4096) * rate + maxTokens * rate * 5;
       const day = at.slice(0, 10), month = at.slice(0, 7);
       const d = s.budget[day] ??= { spent: 0, reserved: 0 }, m = c.budget[month] ??= { spent: 0, reserved: 0 };
       if (!jointMonthlyReserveFits(s, month, reserve, at) ||
-        (!monthlyOnly(s) && (d.spent + d.reserved + reserve > s.control.dailyLimitMicroUsd ||
+        (!sharedMonthly && (d.spent + d.reserved + reserve > s.control.dailyLimitMicroUsd ||
         m.spent + m.reserved + reserve > c.monthlyLimitMicroUsd))) {
-        queueBudgetWait(s, month, at); return { waiting: true as const };
+        if (sharedMonthly) queueBudgetWait(s, month, at);
+        return { waiting: true as const };
       }
       d.reserved += reserve; m.reserved += reserve;
       queueMonthlyBudgetWarning(s, month, at);
@@ -96,7 +98,9 @@ export class ProductCycle {
         Object.assign(r, { raw: response.text, http: response.http, usage: response.usage });
         if (response.model !== model || !Number.isSafeInteger(response.usage.input_tokens) || response.usage.input_tokens < 0 ||
           !Number.isSafeInteger(response.usage.output_tokens) || response.usage.output_tokens < 0) {
-          r.status = "unknown"; r.failure = "PRODUCT_MODEL_OR_USAGE_UNKNOWN"; chargeUnknown(s, r, false); return;
+          r.status = "unknown"; r.failure = "PRODUCT_MODEL_OR_USAGE_UNKNOWN";
+          if (r.role !== "product-manager-specialist") chargeUnknown(s, r, false);
+          return;
         }
         const cost = response.usage.input_tokens * rate + response.usage.output_tokens * rate * 5;
         for (const b of [s.budget[r.day], c.budget[r.month]]) { b.reserved -= r.reserve; b.spent += cost; }
@@ -146,7 +150,7 @@ export class ProductCycle {
         const r = s.deploymentCycle!.product!.requests[id];
         if (r.status !== "running") return; // Known usage is not changed back to unknown.
         r.status = "unknown"; r.failure = error instanceof CrewProviderError ? error.category : "PRODUCT_PROVIDER_UNKNOWN";
-        chargeUnknown(s, r, false);
+        if (r.role !== "product-manager-specialist") chargeUnknown(s, r, false);
         if (error instanceof CrewProviderError) { r.http = error.http; r.errorText = error.safeText; }
       });
     }
@@ -165,7 +169,7 @@ export class ProductCycle {
         for (const r of Object.values(s.deploymentCycle!.product!.requests))
           if (r.status === "running" && Date.parse(at) - Date.parse(r.at) > 300000) {
             r.status = "unknown"; r.failure = "STALE_REQUEST_NO_RETRY";
-            chargeUnknown(s, r, false);
+            if (r.role !== "product-manager-specialist") chargeUnknown(s, r, false);
           }
       });
       let state = await this.o.store.read(), p = state.deploymentCycle!.product!;
@@ -254,10 +258,12 @@ export class ProductCycle {
           const r = s.deploymentCycle!.product!;
           const proposals = r.proposals.filter(p => !p.decision && p.text === result.output.passportProposal);
           const proposal = proposals.length === 1 ? proposals[0] : null;
+          const failures = this.pendingFailures(s);
           if (!r.notices.some(n => n.id === id)) r.notices.push({ id, at, kind: "evening", subject: "Мария · состояние продукта",
             body: `Сверка за ${due}; выполнена ${at}.\n${eveningLetter(result.output)}` +
-              "\n" + this.failureLines(state) +
+              "\n" + failures.map(f => f.line).join("\n") +
               (proposal ? proposalDecisionText(proposal) : ""),
+            failureIds: failures.map(f => f.id),
             ...(proposal ? { proposalId: proposal.id } : {}),
             sourceIds: result.output.sourceIds, mail: "draft" });
         });
@@ -393,15 +399,19 @@ export class ProductCycle {
     }
   }
 
-  private failureLines(s: import("./domain").CrewState) {
+  private pendingFailures(s: import("./domain").CrewState) {
     const p = s.deploymentCycle!.product!;
+    // Claim the lines together with the durable evening notice. Delivery retries
+    // use that same notice; an unknown send must not duplicate them tomorrow.
+    const included = new Set(p.notices.filter(n => n.kind === "evening").flatMap(n => n.failureIds ?? []));
+    const oneLine = (v: string) => v.replace(/[\r\n]+/g, " ");
     return [
-      ...Object.values(p.requests).filter(r => ["unknown", "invalid"].includes(r.status))
-        .map(r => `${r.id}: ${r.status}${r.unknownCharged !== undefined ? `; учтён резерв $${(r.unknownCharged / 1e6).toFixed(6)}` : ""}; без повтора`),
+      ...Object.values(p.requests).filter(r => r.kind !== "observation" && ["unknown", "invalid"].includes(r.status))
+        .map(r => ({ id: `product:${r.id}`, line: `${oneLine(r.id)}: ${r.status}${r.unknownCharged !== undefined ? `; учтён резерв $${(r.unknownCharged / 1e6).toFixed(6)}` : ""}; без повтора` })),
       ...Object.entries(s.postCallStages ?? {}).filter(([, r]) => r.mode === "secretary" && ["unknown", "invalid"].includes(r.status))
-        .map(([id, r]) => `${id}: ${r.status}; без повтора`),
+        .map(([id, r]) => ({ id: `stage:${id}`, line: `${oneLine(id)}: ${r.status}; без повтора` })),
       ...s.runs.filter(r => r.secretaryMonth && ["unknown", "discarded"].includes(r.status))
-        .map(r => `${r.id}: ${r.status}; без повтора`),
-    ].join("\n");
+        .map(r => ({ id: `run:${r.id}`, line: `${oneLine(r.id)}: ${r.status}; без повтора` })),
+    ].filter(f => !included.has(f.id));
   }
 }

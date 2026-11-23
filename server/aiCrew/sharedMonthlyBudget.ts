@@ -64,7 +64,8 @@ export function queueMonthlyBudgetWarning(s: CrewState, month: string, at: strin
 export function applyMonthlyTopup(s: CrewState, noticeId: string, dollars: number, reference: string, at: string) {
   const p = s.deploymentCycle?.product, notice = p?.notices.find(n => n.id === noticeId);
   if (!monthlyOnly(s) || !p?.permissions.mail || !notice || notice.mail !== "sent" ||
-      notice.kind !== "budget" || !notice.budgetMonth || ![10, 20].includes(dollars) || !reference) return false;
+      notice.kind !== "budget" || !notice.budgetMonth || notice.budgetRound === undefined ||
+      ![10, 20].includes(dollars) || !reference) return false;
   if (notice.replyRecorded) return false;
   notice.replyRecorded = true;
   const month = at.slice(0, 7);
@@ -75,6 +76,17 @@ export function applyMonthlyTopup(s: CrewState, noticeId: string, dollars: numbe
     return false;
   }
   const list = (s.sharedMonthlyTopups ??= {})[month] ??= [];
+  // Warning and every reminder share a round. Closing it is atomic with funding;
+  // another verified reply to a different letter cannot fund it again.
+  const closed = list.some(x => p.notices.find(n => n.id === x.noticeId)?.budgetRound === notice.budgetRound);
+  if (closed || notice.budgetRound !== list.length) {
+    p.notices.push({ id: `${notice.id}:already-added`, at, kind: "budget",
+      subject: "Лимит уже увеличен", body: "уже добавлено", sourceIds: [reference], mail: "draft" });
+    return false;
+  }
+  const warning = p.notices.find(n => n.id.startsWith("budget-low:682@2:") &&
+    n.budgetMonth === month && n.budgetRound === notice.budgetRound);
+  if (!warning) return false; // A reminder cannot open a funding round itself.
   if (list.some(x => x.noticeId === noticeId || x.reference === reference)) return false;
   list.push({ noticeId, amount: dollars * 1e6, reference, at });
   queueMonthlyBudgetWarning(s, month, at);
@@ -87,7 +99,9 @@ export function queueBudgetWait(s: CrewState, month: string, at: string) {
   if (!monthlyOnly(s) || !p) return;
   const id = `budget-wait:${at.slice(0, 10)}`;
   if (p.notices.some(n => n.id === id)) return;
-  p.notices.push({ id, at, kind: "budget", budgetMonth: month,
+  const round = p.notices.find(n => n.id.startsWith("budget-low:682@2:") && n.budgetMonth === month &&
+    n.budgetRound === (s.sharedMonthlyTopups?.[month]?.length ?? 0))?.budgetRound;
+  p.notices.push({ id, at, kind: "budget", budgetMonth: month, budgetRound: round,
     subject: "Разборы ожидают увеличения месячного лимита",
     body: "Остатка не хватает на следующий вызов. Звонки сохранены в очереди.\nОтветьте на это письмо: +10 или +20.\nЭто только предел расходов, не списание с карты.",
     sourceIds: [`budget:${month}`], mail: "draft" });

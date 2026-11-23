@@ -47,13 +47,14 @@ export async function runTeamStage(options: {
     const saved = s.postCallStages?.[key];
     if (saved) return { fresh: false, record: structuredClone(saved),
       note: saved.hash === hash ? null : "TEAM_STAGE_SOURCE_CHANGED" };
-    if (!s.control.enabled || (!monthlyOnly(s) && !s.control.dailyLimitMicroUsd) || s.control.testSeriesId ||
+    const sharedMonthly = o.mode === "secretary" && monthlyOnly(s);
+    if (!s.control.enabled || (!sharedMonthly && !s.control.dailyLimitMicroUsd) || s.control.testSeriesId ||
         o.mode === "secretary" && (s.secretarySettings?.ownerId !== o.owner || !s.secretarySettings.enabled) ||
         o.signal?.aborted)
       return { fresh: false, record: null, note: "TEAM_STAGE_DISABLED_OR_OWNER_UNBOUND" };
     const at = now().toISOString(), day = at.slice(0, 10), month = at.slice(0, 7);
     const budget = s.budget[day] ??= { spent: 0, reserved: 0 };
-    if ((!monthlyOnly(s) && budget.spent + budget.reserved + reserve > s.control.dailyLimitMicroUsd) ||
+    if ((!sharedMonthly && budget.spent + budget.reserved + reserve > s.control.dailyLimitMicroUsd) ||
         o.mode === "secretary" && !secretaryReserve(s, reserve, month, at))
       return { fresh: false, record: null, note: "TEAM_STAGE_BUDGET_BLOCKED" };
     budget.reserved += reserve;
