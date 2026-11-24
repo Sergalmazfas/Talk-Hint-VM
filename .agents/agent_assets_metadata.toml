@@ -6109,3 +6109,17 @@ mtime_ms = 1795484610924
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/897aaade-3d6c-47ee-8bd9-19c6ac75f74b/e7d85f24-315e-4ad2-a68e-fc9e6862d5f7"
 storage_version_token = "1795484631980021"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "j7K6GNPw2M8jkL9dT3IbF"
+uri = "file://docs/chat-689-dev-report.md"
+type = "text"
+title = "Отчёт 689 — чат и передача iOS"
+description = "Изменения, бесплатные проверки, риски и откат. Миграций нет. XCTest и физический iPhone ещё не проверены."
+logical_id = "1fa903b3-4a08-4046-95ee-37a579a423b8"
+content_hash = "sha256:b2adcbd0005598664bfe023a4477b50a779cf62ef7e1736f93bcb53db37cd4fe"
+size = 9434
+mtime_ms = 1795556142607
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1fa903b3-4a08-4046-95ee-37a579a423b8/f8258623-8c17-40ee-aa21-e922d49c5ff4"
+storage_version_token = "1795556175414994"
+content_type = "text/markdown"
