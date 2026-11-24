@@ -6095,3 +6095,17 @@ mtime_ms = 1795475590110
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/96c3a9ce-65db-4d9a-b8f0-cc03f97e3c2e/c63e6930-f2cd-4d25-8b11-00b19d95a603"
 storage_version_token = "1795475598934219"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "3HFTl6Q-GwOGhoFYo6nvW"
+uri = "file://generated-artifacts/TalkHint_Boltun_v5_role_approval.zip"
+type = "unspecified"
+title = "«Болтуновы» v5 — JSON должностей на утверждение"
+description = "11 ролей v5 + 3 внешние роли + протокол решения владельца; все 50 действий, оглавление, сопоставление с Dev, черновики журнала/паспорта и открытые вопросы. Без запуска команды."
+logical_id = "897aaade-3d6c-47ee-8bd9-19c6ac75f74b"
+content_hash = "sha256:dc3d41863f2a9e3b75621d0b8909a657f2933bfa777072bc61e94270e842b5b7"
+size = 821561
+mtime_ms = 1795484610924
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/897aaade-3d6c-47ee-8bd9-19c6ac75f74b/e7d85f24-315e-4ad2-a68e-fc9e6862d5f7"
+storage_version_token = "1795484631980021"
+content_type = "application/octet-stream"
