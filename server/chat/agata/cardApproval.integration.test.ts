@@ -47,20 +47,26 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Agata card consent in Postgr
       reviewSecretary: vi.fn(async () => ({phoneNumber:action.plan.targetPhone!,instruction:"signed plan",confirmationToken:"fixture"})) };
     const service = new ChatService(repo, {} as any, {} as any, backend);
     service.agata = {store} as any;
-    const confirm = (mode: "voice" | "tap" = "voice", as = user) => service.confirmPlan(
+    const confirm = (mode: "voice" | "tap" = "tap", as = user) => service.confirmPlan(
       as, conversation, pair.reply.id, action.planHash, undefined, {sessionId:session,mode});
     return {user,repo,store,conversation,session,pair,action,evidence,backend,confirm};
   }
-  it.each(["voice", "tap"] as const)("accepts explicit %s only on a fully read current card", async mode => {
+  it("accepts an explicit tap only on a fully read current card", async () => {
     const f = await fixture();
-    const result = await f.confirm(mode);
+    const result = await f.confirm("tap");
     expect(result.dialed).toBe(false);
     expect(result.message.action?.status).toBe("confirmed");
     expect(f.backend.saveHint).toHaveBeenCalledTimes(1);
     const history = await f.repo.messages(f.user,f.conversation);
-    expect(history.messages.filter(m => m.text === "Yes")).toHaveLength(mode === "voice" ? 1 : 0);
-    await f.confirm(mode);
+    expect(history.messages.filter(m => m.text === "Yes")).toHaveLength(0);
+    await f.confirm("tap");
     expect(f.backend.saveHint).toHaveBeenCalledTimes(1);
+  });
+  it("rejects legacy voice auto-confirm even with valid playback and a matching yes", async () => {
+    const f = await fixture("secretary");
+    await expect(f.confirm("voice")).rejects.toThrow("PLAN_BUTTON_REQUIRED");
+    expect(f.backend.reviewSecretary).not.toHaveBeenCalled();
+    expect(f.backend.saveHint).not.toHaveBeenCalled();
   });
   it("returns an ordinary signed review, not a telephone call, for Secretary", async () => {
     const f = await fixture("secretary");
@@ -80,10 +86,8 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Agata card consent in Postgr
   });
   it.each([
     {readbackComplete:false}, {cardConfirmationVersion:null}, {card:null}, {card:{messageId:"other",planHash:"other"}},
-    {replyId:"other"}, {joined:false}, {orbState:"reconnecting"}, {approvalReady:false},
-    {approvalAt:Date.now()-61000}, {approvalAt:"invalid"}, {approvalAt:Date.now()+60000},
-    {approvalText:"yes, but another city"},
-  ])("rejects incomplete/stale voice evidence %j before backend side effects", async patch => {
+    {replyId:"other"}, {joined:false}, {orbState:"reconnecting"},
+  ])("rejects incomplete/stale card evidence %j before backend side effects", async patch => {
     const f = await fixture();
     await f.store.evidence(f.session,patch);
     await expect(f.confirm()).rejects.toThrow("AGATA_READBACK_NOT_CONFIRMED");
@@ -99,7 +103,7 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("Agata card consent in Postgr
   });
   it("rejects stopped sessions, another owner and any newer user correction", async () => {
     const f = await fixture();
-    await expect(f.confirm("voice","different-owner")).rejects.toThrow("NOT_FOUND");
+    await expect(f.confirm("tap","different-owner")).rejects.toThrow("NOT_FOUND");
     await pool.query("UPDATE chat_agata_sessions SET state='ended' WHERE id=$1",[f.session]);
     await expect(f.confirm()).rejects.toThrow("AGATA_READBACK_NOT_CONFIRMED");
     await pool.query("UPDATE chat_agata_sessions SET state='active' WHERE id=$1",[f.session]);

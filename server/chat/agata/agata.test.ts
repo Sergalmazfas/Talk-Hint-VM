@@ -424,11 +424,11 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     expect(f.store.unknown).toHaveBeenCalledWith("session","silence_30s");
     expect(f.store.settle).not.toHaveBeenCalled();
   });
-  it("enforces the Retell readback gate BEFORE the existing plan backend", async () => {
+  it("rejects spoken approval BEFORE the existing plan backend", async () => {
     const repo:any={confirmPlan:vi.fn()};
     const service=new ChatService(repo,{} as any,{} as any);
     service.agata={store:{voiceApproval:vi.fn(async()=>{throw Error("AGATA_READBACK_NOT_CONFIRMED");})}} as any;
-    await expect(service.confirmPlan("owner","same","reply","hash","да")).rejects.toThrow("AGATA_READBACK_NOT_CONFIRMED");
+    await expect(service.confirmPlan("owner","same","reply","hash","да")).rejects.toThrow("PLAN_BUTTON_REQUIRED");
     expect(repo.confirmPlan).not.toHaveBeenCalled();
   });
 });

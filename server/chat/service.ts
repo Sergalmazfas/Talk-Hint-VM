@@ -38,6 +38,10 @@ export class ChatService {
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
   async confirmPlan(user: string, conversation: string, messageId: string, planHash: string, approvalText?: string,
     agata?: { sessionId: string; mode: "voice" | "tap" }) {
+    // Only the current card's explicit button can authorize a plan. Legacy
+    // native clients must not turn an armed transcript "yes" into a call.
+    if (approvalText !== undefined || agata?.mode === "voice")
+      throw new ChatError("PLAN_BUTTON_REQUIRED", 409);
     if (agata && !this.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
     if (approvalText !== undefined) await this.agata?.store.voiceApproval(user, conversation, messageId);
     const message = await this.repo.confirmPlan(user, conversation, messageId, planHash, async action => {
@@ -57,7 +61,8 @@ export class ChatService {
     catch { return false; }
   }
   async capabilities(voiceOwner = false) {
-    return { voiceRevision: 2, ai: { available: this.provider.available(), model: CHAT_MODEL },
+    return { voiceRevision: 2, answerRetry: { revision: 1, responseOnly: true },
+      ai: { available: this.provider.available(), model: CHAT_MODEL },
       memory: { revision: 1, proposalAvailable: memoryWritesEnabled(), buttonConfirmationRequired: true, ttlHours: 24 },
       documents: { available: !!this.documents && documentRecognitionEnabled(), maxFiles: 10,
         maxBytes: 2 * 1024 * 1024, singleSavePerDocument: true },
@@ -164,8 +169,15 @@ export class ChatService {
     }
     return { message: await this.repo.one(user, conversation, reply) };
   }
+  async retryAnswer(user: string, conversation: string, original: string, request: string, language: string) {
+    const result = await this.repo.retryAnswer(user, conversation, original, request, this.provider.available());
+    if (result.created) void this.run(user, conversation, result.reply.id, result.reply.sequence,
+      [], undefined, false, false, new AbortController(), language, undefined, false, true)
+      .catch(() => console.error("[Chat1A] answer-only persistence unavailable; no automatic retry"));
+    return result;
+  }
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
-    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false) {
+    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false, answerOnly = false) {
     if (!await this.repo.claim(user, reply)) return;
     let deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
@@ -213,7 +225,8 @@ export class ChatService {
       const professionCard = await this.repo.professionCard?.(user);
       const professionScenario = readableAnswersEnabled() ? await this.repo.professionScenario?.(user) : undefined;
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
-        { language, professionCard, professionScenario, documentTools: !!this.documents, tableTools: !!this.tables && tablesEnabled(),
+        { language, professionCard, professionScenario, answerOnly,
+          documentTools: !answerOnly && !!this.documents, tableTools: !answerOnly && !!this.tables && tablesEnabled(),
           personalHistory: this.repo.personalHistory?.(user, conversation, reply,
           history.find(m => m.sequence === userSequence)?.id, voice ? "agata" : "chat"),
           onDocumentStart: async () => {
@@ -241,6 +254,7 @@ export class ChatService {
           totals.rounds.push({ requestId: evidence.requestId, usage });
           evidence.usage = totals;
         }
+        if (answerOnly && (event.action || event.memoryAction)) throw new ChatError("ANSWER_ONLY_ACTION_REJECTED");
         if (event.action) {
           evidence.action = event.action;
           if (voice && meter && agataCards) evidence.action.voiceTransport = "agata";

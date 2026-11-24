@@ -3,7 +3,6 @@ import type { Pool, PoolClient } from "pg";
 import { ChatError } from "../contracts";
 import { AGATA_MAX_SECONDS, AGATA_RATE_MICRO_PER_MINUTE, AGATA_MODEL_HEADROOM_MICRO, AGATA_CALL_FEE_RESERVE_MICRO, dailyLimit, digest } from "./policy";
 import { meteredUsageMicro, validRoundQuote, type ChatRoundMeter } from "../roundMeter";
-import { explicitVoiceApproval } from "../voicePlan";
 import { safeModelFailure } from "../modelFailure";
 
 const modelTotal = (evidence:any) => Object.values(evidence?.modelRounds??{}).reduce<number>((n,r:any)=>n+r.committedMicro,0);
@@ -168,17 +167,15 @@ export class AgataStore {
   }
   async authorizeCard(db: PoolClient, user: string, conversation: string, session: string,
     message: string, planHash: string, mode: "voice" | "tap") {
+    if (mode !== "tap") throw new ChatError("PLAN_BUTTON_REQUIRED", 409);
     const row = (await db.query(`SELECT state,evidence FROM chat_agata_sessions
       WHERE user_id=$1 AND conversation_id=$2 AND id=$3 FOR UPDATE`, [user, conversation, session])).rows[0];
     const e = row?.evidence;
-    const age = Date.now() - Number(e?.approvalAt);
     if (row?.state !== "active" || e?.cardConfirmationVersion !== 1 || e?.joined !== true || e?.readbackComplete !== true ||
       e?.card?.messageId !== message || e?.card?.planHash !== planHash || e?.replyId !== message ||
-      !["listening", "speaking"].includes(e?.orbState) ||
-      (mode === "voice" && (e?.approvalReady !== true || !Number.isFinite(age) || age < 0 ||
-        age >= 60000 || typeof e?.approvalText !== "string" || !explicitVoiceApproval(e.approvalText))))
+      !["listening", "speaking"].includes(e?.orbState))
       throw new ChatError("AGATA_READBACK_NOT_CONFIRMED", 409);
-    return mode === "voice" ? e.approvalText as string : undefined;
+    return undefined;
   }
   async played(user: string, conversation: string, reply: string, spoken: string, complete: boolean) {
     await this.pool.query(`UPDATE chat_messages SET usage=coalesce(usage,'{}'::jsonb)||$4::jsonb

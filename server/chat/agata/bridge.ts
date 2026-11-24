@@ -172,14 +172,24 @@ export class AgataBridge {
       const previous = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, this.reply);
       // Retell can retain the turn count when the owner says yes before card audio starts.
       // Never hide the completed card in that case; this is a new neutral acknowledgement.
-      if (!(previous.status === "complete" && previous.action && isPlanAcknowledgement(last.content)))
+      if (!(previous.status === "complete" && previous.action && isPlanAcknowledgement(last.content))) {
         await this.chat.repo.supersedeAgataTurn(this.row.user_id,this.row.conversation_id,this.userMessageId,this.reply);
+        // Admission of the replacement starts asynchronously (and can itself be
+        // superseded before store.own resolves). Never leave a hidden reply as
+        // the current pointer in that gap. A genuine missing/foreign reply above
+        // still fails closed; this is not a catch for NOT_FOUND.
+        this.reply = undefined;
+        this.userMessageId = undefined;
+        this.userTurnCount = undefined;
+      }
     }
     this.turnKey = key;
     this.readback = undefined;
     this.replyStart = turns.length;
     const epoch = this.epoch, response = this.responseId;
-    await this.store.evidence(this.row.id, { turnKey: key, handledTurnKeys: this.turns.remember(key), card: null, readbackComplete: false, lastResponseError: null,
+    await this.store.evidence(this.row.id, { turnKey: key, handledTurnKeys: this.turns.remember(key),
+      replyId: this.reply ?? null, userMessageId: this.userMessageId ?? null, userTurnCount: this.userTurnCount ?? null,
+      card: null, readbackComplete: false, lastResponseError: null,
       approvalReady: false, orbState: "thinking" });
     this.generatingEpoch = epoch;
     void this.respond(last.content, turns.length, epoch, response, userTurnCount).catch(error => {

@@ -118,7 +118,7 @@ export interface ChatProvider {
   generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice?: boolean,
     intakeContext?: ChatIntakeContext, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent>;
 }
-type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader;
+type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader; answerOnly?: boolean;
   professionScenario?: unknown;
   onToolDiagnostic?: (diagnostic: SavedToolDiagnostic) => void; onDocumentStart?: () => Promise<void>;
   documentTools?: boolean; tableTools?: boolean };
@@ -206,13 +206,21 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
       reasoning: { effort: "low" as const },
       max_output_tokens: 6000, stream: true as const, store: false,
       ...(meter?{service_tier:"default" as const}:{}),
-      tools: [PLAN_PROPOSAL_TOOL, ...(personalHistory && intakeContext?.tableTools && tableCalls < 8 && !correctionUsed ? TABLE_TOOLS : []),
+      tools: intakeContext?.answerOnly ? [] : [PLAN_PROPOSAL_TOOL, ...(personalHistory && intakeContext?.tableTools && tableCalls < 8 && !correctionUsed ? TABLE_TOOLS : []),
         ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : []),
         ...(availability.historyAvailable ? SAVED_READ_TOOLS.filter(t => intakeContext?.documentTools ||
           !DOCUMENT_TOOLS.some(d => d.name === t.name)) : []),
         ...(availability.memoryProposalAvailable ? [MEMORY_PROPOSAL_TOOL] : []),
         ...DOCUMENT_TOOLS.filter(t => canWriteDocument(t.name))], parallel_tool_calls: false,
     };
+    if (intakeContext?.answerOnly) {
+      body.instructions = `You are TalkHint. This is an explicit RESPONSE-ONLY retry of an interrupted answer.
+Reply briefly in the user's language using ONLY confirmed facts in the visible conversation.
+No tools or actions are available. Do not call, send, save, update, recognize files, calculate invented numbers,
+propose executable cards or claim any uncertain prior action succeeded. An interrupted operation has an
+unknown outcome unless visible saved evidence proves it. Explain that it must be checked, not repeated.
+Do not restart the interview: ask only one missing essential if needed.`;
+    }
     // Reserve BEFORE each API round, including searches and proposal correction.
     // Finally persists receipts even when the consumer aborts after receiving usage.
     const reservation = meter ? await meter.reserve(quoteModelRound(body)) : undefined;
@@ -231,6 +239,7 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
         receipt={...receipt, ...(event.response?.usage ? {usage:event.response.usage} : {}),responseState:event.type};
       if (event.type === "response.output_text.delta") { hasText ||= !!event.delta.trim(); yield { text: event.delta }; }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
+        if (intakeContext?.answerOnly) throw new ChatError("ANSWER_ONLY_ACTION_REJECTED");
         diagnose({ phase: "tool_selected", tool: KNOWN_TOOL_NAMES.has(event.item.name) ? event.item.name : "unknown_tool", requestId: request_id });
         if (event.item.name === "search_places" && this.places.available() && searches < 2 && !searchFailed && !search && !proposalItem && !correctionUsed) {
           if (historyRead) throw new ChatError("INVALID_PLAN_PROPOSAL", 422);

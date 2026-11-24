@@ -128,6 +128,12 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     z.object({}).strict().parse(req.body);
     res.json(await svc.cancelVoice(user, requestId.parse(req.params.id), requestId.parse(req.params.messageId), true));
   }));
+  r.post("/conversations/:id/messages/:messageId/retry-answer", handle(async (req, svc, user, res) => {
+    const body = z.object({ clientRequestId: requestId, language: z.string().max(24).default("en") }).strict().parse(req.body);
+    const result = await svc.retryAnswer(user, requestId.parse(req.params.id),
+      requestId.parse(req.params.messageId), body.clientRequestId, body.language);
+    res.status(result.created ? 202 : 200).json(result);
+  }));
   r.post("/conversations/:id/messages/:messageId/speech", handle(async (req, svc, user, res) => {
     voiceOwner(req);
     if (!svc.speech) throw new ChatError("CHAT_SPEECH_UNAVAILABLE", 503);

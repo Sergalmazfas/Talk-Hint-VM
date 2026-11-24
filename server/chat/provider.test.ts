@@ -14,6 +14,23 @@ const planFixture = { goal: "Ask price", ownerFacts: [], sayAsk: ["Ask price"],
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 beforeEach(() => { vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", ""); vi.stubEnv("GOOGLE_MAPS_API_KEY", ""); });
 describe("Chat 1A real transport contract (network mocked)", () => {
+  it.each(["table_append_rows", "recognize_user_documents", "propose_memory_change", "propose_call_plan"])(
+    "answer-only retry offers no tools and rejects an unsolicited %s before any action", async name => {
+      vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
+      const read = vi.fn();
+      mocks.create.mockImplementation(() => ({ withResponse: async () => ({
+        data: (async function* () {
+          yield { type: "response.output_item.done", item: { type: "function_call", name, arguments: "{}" } };
+        })(),
+      }) }));
+      const p = new ResponsesChatProvider({ available: () => false } as any);
+      await expect((async () => {
+        for await (const _ of p.generate([], [], new AbortController().signal, undefined, undefined, false,
+          { language: "ru", answerOnly: true, personalHistory: { read } as any, tableTools: true, documentTools: true })) { /* consume */ }
+      })()).rejects.toThrow("ANSWER_ONLY_ACTION_REJECTED");
+      expect(mocks.create.mock.calls[0][0].tools).toEqual([]);
+      expect(read).not.toHaveBeenCalled();
+    });
   it("adds approved turn/capability rules ONLY for metered Agata, without changing model or tools", async () => {
     vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
     mocks.create.mockImplementation(() => ({ withResponse: async () => ({

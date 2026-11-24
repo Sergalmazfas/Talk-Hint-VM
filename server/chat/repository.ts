@@ -183,6 +183,47 @@ export class ChatRepository {
       WHERE id=$1 AND user_id=$2 AND status='queued' AND lease_until>now() RETURNING id`, [id, user]);
     return !!r.rowCount;
   }
+  /** Explicit response-only retry. No duplicate user turn, no action replay. */
+  async retryAnswer(user: string, conversation: string, original: string, request: string, available: boolean) {
+    return this.transaction(async c => {
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,92731))", [user]);
+      const conv = (await c.query("SELECT * FROM chat_conversations WHERE id=$1 AND user_id=$2 FOR UPDATE",
+        [conversation, user])).rows[0];
+      if (!conv) throw new ChatError("NOT_FOUND", 404);
+      const fingerprint = hash(["answer_only", original]);
+      const previous = (await c.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+        AND client_request_id=$3 ORDER BY sequence`, [user, conversation, request])).rows[0];
+      if (previous) {
+        if (previous.input_hash !== fingerprint) throw new ChatError("IDEMPOTENCY_CONFLICT");
+        return { reply: publicMessage(previous), created: false };
+      }
+      const source = (await c.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+        AND id=$3 FOR UPDATE`, [user, conversation, original])).rows[0];
+      if (!source || source.usage?.agataSuperseded || source.usage?.documentHidden ||
+        source.usage?.visibility === "admin") throw new ChatError("NOT_FOUND", 404);
+      if (source.role !== "assistant" || !["failed", "interrupted"].includes(source.status))
+        throw new ChatError("ANSWER_RETRY_NOT_AVAILABLE");
+      const later = await c.query(`SELECT id FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+        AND sequence>$3 AND COALESCE(usage->>'agataSuperseded','false')<>'true'
+        AND COALESCE(usage->>'visibility','user')<>'admin' LIMIT 1`, [user, conversation, source.sequence]);
+      if (later.rowCount) throw new ChatError("ANSWER_RETRY_STALE");
+      if (!available) throw new ChatError("MODEL_UNAVAILABLE", 503);
+      const busy = await c.query(`SELECT id FROM chat_messages WHERE user_id=$1
+        AND status IN ('queued','generating') LIMIT 1`, [user]);
+      if (busy.rowCount) throw new ChatError("CHAT_BUSY");
+      const rate = (await c.query(`SELECT count(*)::int AS n FROM chat_messages WHERE user_id=$1
+        AND created_at>now()-interval '1 hour' AND (role='user' OR usage->>'answerOnly'='true')`, [user])).rows[0].n;
+      if (rate >= 60) throw new ChatError("CHAT_RATE_LIMIT", 429);
+      const reply = (await c.query(`INSERT INTO chat_messages
+        (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,lease_until,usage)
+        VALUES($1,$2,$3,$4,$5,$6,'assistant','','queued','[]'::jsonb,now()+interval '120 seconds',$7::jsonb)
+        RETURNING *`, [randomUUID(), user, conversation, conv.next_sequence, request, fingerprint,
+        JSON.stringify({ answerOnly: true, retryOf: original })])).rows[0];
+      await c.query("UPDATE chat_conversations SET next_sequence=next_sequence+1,updated_at=now() WHERE id=$1 AND user_id=$2",
+        [conversation, user]);
+      return { reply: publicMessage(reply), created: true };
+    });
+  }
   async documentLease(user: string, id: string) {
     await this.pool.query(`UPDATE chat_messages SET lease_until=now()+interval '30 minutes'
       WHERE user_id=$1 AND id=$2 AND status='generating'`, [user, id]);
@@ -191,7 +232,8 @@ export class ChatRepository {
     evidence: { model?: string; documentIds?: string[]; requestId?: string; usage?: unknown; action?: ChatPlanAction; memoryAction?: MemoryAction; validation?: unknown[];
       toolDiagnostics?: import("./memory/toolPolicy").SavedToolDiagnostic[] } = {}) {
     const r = await this.pool.query(`UPDATE chat_messages SET text=$3,status=$4,error_code=$5,updated_at=now(),
-      model=COALESCE($6,model),provider_request_id=COALESCE($7,provider_request_id),usage=COALESCE($8::jsonb,usage),
+      model=COALESCE($6,model),provider_request_id=COALESCE($7,provider_request_id),
+      usage=COALESCE(usage,'{}'::jsonb)||COALESCE($8::jsonb,'{}'::jsonb),
       action=COALESCE($9::jsonb,action)
       WHERE id=$1 AND user_id=$2 AND status IN ('queued','generating') AND lease_until>now() RETURNING id`,
       [id, user, text, status, errorCode, evidence.model || null, evidence.requestId || null,
