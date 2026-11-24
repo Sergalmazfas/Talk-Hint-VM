@@ -120,8 +120,9 @@ dependency/build caches and passing checks of unchanged code; do one final
 set of native checks for the completed changed tree under replit.md, not one after
 each small edit.
 
-A voice "yes" must never start a Secretary call without an actual preceding
-audible recipient/objective readback and explicit matching consent.
+A voice "yes" is not a Secretary launch authorization. Only the current task
+card's explicit native button/review flow may start the call; an old readback
+does not substitute for that button.
 
 **Why:** these are the owner's voice-mode boundaries; choosing the provider is
 not approval to choose a voice for them, change the brain or run extra paid tests.
@@ -139,3 +140,15 @@ triggered interruption even with voice processing enabled.
 
 **How to apply:** distinguish output-owned capture from ordinary listening, discard
 unqualified input rather than sending it to STT, and keep diagnostics metadata-only.
+
+## Chat dictation decision
+
+Use on-device dictation with a fallback after Stop. The dictated text remains an
+editable draft; neither partial words nor the Stop action sends a chat message.
+
+**Why:** the owner explicitly chose “Локальная с резервом после Stop” while
+approving the chat-usability work. Avoid a new paid streaming recognizer.
+
+**How to apply:** require local-only recognition while listening. If unavailable
+or unsuccessful, use the existing batch recognizer only after Stop; cancellation
+or an owner/conversation change must not apply a late result.

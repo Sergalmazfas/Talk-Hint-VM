@@ -17,7 +17,6 @@ final class ChatAgataViewController: UIViewController {
     private var canConfirm = false
     private var approving = false
     private var closed = false
-    private var attemptedVoice = Set<String>()
     private var approval: Task<Void, Never>?
     private lazy var planRunner = ChatVoicePlanRunner(api: api)
     private var orb: UIHostingController<ChatVoiceOrbView>?
@@ -169,11 +168,8 @@ final class ChatAgataViewController: UIViewController {
         confirmButton.isEnabled = canConfirm
         if let message, let action = message.action {
             confirmButton.setTitle(NSLocalizedString(action.plan.executor == "hint" ? "chat.plan.saveHint" : "secretary.start_call", comment: ""), for: .normal)
-            let key = message.id + ":" + action.planHash
-            if ready, complete, !attemptedVoice.contains(key) {
-                attemptedVoice.insert(key) // Never auto-retry an ambiguous confirmation/launch.
-                approval = Task { [weak self] in await self?.confirm(message, mode: "voice") }
-            }
+            // Transcript "yes" is not a launch action. Only confirmByTap may
+            // enter the existing native review/start flow.
         }
     }
     @objc private func confirmByTap() {
