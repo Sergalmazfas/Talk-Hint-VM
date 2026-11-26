@@ -20,7 +20,8 @@ export const compactAuthorSchema = z.object({
 export const compactQASchema = z.object({
   version: z.literal(3),
   checks: z.array(z.object({
-    role: z.enum(["gleb", "leva"]), action: z.number().int().min(1).max(4),
+    role: z.enum(["gleb", "leva"]),
+    action: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
     confirmed: z.boolean().nullable(), ...citation,
     planPath: z.string().max(200).nullable(), planQuote: quote.nullable(),
     metric: z.object({ turn: z.number().int().nonnegative(), words: z.number().int().nonnegative() }).strict().nullable(),
@@ -49,6 +50,12 @@ export function nativeShape(zod: z.ZodTypeAny): any {
   if (d.typeName === "ZodObject") {
     const props = Object.fromEntries(Object.entries(d.shape()).map(([k, v]) => [k, nativeShape(v as z.ZodTypeAny)]));
     return { type: "object", properties: props, required: Object.keys(props), additionalProperties: false };
+  }
+  if (d.typeName === "ZodUnion") {
+    const options = d.options.map(nativeShape);
+    if (options.every((o: any) => o.type === options[0].type && o.enum?.length === 1))
+      return { type: options[0].type, enum: options.flatMap((o: any) => o.enum) };
+    return { anyOf: options };
   }
   // Anthropic native wire rejects array bounds beyond 0/1. Cardinality is
   // still enforced by the original Zod contract after the actual paid response.

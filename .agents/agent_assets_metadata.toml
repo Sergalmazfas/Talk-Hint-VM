@@ -6137,3 +6137,31 @@ mtime_ms = 1795721033125
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1237549a-0c28-4dd1-89a7-8d488568fbd6/19dd0b11-6b33-4452-8cec-69445af08b8d"
 storage_version_token = "1795721051975972"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "QPIvO38S7AlEGBR8_n8EJ"
+uri = "file://generated-artifacts/hyatt-report-recovery/hyatt-report-recovery-dev.zip"
+type = "unspecified"
+title = "Hyatt — исправления Dev и пакет независимой проверки"
+description = "Исходные ответы, исправленные копии, строгая перепроверка, diff, исходники и 91 тест. QA ещё не принята; письмо не отправлено."
+logical_id = "07a94b9f-9e74-4a1a-88d5-8b1b79741d27"
+content_hash = "sha256:dce208ca22e4b38b39993d020bfe5a48df4addec66fecc768f7685bbd70c2f0b"
+size = 46987
+mtime_ms = 1795726929695
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/07a94b9f-9e74-4a1a-88d5-8b1b79741d27/0f045456-393c-4377-b514-1c7aafc4e9f8"
+storage_version_token = "1795726949622643"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "aNAJ_3HHVamK0E8zBo01n"
+uri = "file://docs/hyatt-report-recovery-dev.md"
+type = "text"
+title = "Hyatt — результат, черновик письма и блокеры QA"
+description = "Подтверждения King/Double и $159 до налогов, точная идентификация звонка и почему отправка пока запрещена."
+logical_id = "bb721a09-a485-43b7-97ec-079b7b901b07"
+content_hash = "sha256:097399e03a301686d2bd219c1f89d9a0623f0b5df8f85173d227be1fe2d462d9"
+size = 10193
+mtime_ms = 1795726831779
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb721a09-a485-43b7-97ec-079b7b901b07/0193589b-d7ed-4c4c-b93c-88ee27e81b51"
+storage_version_token = "1795726950183356"
+content_type = "text/markdown"
