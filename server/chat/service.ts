@@ -25,8 +25,10 @@ import { tablesEnabled } from "../tables/limits";
 import { readableAnswersEnabled } from "./answerPresentation";
 import { defaultDocumentSummaryRequest } from "../documents/presentation";
 import { documentRemindersEnabled } from "./documentReminders";
+import { VehicleSearch } from "./vehicles";
 
 export class ChatService {
+  vehicles = new VehicleSearch(async id => (await import("../storage")).storage.getUser(id));
   results?: ChatResults;
   speech?: ChatSpeech;
   agata?: AgataRuntime;
@@ -226,6 +228,8 @@ export class ChatService {
       const professionScenario = readableAnswersEnabled() ? await this.repo.professionScenario?.(user) : undefined;
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
         { language, professionCard, professionScenario, answerOnly,
+          vehicleSearch: !voice && !answerOnly && await this.vehicles.allowed(user)
+            ? (args, signal) => this.vehicles.search(user, args, signal) : undefined,
           documentTools: !answerOnly && !!this.documents, tableTools: !answerOnly && !!this.tables && tablesEnabled(),
           personalHistory: this.repo.personalHistory?.(user, conversation, reply,
           history.find(m => m.sequence === userSequence)?.id, voice ? "agata" : "chat"),

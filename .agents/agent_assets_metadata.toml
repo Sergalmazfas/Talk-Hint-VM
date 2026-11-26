@@ -6123,3 +6123,17 @@ mtime_ms = 1795556142607
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1fa903b3-4a08-4046-95ee-37a579a423b8/f8258623-8c17-40ee-aa21-e922d49c5ff4"
 storage_version_token = "1795556175414994"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "xcGpvJN9B3py1XAqX7_2Q"
+uri = "file://docs/chat-vehicle-mcp-dev-report.md"
+type = "text"
+title = "Автопоиск — уточнённый доступ по аккаунту TalkHint"
+description = "Сергей с обычной ролью: отдельное право по подтверждённому ID. 34 теста; живой OAuth ещё закрыт."
+logical_id = "1237549a-0c28-4dd1-89a7-8d488568fbd6"
+content_hash = "sha256:85a3916f1f8aa31d30add0c50e3bcf0681543d06cffcbf8fdff0a5da9ed39147"
+size = 10858
+mtime_ms = 1795721033125
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1237549a-0c28-4dd1-89a7-8d488568fbd6/19dd0b11-6b33-4452-8cec-69445af08b8d"
+storage_version_token = "1795721051975972"
+content_type = "text/markdown"
