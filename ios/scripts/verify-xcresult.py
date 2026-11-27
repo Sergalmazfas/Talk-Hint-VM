@@ -187,6 +187,10 @@ REQUIRED_TESTS = {
         "testReconnectCannotReuseOldPlaybackEvidence",
         "testPartyNodesUseDifferentMixerInputsWithoutStartingAudio",
         "testMuLawDecodeSilenceAndBothPolarities",
+        "testRecoveryIsThrottledAndStopsAfterThreeAttempts",
+        "testOnlyPlaybackEvidenceResetsAutomaticRecoveryBudget",
+        "testOwnerRetryDoesNotClaimFailureWasRepaired",
+        "testDiagnosticErrorCodeDoesNotExposeDescriptionsOrUnknownDomains",
     ),
     "NativeSessionStorageTests": (
         "testRealKeychainCanStoreReadAndDeleteSessionToken",
@@ -232,6 +236,12 @@ REQUIRED_TESTS = {
         "testSourceTrackReceiptIsNotPresentedAsAudibleProof",
         "testLegacyServerWithoutMonitoringCapabilityKeepsExistingFeedBehavior",
         "testReappearingFeedDiscoversSourceThatStartedWhileMonitorWasHidden",
+        "testFeedResetKeepsLocalAudioFailureAndDiagnosticVisible",
+        "testSourceLossDoesNotEraseLocalFailureOrDisableHangup",
+        "testPacketsAndFeedResetCannotClearFailureBeforePlayback",
+        "testBadPacketsNeverEnqueueAndHiddenScreenCannotRecoverOrRender",
+        "testNotReadyPlayerRetriesLocallyWithoutAnotherFeedSubscription",
+        "testInterruptionWithoutResumePermissionCannotRestartOnPackets",
     ),
     "CallAudioDeviceRouterTests": (
         "testOrdinaryCallsUseOnlyStandardDeviceAndWaitForCallKit",

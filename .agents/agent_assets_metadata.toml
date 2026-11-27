@@ -6207,3 +6207,17 @@ mtime_ms = 1795748461365
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c96ed021-6acb-41c2-94cd-f4cdc70370da/31e5914c-d27f-4984-a1fa-9c2ca9d15d78"
 storage_version_token = "1795748668382709"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "TKmGR1l8YLah9Yag_lTDG"
+uri = "file://docs/secretary-monitor-recovery-dev.md"
+type = "text"
+title = "Прослушивание Кати: исправления и проверки Dev"
+description = "Что изменено, какие проверки прошли и почему для подтверждения звука ещё нужны Xcode и iPhone."
+logical_id = "92a5e6c9-7b32-48e8-b449-6d1a5f8c0d56"
+content_hash = "sha256:8e54562f3194f679d580dfd9bb3ec4329ced874612ea9c90053573ff805bdb64"
+size = 7251
+mtime_ms = 1795811376059
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/92a5e6c9-7b32-48e8-b449-6d1a5f8c0d56/29df9a3f-e3ee-48f0-95b7-a0f6df87ce19"
+storage_version_token = "1795811390552986"
+content_type = "text/markdown"
