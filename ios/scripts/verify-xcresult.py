@@ -191,6 +191,7 @@ REQUIRED_TESTS = {
         "testOnlyPlaybackEvidenceResetsAutomaticRecoveryBudget",
         "testOwnerRetryDoesNotClaimFailureWasRepaired",
         "testDiagnosticErrorCodeDoesNotExposeDescriptionsOrUnknownDomains",
+        "testRealEngineRendersBothSyntheticTracksWithoutNetworkOrMicrophone",
     ),
     "NativeSessionStorageTests": (
         "testRealKeychainCanStoreReadAndDeleteSessionToken",

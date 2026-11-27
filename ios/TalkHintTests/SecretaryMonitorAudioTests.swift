@@ -99,4 +99,39 @@ final class SecretaryMonitorAudioTests: XCTestCase {
         let osError = NSError(domain: "NSOSStatusErrorDomain", code: -10868)
         XCTAssertEqual(SecretaryAudioPlayer.safeErrorCode(osError), "NSOSStatusErrorDomain:-10868")
     }
+
+    /// Real AVAudioEngine + session path, not the controller's fake operations.
+    /// Synthetic local tones only. This never connects a call or opens an input.
+    @MainActor
+    func testRealEngineRendersBothSyntheticTracksWithoutNetworkOrMicrophone() async throws {
+        guard !CallManager.shared.hasPhoneAudioSession else {
+            XCTFail("Isolated fixture must not interrupt a telephone audio session")
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        let player = SecretaryAudioPlayer()
+        defer {
+            player.stop()
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth])
+        try session.setActive(true)
+        try session.overrideOutputAudioPort(.speaker)
+        XCTAssertTrue(player.start(), player.lastFailure ?? "Engine did not start")
+        guard player.isReady else {
+            XCTFail("Engine and both nodes must be running")
+            return
+        }
+        let played = expectation(description: "Both synthetic buffers actually rendered")
+        played.expectedFulfillmentCount = 2
+        player.onPlayed = { played.fulfill() }
+        for (role, period) in [("guest", 8), ("secretary", 10)] {
+            let data = Data((0..<1_600).map { index in
+                (index / period) % 2 == 0 ? UInt8(0xb0) : UInt8(0x30)
+            })
+            XCTAssertTrue(player.enqueue(muLaw: data, role: role))
+        }
+        await fulfillment(of: [played], timeout: 5)
+        // Callback evidence is not a claim a person heard the simulator/device.
+    }
 }
