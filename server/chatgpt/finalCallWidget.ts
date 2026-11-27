@@ -13,6 +13,7 @@ button:disabled{opacity:.5;cursor:default}.secondary{background:#e9eee8;color:#3
 [hidden]{display:none!important}</style></head><body><main>
 <h1>Поручение Secretary</h1>
 <section id="preview"><dl><dt>Адресат</dt><dd id="recipient"></dd><dt>Номер собеседника</dt><dd id="phoneNumber"></dd>
+<dt>Первая фраза после ответа собеседника</dt><dd id="firstPhrase"></dd>
 <dt>Задание</dt><dd id="instruction"></dd><dt>Секретарь, голос и исходящая линия</dt><dd id="execution"></dd></dl>
 <button id="approve" disabled>Подтвердить и позвонить</button><button id="deny" class="secondary" disabled>Отменить</button></section>
 <p id="status" role="status">Ожидаем защищённую карточку TalkHint.</p>
@@ -120,6 +121,16 @@ function receive(output, meta) {
   requestId = locator(value.call.clientRequestId);
   $("recipient").textContent = text(value.call.recipient) || "Не указан";
   $("phoneNumber").textContent = text(value.call.phoneNumber);
+  let firstPhrase = "";
+  const instruction = text(value.call.instruction);
+  if (instruction.startsWith("Owner-approved call plan.")) {
+    try {
+      const plan = JSON.parse(instruction.slice(instruction.indexOf("\\n") + 1));
+      if (plan.executor === "secretary" && plan.targetPhone === value.call.phoneNumber)
+        firstPhrase = text(record(plan.secretaryOpening) && plan.secretaryOpening.firstPhrase);
+    } catch (_) { /* Display only; the signed server plan remains authoritative. */ }
+  }
+  $("firstPhrase").textContent = firstPhrase || "Отдельная первая фраза не задана";
   $("instruction").textContent = text(value.call.instruction);
   const e = record(value.execution) || {};
   const outgoing = record(e.outgoing) || {}, personality = record(outgoing.personality);

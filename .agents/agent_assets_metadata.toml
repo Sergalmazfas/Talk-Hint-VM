@@ -6193,3 +6193,17 @@ mtime_ms = 1795739964508
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e2e57c0c-c7f2-4df7-9fbe-48f017027366/bf6b5bbf-00c8-4d58-9659-3c54996bc85a"
 storage_version_token = "1795740265343414"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "NhEP3SOhsBD8KQQWIVfnS"
+uri = "file://docs/mcp-secretary-first-phrase.md"
+type = "text"
+title = "MCP: первая фраза Кати — изменения и обновление ChatGPT"
+description = "Схема поля, совместимость, подтверждение звонка и порядок обновления существующего подключения после отдельного Publish."
+logical_id = "c96ed021-6acb-41c2-94cd-f4cdc70370da"
+content_hash = "sha256:593852b3f98d4864828d9f412fb0ad0a4967a8b431a23a28dd67d8c5812b7f93"
+size = 4057
+mtime_ms = 1795748461365
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c96ed021-6acb-41c2-94cd-f4cdc70370da/31e5914c-d27f-4984-a1fa-9c2ca9d15d78"
+storage_version_token = "1795748668382709"
+content_type = "text/markdown"

@@ -31,6 +31,23 @@ function harness(options: { state?: object; host?: boolean; respond?: (name: str
     async click(id: string) { if (!node(id).disabled) await node(id).click(); } };
 }
 describe("ChatGPT single confirmation and saved final report widget", () => {
+  it("shows the exact structured first phrase as text before approval without starting a call", () => {
+    const h = harness();
+    const firstPhrase = "<b>Hi, are you open today?</b>";
+    h.output.call.instruction = "Owner-approved call plan.\n" + JSON.stringify({
+      executor: "secretary", targetPhone: h.output.call.phoneNumber, secretaryOpening: { firstPhrase },
+    });
+    h.listeners.get("openai:set_globals")!({ detail: { globals: {
+      toolOutput: h.output, toolResponseMetadata: h.meta,
+    } } });
+    expect(h.node("firstPhrase").textContent).toBe(firstPhrase);
+    expect(h.calls).toHaveLength(0);
+  });
+  it("supports old previews without fabricating a first phrase", () => {
+    const h = harness();
+    expect(h.node("firstPhrase").textContent).toBe("Отдельная первая фраза не задана");
+    expect(h.calls).toHaveLength(0);
+  });
   it("does not claim acceptance from a task ID, then displays the asynchronous pre-dial failure", async () => {
     const h = harness({ respond(name) {
       return { structuredContent: name === "confirm_call_from_card"

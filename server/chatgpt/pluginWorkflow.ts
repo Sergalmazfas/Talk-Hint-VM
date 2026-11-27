@@ -1,6 +1,6 @@
 /** Shared by MCP initialization and packaged skills: never installs or dials. */
 export const TALKHINT_PLUGIN_VERSION = "0.5.0";
-export const TALKHINT_MCP_VERSION = "1.7.0";
+export const TALKHINT_MCP_VERSION = "1.7.1";
 export const TALKHINT_CONNECTION_TITLE = "TalkHint — Hint + Секретарь";
 
 export function secretaryInstructions(outbound: boolean): string {
@@ -13,6 +13,7 @@ export function secretaryInstructions(outbound: boolean): string {
     "For Hint use save_hint_plan with executor=hint to save the owner's structured plan for the next matching outgoing Hint call, once or up to 24 hours. " +
     "Saving a Hint plan does NOT dial or start a Secretary task. Live Hint suggestions appear on the TalkHint call screen, not inside ChatGPT. " +
     "For Secretary use prepare_secretary_plan with executor=secretary and targetPhone to prepare the same structured plan, then follow the existing inline approval workflow. " +
+    "When preparing an exact first phrase, use plan.secretaryOpening with firstPhrase in the call language, confirmed recipient, and address/phoneSource set to null when unknown. The card shows this phrase for owner review; it grants no approval and never bypasses IVR or mandatory notices. Old plans may omit secretaryOpening. " +
     "Both plan tools use the common goal, ownerFacts, sayAsk, expectedQuestions, unknowns, disclosurePolicy, language, executor and optional targetPhone fields plus clientRequestId. " +
     "Use only owner-confirmed facts; unknown prepared answers are null. Neither plan tool grants additional permissions or bypasses call approval. " +
     "Owner-approved outbound workflow is enabled: for every NEW Secretary task prefer prepare_secretary_plan, inline confirmation card, then get_call_result. " +

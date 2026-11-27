@@ -8,6 +8,7 @@ import { CALL_APPROVAL_RESOURCE } from "./callApprovalWidget";
 import { LEGACY_CALL_APPROVAL_RESOURCES, hostUiSupport, uiResourceLabel } from "./uiResources";
 import { legacySecretaryPlan, secretaryInstruction } from "../../shared/callPlan";
 import { RetellApi, RetellApiError } from "../secretaryLab/retellApi";
+import { SecretaryConversationEngine } from "../secretary/conversationEngine";
 
 vi.mock("../auth", () => ({ authMiddleware: (_req: any, res: any) => res.sendStatus(401) }));
 const config: IntegrationConfig = {
@@ -66,7 +67,7 @@ describe("owner decision inside ChatGPT; no external confirmation site", () => {
   it("advertises a self-contained resource and app-only consequential tool", async () => {
     const initialized = await rpc("initialize");
     expect(initialized.body.result.capabilities.resources).toEqual({});
-    expect(initialized.body.result.serverInfo.version).toBe("1.7.0");
+    expect(initialized.body.result.serverInfo.version).toBe("1.7.1");
     const catalog = (await rpc("tools/list")).body.result.tools;
     const preview = catalog.find((t: any) => t.name === "prepare_call");
     expect(preview.inputSchema.properties.voiceProvider).toMatchObject({
@@ -282,6 +283,61 @@ describe("v7 post-publish offline replay (backend is a mock, never dials)", () =
     const { confirmation, approvalToken } = prepared._meta["talkhint/cardApproval"];
     return { confirmation, approvalToken, decision: "approve" };
   };
+  it("advertises and preserves an exact opening through separate approval to the existing zero-model live-person path", async () => {
+    const { token } = await connect();
+    const tools = (await rpc("tools/list")).body.result.tools;
+    const schema = tools.find((t: any) => t.name === "prepare_secretary_plan").inputSchema.properties.plan;
+    expect(schema.required).not.toContain("secretaryOpening");
+    expect(schema.properties.secretaryOpening.required).toEqual(["firstPhrase", "recipient", "address", "phoneSource"]);
+    const value = { ...plan(), ownerFacts: [], sayAsk: ["Ask opening hours."], language: "en",
+      secretaryOpening: { firstPhrase: "Hi, are you open today?", recipient: "Fixture Grill",
+        address: null, phoneSource: null } };
+    const prepared = await structured(token, input.clientRequestId, value);
+    expect(prepared.isError).toBe(false);
+    expect(backend.start).not.toHaveBeenCalled();
+    expect(legacySecretaryPlan(prepared.structuredContent.call.instruction, value.targetPhone).secretaryOpening)
+      .toEqual(value.secretaryOpening);
+    expect((await tool("confirm_call_from_card", decision(prepared), token)).isError).toBe(false);
+    expect(backend.start).toHaveBeenCalledTimes(1);
+    const saved = backend.start.mock.calls[0][1];
+    expect(legacySecretaryPlan(saved.instruction, saved.phoneNumber).secretaryOpening).toEqual(value.secretaryOpening);
+    const model = vi.fn(async function* () { throw new Error("No model allowed for the exact opening"); });
+    const engine = new SecretaryConversationEngine("fixture-owner", saved.instruction, model, true,
+      undefined, [], undefined, undefined, "C", true, true);
+    const speech: string[] = [];
+    await engine.respond([{ role: "user", content: "Please hold. Press one for hours." }],
+      new AbortController().signal, s => speech.push(s));
+    expect(speech).toEqual([]);
+    expect(model).not.toHaveBeenCalled();
+    await engine.respond([{ role: "user", content: "Hello, how may I help you?" }],
+      new AbortController().signal, s => speech.push(s));
+    expect(speech).toEqual([value.secretaryOpening.firstPhrase]);
+    expect(model).not.toHaveBeenCalled();
+  });
+  it.each([
+    { firstPhrase: "", recipient: "Grill", address: null, phoneSource: null },
+    { firstPhrase: "x".repeat(501), recipient: "Grill", address: null, phoneSource: null },
+    { firstPhrase: "Hello", recipient: "Grill" },
+    { firstPhrase: "Hello", recipient: "Grill", address: null, phoneSource: null, approved: true },
+  ])("rejects an invalid structured opening without dialing", async secretaryOpening => {
+    const { token } = await connect();
+    expect((await structured(token, input.clientRequestId, { ...plan(), secretaryOpening })).isError).toBe(true);
+    expect(backend.start).not.toHaveBeenCalled();
+  });
+  it("does not let a changed first phrase reuse another card's approval", async () => {
+    const { token } = await connect();
+    const base = { ...plan(), secretaryOpening: { firstPhrase: "Hi, are you open today?",
+      recipient: "Fixture Grill", address: null, phoneSource: null } };
+    const before = await structured(token, input.clientRequestId, base);
+    const after = await structured(token, "22222222-2222-4222-8222-222222222222",
+      { ...base, secretaryOpening: { ...base.secretaryOpening, firstPhrase: "Hi, what time do you close?" } });
+    const oldCard = decision(before), newCard = decision(after);
+    expect(oldCard.confirmation).not.toBe(newCard.confirmation);
+    const mixed = await tool("confirm_call_from_card",
+      { ...oldCard, confirmation: newCard.confirmation }, token);
+    expect(mixed.isError).toBe(true);
+    expect(backend.start).not.toHaveBeenCalled();
+  });
   it.each(["x", "я"])("accepts signed %s plans larger than the old 16000 wire limit without losing fields", async letter => {
     const { token } = await connect();
     const result = await structured(token, input.clientRequestId, plan(letter));
