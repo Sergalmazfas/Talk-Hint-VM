@@ -211,7 +211,7 @@ function dropSummary(reasons: Record<string, number> | undefined) {
   return Object.entries(reasons ?? {}).map(([key, n]) => `${names[key] ?? "другая причина (подробнее в разборе)"} — ${n}`).join("; ") || "не сохранены";
 }
 
-function reportOrigin(environment: unknown) {
+export function reportOrigin(environment: unknown) {
   // Published origin verified with the platform deployment API, not inferred
   // from the Replit dev domain. Never take a destination from model output.
   if (environment === "production") return "https://talkhint.app";

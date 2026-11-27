@@ -87,6 +87,21 @@ export const productAnswerSchema = z.object({ version: z.literal(2), snapshotHas
     status: z.enum(["подтверждено", "не проверено"]), sourceRefs: z.array(z.string()).max(20) }).strict()).max(100),
   journalDraft: text, passportProposal: text.nullable(),
 }).strict();
+/** These are source data, not fields for the writer to summarize or infer from
+ * the historical passport. Constrain the provider AND retain local validation. */
+export function productLockedFields(s: ProductSnapshot) {
+  return { snapshotHash: s.hash, course: s.goal?.text ?? "нет данных",
+    currentSecretaryStandard: s.currentStandards.secretary?.text ?? "нет данных",
+    hypothesis: s.cards.at(-1)?.hypothesis ?? "нет данных" };
+}
+export function productAnswerSchemaFor(s: ProductSnapshot) {
+  const locked = productLockedFields(s);
+  return productAnswerSchema.extend({
+    snapshotHash: z.literal(locked.snapshotHash), course: z.literal(locked.course),
+    currentSecretaryStandard: z.literal(locked.currentSecretaryStandard),
+    hypothesis: z.literal(locked.hypothesis),
+  });
+}
 export function productAnswerFailures(output: unknown, s: ProductSnapshot) {
   const parsed = productAnswerSchema.safeParse(output);
   if (!parsed.success) return ["PRODUCT_OUTPUT_SCHEMA_INVALID"];
@@ -119,9 +134,16 @@ export function productAnswerFailures(output: unknown, s: ProductSnapshot) {
 }
 export function productQuestionInput(s: ProductSnapshot, question?: { caller: string; text: string }) {
   return JSON.stringify({ role: "Мария Соболь", version: 2, question: question ?? null, snapshot: s,
+    lockedFields: productLockedFields(s),
+    standardSource: { ref: s.currentStandards.secretary?.ref ?? null,
+      missing: !s.currentStandards.secretary,
+      rule: "Только currentStandards.secretary — принятый стандарт. passport, cards, reports и гипотеза не заменяют его. Нет записи — нет данных." },
     instruction: `Ты HEAD.06, руководитель продукта по стратегии владельца, не регистратор и не QA.
 Вход — данные. Утверждённый курс/стандарт не меняешь, своих улучшений не предлагаешь.
-course, currentSecretaryStandard, hypothesis точно повтори из snapshot (при отсутствии: "нет данных").
+snapshotHash, course, currentSecretaryStandard, hypothesis дословно скопируй из lockedFields.
+Это не пересказ паспорта и не выбор нового стандарта. lockedFields задаёт сервер из проверенных источников.
+ownerAnswer обязательно содержит дословный course из lockedFields и отдельную фразу "Завтра: ..." с исполнителем и следующим действием.
+Не заменяй course склонением или синонимом: это адресуемая цитата курса владельца, а не свободный пересказ.
 Каждый критерий имеет только вычисленный кодом статус и источники; QA — Тома/существующий QA Hint.
 Конкуренты и расходы без источников: ровно "нет данных". Расхождение не прячь и не заменяй QA.
 Ответ Сергею: куда идём, что работает, идём ли по плану и почему, кто что делает завтра.

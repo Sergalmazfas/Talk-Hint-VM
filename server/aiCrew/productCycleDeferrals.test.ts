@@ -8,7 +8,7 @@ import { approved682Observation, pin682Calls } from "./approved682Observation";
 import { log } from "./domain";
 import { CREW_SYSTEM } from "./anthropic";
 import { nativeShape } from "../../shared/secretaryCompactReview";
-import { productSnapshot, productQuestionInput, productAnswerSchema } from "./productSnapshot";
+import { productSnapshot, productQuestionInput, productAnswerSchemaFor } from "./productSnapshot";
 
 function setup() {
   const { m } = configuredProduct(), c = m.state.deploymentCycle!;
@@ -60,9 +60,9 @@ describe("Maria reservation clock and durable deferred evenings — free fixture
     let clock = "2026-11-24T03:00:00.000Z";
     const windowProduct = structuredClone(p);
     windowProduct.sources.reports = observation.reports;
-    const schema = nativeShape(productAnswerSchema), maxTokens = 3400;
+    const schemaFor = (input: string) => nativeShape(productAnswerSchemaFor(JSON.parse(input).snapshot)), maxTokens = 3400;
     const reserveFor = (input: string) =>
-      (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schema)) + 4096) * 4 + maxTokens * 4 * 5;
+      (Buffer.byteLength(input + CREW_SYSTEM + JSON.stringify(schemaFor(input))) + 4096) * 4 + maxTokens * 4 * 5;
     const eveningReserve = reserveFor(productQuestionInput(productSnapshot(p, clock)));
     const observationReserve = reserveFor(productQuestionInput(productSnapshot(windowProduct, clock)));
     const remaining = eveningReserve;
@@ -101,7 +101,7 @@ describe("Maria reservation clock and durable deferred evenings — free fixture
       seen.push(request.id); inputs.push(input);
       expect(Object.keys(m.state.deploymentCycle!.product!.requests)).toEqual(ids.slice(0, seen.length));
       expect(request).toMatchObject({ kind: seen.length === 1 ? "observation" : "evening",
-        model, input, schema, maxTokens, at: clock });
+        model, input, schema: schemaFor(input), maxTokens, at: clock });
       expect(request.reserve).toBe(reserveFor(input));
       expect(m.state.deploymentCycle!.budget["2026-11"].reserved).toBe(request.reserve);
       // Distinct claim/completion times prove execution order, not just key order.

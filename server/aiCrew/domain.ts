@@ -52,6 +52,7 @@ export type CrewState = {
   sharedMonthlyTopups?: Record<string, { noticeId: string; amount: number; reference: string; at: string }[]>;
   deploymentCycle?: import("./deploymentCycle").DeploymentCycleState;
   postCallStages?: Record<string, import("./teamStage").TeamStageRecord>;
+  reportCorrections?: Record<string, import("./reportCorrection").ReportCorrection>;
   secretaryPhoneRollout?: import("../secretary/phoneRollout").PhoneRollout;
   hintSeriesCompletion?: HintSeriesCompletion;
   secretarySettings?: SecretarySettings; secretaryBudget?: SecretaryBudget;

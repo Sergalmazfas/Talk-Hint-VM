@@ -25,6 +25,7 @@ import { bindPhoneRollout, changePhoneVariant, phoneRolloutInput, rolloutState }
 import { configureDeploymentCycle, cycleConfiguration, observeDeployment } from "./deploymentCycle";
 import { bindDeploymentCycle } from "./deploymentBinding";
 import { registerProductRoutes } from "./productRoutes";
+import { registerReportCorrectionRoutes } from "./reportCorrectionRoutes";
 
 const environment = () => process.env.NODE_ENV === "production" ? "production" : "development";
 export function registerCrewRoutes(app: Express) {
@@ -71,6 +72,7 @@ export function registerCrewRoutes(app: Express) {
   };
   const api = "/api/admin/ai-crew";
   app.use(api, requireBenchmarkAdmin, adminActionOrigin);
+  registerReportCorrectionRoutes(app, { owner: TEAM_OWNER, environment, store, pool: () => pool, protect });
   registerProductRoutes(app, { owner: TEAM_OWNER, store, cycle: getDeploymentCycle, protect,
     operatorKey: () => process.env.CREW_TEST_KEY });
   app.get("/admin/ai-crew", requireBenchmarkAdmin, (_req, res) =>

@@ -14,7 +14,12 @@ export function countedSpeechWords(text: string, values: string[] = []) {
 }
 export function speechAudit(e: SecretaryEvidence, knownValues: string[] = []) {
   const plan: any = e.intakeSource?.plan;
-  const rows = e.transcript.flatMap((t, turn) => t.speaker === "secretary" ? [{
+  // Exact server-generated IVR dispatch markers are not spoken utterances.
+  // Keep their original turn ids in the evidence; never renumber the transcript.
+  const controlTurns = e.transcript.flatMap((t, turn) => t.speaker === "secretary" &&
+    /^Катя нажала [0-9*#]+ \(команда отправлена(?:; принятие меню пока неизвестно)?\)\.$/.test(t.text)
+    ? [turn] : []);
+  const rows = e.transcript.flatMap((t, turn) => t.speaker === "secretary" && !controlTurns.includes(turn) ? [{
     turn, quote: t.text, words: countedSpeechWords(t.text, knownValues),
     overLimit: countedSpeechWords(t.text, knownValues) > 8,
   }] : []);
@@ -33,6 +38,7 @@ export function speechAudit(e: SecretaryEvidence, knownValues: string[] = []) {
     version: 1 as const, source: "saved transcript, not audible audio", limit: 8,
     counting: "secretarySpeechWords with explicit confirmed values; not syllables or model estimates",
     excludedValues: knownValues, turns: rows, longest, overLimitCount: rows.filter(r => r.overLimit).length,
+    controlTurns,
     firstPhrase: { expected, first: first?.quote ?? null, turn: first?.turn ?? null,
       status: !expected || !first ? "не проверено" : norm(first.quote) === norm(expected) ? "совпала" : "не совпала",
       matchedAt: matched?.turn ?? null,

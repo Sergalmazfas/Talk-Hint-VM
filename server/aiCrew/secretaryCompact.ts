@@ -10,7 +10,9 @@ export function compactIntakeInput(e: SecretaryEvidence) {
   return JSON.stringify({ compactVersion: 3, role: "Глеб", source: {
     entry: source?.entry ?? null, plan: source?.plan ?? null,
     plan_found: source?.plan_found ?? false, opening_ready: source?.opening_ready ?? null,
-  }, codeAudit: e.speechAudit, publishedExpectations: e.deploymentAssignment ?? null, duties: [
+  }, canonicalPaths: ["source.plan.taskFrame.openingApproval", "source.plan.secretaryOpening",
+    "source.plan.sayAsk", "source.plan.goal", "source.plan.expectedQuestions", "source.plan.disclosurePolicy"],
+  codeAudit: e.speechAudit, publishedExpectations: e.deploymentAssignment ?? null, duties: [
     "Первая фраза утверждена: источник taskFrame.openingApproval, без него не проверено.",
     "Каждый sayAsk: до 8 учитываемых слов по codeAudit, одна мысль — смысловая оценка.",
     "Время визита имеет день/дату; покажи путь отсутствующего поля, а не гипотетический вопрос.",
@@ -18,12 +20,13 @@ export function compactIntakeInput(e: SecretaryEvidence) {
   ], instruction: "Глеб. Новый стандарт на сохранённом старом звонке, не обвинение прежнему стандарту. " +
     "Не больше ДВУХ реальных missing с путём поля и цитатой/отсутствием значения. unanswered всегда []. " +
     "Не сочиняй развилки/идеальный диалог. Профессия не обязательна. duties_done: четыре действия, " +
-    "evidence содержит точный путь в source.plan или индекс/цитату codeAudit. Рапорт note — 1–3 строки. " +
+    "evidence содержит точный путь в source.plan или индекс/цитату codeAudit. Для утверждения первой фразы используй source.plan.taskFrame.openingApproval, НЕ source.plan.openingApproval. " +
+    "done оценивает проверку Глеба, не качество плана: отсутствующее утверждение честно неизвестно. Рапорт note — 1–3 строки. " +
     "Статус плана/entry/opening_ready бери точно из source. Ничего не запускай." });
 }
 export const compactIntakeValidator = (source: any) => intakeForSource(source).refine(v =>
   v.missing.length <= 2 && v.unanswered.length === 0 &&
-  v.missing.every(m => /taskFrame|sayAsk|secretaryOpening|ownerFacts|goal/.test(m)), "Gaps need exact plan paths; no hypothetical unanswered");
+  v.missing.every(m => /(?:source\.plan\.)?(?:taskFrame|sayAsk|secretaryOpening|ownerFacts|goal)/.test(m)), "Gaps need exact plan paths; no hypothetical unanswered");
 
 export function compactInput(s: CrewState, p: SecretaryReview, taskId: string) {
   const read = (id?: string) => {
@@ -109,11 +112,17 @@ export function compactFailures(stage: string, raw: unknown, e: SecretaryEvidenc
       const planCitation = c.planPath !== null && c.planQuote !== null &&
         (planValue === undefined ? c.planQuote === "" && allowedMissing.test(c.planPath) :
           (typeof planValue === "string" ? planValue : JSON.stringify(planValue)).includes(c.planQuote) && c.planQuote.length > 0);
+      // A valid metric must not mask a forged plan or transcript citation.
+      if ((c.planPath !== null || c.planQuote !== null) && !planCitation)
+        failures.push(`QA_PLAN_SOURCE:${c.role}:${c.action}`);
+      if (!absent(c) && !cite(c)) failures.push(`QA_TRANSCRIPT_SOURCE:${c.role}:${c.action}`);
       if (c.confirmed !== null && !cite(c) && !planCitation && !c.metric) failures.push(`QA_SOURCE:${c.role}:${c.action}`);
       if (c.metric && !e.speechAudit?.turns.some(t => t.turn === c.metric.turn && t.words === c.metric.words))
         failures.push(`QA_NUMBER:${c.role}:${c.action}`);
     }
   } else {
+    for (const row of x.planFact)
+      if (row.status !== "не проверено" && !cite(row)) failures.push("PLAN_FACT_SUCCESS_WITHOUT_CITATION");
     for (const r of [...x.learned, x.broken, ...x.planFact.map((f: any) => ({ ...f, text: f.fact })), ...(x.improvement ? [x.improvement] : [])]) {
       if (!cite(r) && !(absent(r) && /^(Не проверено|Неизвестно|Не подтверждено)/i.test(r.text)))
         failures.push("SUMMARY_CITATION_INVALID");

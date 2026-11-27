@@ -6,7 +6,7 @@ import { productHash as digest } from "./productHash";
 import { nativeShape } from "../../shared/secretaryCompactReview";
 import { planReceiptSchema, headReceiptSchema, productCardView, type PlanCard, type ProductRequest, type ProductSources,
   type ProductNotice } from "./productPlan";
-import { productSnapshot, productQuestionInput, productAnswerSchema, productAnswerFailures, eveningLetter, snapshotVersion } from "./productSnapshot";
+import { productSnapshot, productQuestionInput, productAnswerSchemaFor, productAnswerFailures, eveningLetter, snapshotVersion } from "./productSnapshot";
 import { productBookDocumentId } from "../../shared/productBook";
 import { jointMonthlyReserveFits, queueMonthlyBudgetWarning, monthlyOnly, chargeUnknown, queueBudgetWait,
   applyMonthlyTopup } from "./sharedMonthlyBudget";
@@ -237,7 +237,7 @@ export class ProductCycle {
         windowProduct.sources.reports = observation.reports;
         const snapshot = productSnapshot(windowProduct, at);
         const result = await this.execute(observation.id, "head-product", "observation",
-          productQuestionInput(snapshot), nativeShape(productAnswerSchema), 3400,
+          productQuestionInput(snapshot), nativeShape(productAnswerSchemaFor(snapshot)), 3400,
           value => productAnswerFailures(value, snapshot), "682@2");
         if (result.status === "done") await this.o.store.change(s => {
           const r = s.deploymentCycle!.product!;
@@ -270,7 +270,7 @@ export class ProductCycle {
       if (pending) {
         const snapshot = productSnapshot(p, at);
         const result = await this.execute(id, "head-product", "evening", productQuestionInput(snapshot),
-          nativeShape(productAnswerSchema), 3400, value => productAnswerFailures(value, snapshot));
+          nativeShape(productAnswerSchemaFor(snapshot)), 3400, value => productAnswerFailures(value, snapshot));
         if (result.status === "done") await this.restoreEveningNotices(at);
       }
     } catch (error) {
@@ -287,7 +287,7 @@ export class ProductCycle {
     await this.refresh();
     const s = await this.o.store.read(), snapshot = productSnapshot(s.deploymentCycle!.product!, this.at());
     return this.execute(id, "head-product", "question", productQuestionInput(snapshot, { caller, text }),
-      nativeShape(productAnswerSchema), 3400, value => productAnswerFailures(value, snapshot));
+      nativeShape(productAnswerSchemaFor(snapshot)), 3400, value => productAnswerFailures(value, snapshot));
   }
   private async effects() {
     // Permission is not inferred from old writesApproved, replies or a model result.

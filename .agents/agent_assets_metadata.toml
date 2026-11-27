@@ -6165,3 +6165,31 @@ mtime_ms = 1795726831779
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bb721a09-a485-43b7-97ec-079b7b901b07/0193589b-d7ed-4c4c-b93c-88ee27e81b51"
 storage_version_token = "1795726950183356"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "byNJV9n4_LkI03btA_NVV"
+uri = "file://generated-artifacts/owner-call-qa-completion/owner-call-qa-dev-review.zip"
+type = "unspecified"
+title = "QA Кати и Марии — Dev-пакет для независимой проверки"
+description = "Исходники, patch, 313 пройденных тестов, причина STANDARD_INVENTED, Hyatt before/after и черновик письма. Реальная независимая QA и отправка не выполнены."
+logical_id = "93b359fe-2323-4da3-8d99-f0745d252465"
+content_hash = "sha256:98f85507ddcbd90070c54b1bc8348498fb9a07000b9e8abca9b7f9932141fb1b"
+size = 145581
+mtime_ms = 1795740255997
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/93b359fe-2323-4da3-8d99-f0745d252465/a34b7041-fad4-4d39-abe9-ee8366366a49"
+storage_version_token = "1795740264627389"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "cZSZGe6X-l0CuxS2DaYl_"
+uri = "file://docs/owner-call-qa-dev-completion.md"
+type = "text"
+title = "Итог исправлений QA и оставшиеся блокеры"
+description = "Что исправлено, как устроены приёмка и однократная доставка, что ещё требуется до Publish."
+logical_id = "e2e57c0c-c7f2-4df7-9fbe-48f017027366"
+content_hash = "sha256:440eaf6b7d1d6d03f0232aa75259169a3308c78f92f3e238cce9ef9c7350ae8e"
+size = 13122
+mtime_ms = 1795739964508
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e2e57c0c-c7f2-4df7-9fbe-48f017027366/bf6b5bbf-00c8-4d58-9659-3c54996bc85a"
+storage_version_token = "1795740265343414"
+content_type = "text/markdown"

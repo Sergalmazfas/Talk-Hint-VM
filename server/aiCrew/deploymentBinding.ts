@@ -5,6 +5,7 @@ import type { CrewProvider } from "./anthropic";
 import { DeploymentCycle } from "./deploymentCycle";
 import { persistProductEvent } from "./productEffects";
 import { readProductSources, reportForProduct } from "./productSources";
+import { correctedProductRow } from "./correctionProjection";
 import { digest, assignedDeployment } from "./deployPacket";
 import { GmailLabMail } from "../callLab/mail";
 import { ownerCallsSql } from "../callLab/policy";
@@ -86,13 +87,17 @@ export function bindDeploymentCycle(o: {
       if (!Object.keys(c.product?.cards ?? {}).length) return c.product!.sources;
       const rows = await readRows();
       return readProductSources({ repo: o.company, owner: o.owner, at: new Date().toISOString(),
-        reports: rows.flatMap(row => { const report = reportForProduct(row, c); return report ? [report] : []; }) });
+        reports: rows.flatMap(row => {
+          const report = reportForProduct(correctedProductRow(row, s, o.owner, o.environment), c);
+          return report ? [report] : [];
+        }) });
     },
     collectFacts: async () => {
       const s = await o.store.read(), c = s.deploymentCycle;
       if (!c?.enabled || !c.packets.length) return [];
       const rows = await readRows();
-      return rows.flatMap(row => {
+      return rows.flatMap(original => {
+        const row = correctedProductRow(original, s, o.owner, o.environment);
         const packet = assignedDeployment(c, row);
         if (!packet) return []; // Never attach an older call to the newest hypothesis.
         const report = row.report;
