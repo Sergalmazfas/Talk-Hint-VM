@@ -4126,14 +4126,14 @@ content_type = "image/png"
 id = "-kLaJdPAMzd-I2xxXL_yX"
 uri = "file://generated-artifacts/chat-1a-grounded-design/chat-drawer-en-light.png"
 type = "image"
-title = "03 — Боковое меню"
-description = "Недавние чаты, будущие разделы неактивны, одна общая пометка вместо повторов Later."
+title = "Сохранённый вариант меню с календарём"
+description = "Историческое дизайн-предложение, не скриншот приложения и не подтверждение принятия. Календарь, почта, недавние чаты и настройки."
 logical_id = "fe40ad52-b86b-4339-a210-df8b02aa90a3"
 content_hash = "sha256:be8c325159cdb5d577113b02916fa91e004de475019ad864459c0802ae41e32d"
 size = 211324
 mtime_ms = 1793926415329
-storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fe40ad52-b86b-4339-a210-df8b02aa90a3/edabb880-1671-481d-af23-adb529062c1a"
-storage_version_token = "1793926492147412"
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fe40ad52-b86b-4339-a210-df8b02aa90a3/0d6721d6-03d4-4fcb-bec7-57c7ff53ae2d"
+storage_version_token = "1795846603760585"
 content_type = "image/png"
 
 [[outputs]]
@@ -6221,3 +6221,17 @@ mtime_ms = 1795811376059
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/92a5e6c9-7b32-48e8-b449-6d1a5f8c0d56/29df9a3f-e3ee-48f0-95b7-a0f6df87ce19"
 storage_version_token = "1795811390552986"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "k0XHibWxon4y86ro-mbc6"
+uri = "file://attached_assets/1_656A6198-65BF-4253-B6B3-435C4A32FCF6_1793925378990.png"
+type = "image"
+title = "Исходный макет TalkHint: чат и боковое меню"
+description = "Ранее присланная вами концепция. Боковое меню — справа в верхнем ряду."
+logical_id = "954a89ed-9d77-42e7-8c9a-904904b174b8"
+content_hash = "sha256:abffa85295e48be44ebe0e795ac398a38c64c6949c7ef0b7493342f192c6236c"
+size = 1777646
+mtime_ms = 1793925380150
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/954a89ed-9d77-42e7-8c9a-904904b174b8/b28bc274-cc27-4e4a-8003-07fc42ec4f8d"
+storage_version_token = "1795846603070110"
+content_type = "image/png"
