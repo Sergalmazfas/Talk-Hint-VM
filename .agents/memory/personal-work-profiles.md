@@ -49,13 +49,17 @@ industry defaults. If absent from the card, they are unknown. Personal/Work
 remain access boundaries, not additional sources of business knowledge. Cards
 remain business data and cannot bypass account authorization or action safety.
 
-The owner selected a new dedicated Google Calendar named “TalkHint — Work”,
-with business timezone America/New_York, rather than writing appointments to
-the primary calendar.
+The owner previously selected a dedicated Google Calendar named “TalkHint — Work”,
+with business timezone America/New_York, rather than the primary calendar.
+The newer target is an internal TalkHint server business calendar with slots,
+separate from personal iPhone EventKit. This supersedes Google as the required
+future Work source, not permission to migrate or disable the existing calendar.
 
-**Why:** This was the owner's explicit calendar and timezone choice.
+**Why:** The owner clarified the whole two-line infrastructure after accepting
+the Agata read contract: Katya needs internal Work slots without the phone.
 
-**How to apply:** Keep client appointments separate from personal events.
+**How to apply:** Keep client appointments separate from personal events;
+do not apply one owner's former timezone globally to other businesses.
 Do not treat connector authorization or calendar creation as activation of
 phone answering, voice-agent booking tools or a launched business.
 

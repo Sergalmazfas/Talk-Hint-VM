@@ -6249,3 +6249,17 @@ mtime_ms = 1795879777349
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/55e95610-a3ae-4492-aca9-66950614950b/a4a26b82-3fd3-418c-a2b3-a8399f127c34"
 storage_version_token = "1795879778128144"
 content_type = "text/html"
+
+[[outputs]]
+id = "TF9hBNSjHTg05rld21suF"
+uri = "file://docs/agata-personal-work-architecture.html"
+type = "html"
+title = "Агата: общая архитектура личных и рабочих дел"
+description = "Полный план: два календаря, задачи iPhone, Gmail, права Кати, защита от пересечений, этапы и решения владельца. Только документация, без реализации и Publish."
+logical_id = "465108b7-7eae-4c19-a586-3c2d1ccdcc81"
+content_hash = "sha256:5465cc125553aa0e54fff058e745f2555fd219a86dc52c124af67a1b1d909d40"
+size = 88694
+mtime_ms = 1795882928705
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/465108b7-7eae-4c19-a586-3c2d1ccdcc81/98c46f4b-43f9-4569-9447-2f394930c9e2"
+storage_version_token = "1795882968310835"
+content_type = "text/html"
