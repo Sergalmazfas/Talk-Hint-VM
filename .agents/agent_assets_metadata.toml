@@ -6277,3 +6277,31 @@ mtime_ms = 1795899471429
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/a5813d74-16eb-4141-a8d0-ee01ade330a8/0fc276e3-ed4f-4642-8345-22103a517ffb"
 storage_version_token = "1795899517530487"
 content_type = "text/html"
+
+[[outputs]]
+id = "c46ti2t0c1ApHgI1SjDNq"
+uri = "file://generated-artifacts/agata-compact-design/review.html"
+type = "html"
+title = "Агата A/B: снимки, правила разговора и карта задержки"
+description = "Открыть обзор на телефоне: светлая/тёмная темы, крупный текст, ограничения и результаты бесплатных проверок. Только дизайн."
+logical_id = "cdc55432-f026-452d-b649-8a4b7723ad57"
+content_hash = "sha256:dc1c4fb05017f2b0ab39f6822f1b6e27d0cf84a8b88a7f6cdfbdf82f6136cc36"
+size = 445016
+mtime_ms = 1795902700847
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/cdc55432-f026-452d-b649-8a4b7723ad57/4bed09a3-312e-40cf-aa58-0e3a1738d4c9"
+storage_version_token = "1795902715997847"
+content_type = "text/html"
+
+[[outputs]]
+id = "oaCrNcat-O5N3WGrCJnO9"
+uri = "file://generated-artifacts/agata-compact-design/TalkHint-Agata-Canvas-review.zip"
+type = "unspecified"
+title = "Компактная Агата — весь этап одним ZIP"
+description = "Два макета, снимки, проверочный протокол, карта задержки, черновик паспорта и исходники sandbox. Без изменения приложения и production."
+logical_id = "dffc4c2c-0aee-4057-80bb-1257017a8d0d"
+content_hash = "sha256:889b5198b30360ab686f24ec050890fc274bfb43c647b46f0c10a3c3b1c8b31e"
+size = 632771
+mtime_ms = 1795902701307
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dffc4c2c-0aee-4057-80bb-1257017a8d0d/4c00dd1a-2214-401a-ad65-5dbd0d2a7111"
+storage_version_token = "1795902716694089"
+content_type = "application/octet-stream"
