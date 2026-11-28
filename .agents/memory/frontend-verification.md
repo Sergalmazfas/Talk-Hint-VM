@@ -59,3 +59,15 @@ An installation reporting success is not proof that a DOM test dependency suppor
 **Why:** A newer DOM package installed successfully but its transitive HTTP library failed before Vitest could start the browser-like worker.
 
 **How to apply:** Check the actual Node version against package engines and lock a compatible maintained major. Do not upgrade the application's runtime merely to add an isolated UI test. Treat a worker-start failure as no test result, not a passing suite.
+
+Passing native assertions do not establish that screenshot attachments show the
+tested screen, correct theme, or every off-screen section.
+
+**Why:** A Mac report found blank Settings attachments and a white dark-mode
+capture despite passing layout tests. Changing the Settings capture from layer
+rendering to drawHierarchy produced usable images; a real light-theme title
+contrast issue then became visible.
+
+**How to apply:** Inspect actual attachments before accepting visual coverage.
+Distinguish capture defects from app defects and assertions from visible
+evidence. Preserve any Mac-only test correction before preparing the next delta.
