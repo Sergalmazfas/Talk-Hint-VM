@@ -6235,3 +6235,17 @@ mtime_ms = 1793925380150
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/954a89ed-9d77-42e7-8c9a-904904b174b8/b28bc274-cc27-4e4a-8003-07fc42ec4f8d"
 storage_version_token = "1795846603070110"
 content_type = "image/png"
+
+[[outputs]]
+id = "N6sAoYHVD4_QO-5srrExR"
+uri = "file://docs/agata-device-read-contract-plan.html"
+type = "html"
+title = "Агата: полный план инструментов и подтверждений"
+description = "Контракт чтения EventKit/Gmail, единое подтверждение, ограничения голоса и 18 будущих сценариев приёмки. Документ, не реализация."
+logical_id = "55e95610-a3ae-4492-aca9-66950614950b"
+content_hash = "sha256:5b7a28aaeea8df71a4a99a72ae41d570b8f8a8a4946c29a80206169f9e7ec46b"
+size = 36318
+mtime_ms = 1795879777349
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/55e95610-a3ae-4492-aca9-66950614950b/a4a26b82-3fd3-418c-a2b3-a8399f127c34"
+storage_version_token = "1795879778128144"
+content_type = "text/html"
