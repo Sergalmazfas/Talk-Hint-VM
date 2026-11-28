@@ -68,6 +68,12 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     res.status(201).json(await svc.agata.create(user, requestId.parse(req.params.id),
       `${req.protocol}://${req.get("host")}`, req.body));
   }));
+  r.post("/agata/recovery", handle(async (req, svc, user, res) => {
+    voiceOwner(req);
+    z.object({}).strict().parse(req.body);
+    if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);
+    res.json(await svc.agata.recover(user));
+  }));
   r.get("/agata/:sessionId", handle(async (req, svc, user, res) => {
     voiceOwner(req);
     if (!svc.agata) throw new ChatError("AGATA_UNAVAILABLE", 503);

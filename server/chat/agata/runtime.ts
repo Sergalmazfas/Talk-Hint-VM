@@ -98,6 +98,29 @@ export class AgataRuntime {
     if (row.call_id && row.state !== "ended") await this.store.settle(row, await this.provider.get(row.call_id));
     return this.status(user, id);
   }
+  // Explicit recovery only: read an existing provider receipt, never create/stop
+  // a call, retry admission, or clear a hold just because the session is old.
+  async recover(user: string) {
+    const row = await this.store.unresolved(user);
+    if (!row) return { state: "ready" };
+    if (!row.call_id) return { state: "review_required" };
+    let call;
+    try { call = await this.provider.get(row.call_id); }
+    catch { throw new ChatError("AGATA_RECOVERY_UNAVAILABLE", 503); }
+    if (call.call_id !== row.call_id || call.agent_id !== row.agent_id || call.call_type !== "web_call")
+      throw new ChatError("AGATA_CALL_SCOPE_REJECTED", 403);
+    if (!["ended", "error", "not_connected"].includes(call.call_status))
+      return { state: "blocked" };
+    const cost = call.call_cost?.combined_cost;
+    if (!Number.isSafeInteger(call.duration_ms) || call.duration_ms < 0 ||
+        typeof cost !== "number" || !Number.isFinite(cost) || cost < 0 ||
+        (row.evidence?.joined === true && row.evidence?.modelBudgetRevision !== 2))
+      return { state: "review_required" };
+    // settle retains conservative model commitments and is serialized with
+    // admission. Recheck afterwards: a concurrent admission must stay blocked.
+    await this.store.settle(row, call);
+    return { state: await this.store.unresolved(user) ? "blocked" : "ready" };
+  }
   async attach(socket: WebSocket, ticket: string, callId: string,
     trace = new AgataWsTrace(undefined, callId)) {
     let row: any;

@@ -17,7 +17,7 @@ function fixture(email: string | null = owner) {
     send: vi.fn().mockResolvedValue({ created: true, message: {}, reply: {} }),
     cancelVoice: vi.fn().mockResolvedValue({ message: {} }),
     confirmPlan: vi.fn().mockResolvedValue({ message: {}, dialed: false }),
-    agata: {},
+    agata: { recover: vi.fn().mockResolvedValue({ state: "ready" }) },
     repo: { one: vi.fn().mockResolvedValue({ id: message }) },
     speech: {
       stream: vi.fn(async (_u, _e, _c, _m, _b, res) => { res.status(204).end(); }),
@@ -38,6 +38,25 @@ function post(app: express.Express, path: string, body = {}) {
 }
 
 describe("Published owner-only voice pilot; all transports are fakes", () => {
+  it("recovery uses server identity, rejects forged selectors, other users and anonymous requests", async () => {
+    const path = "/api/chat-v1/agata/recovery";
+    const {app,svc} = fixture();
+    const response = await post(app,path);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({state:"ready"});
+    expect(svc.agata.recover).toHaveBeenCalledExactlyOnceWith("authenticated-user");
+    svc.agata.recover.mockClear();
+    for (const body of [{userId:"foreign"}, {sessionId:message}, {force:true}])
+      expect((await post(app,path,body)).status).toBe(400);
+    expect(svc.agata.recover).not.toHaveBeenCalled();
+    for (const [email,status] of [[null,401],["other@example.invalid",403]] as const) {
+      const other=fixture(email);
+      expect((await post(other.app,path)).status).toBe(status);
+      expect(other.svc.agata.recover).not.toHaveBeenCalled();
+    }
+    expect((await request(app).post(path).send({})).status).toBe(403);
+    expect(svc.agata.recover).not.toHaveBeenCalled();
+  });
   it("binds Agata consent to its session/card and rejects forged consent fields or non-owners", async () => {
     const {app,svc} = fixture();
     const path = `/api/chat-v1/agata/${message}/confirm`;

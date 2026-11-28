@@ -20,6 +20,10 @@ export class AgataStore {
     if (!row) throw new ChatError("NOT_FOUND", 404);
     return row;
   }
+  async unresolved(user: string) {
+    return (await this.pool.query(`SELECT * FROM chat_agata_sessions
+      WHERE user_id=$1 AND state<>'ended' ORDER BY created_at ASC,id ASC LIMIT 1`, [user])).rows[0];
+  }
   async admit(user: string, conversation: string, request: string, agent: string, language: string, cardConfirmationVersion?: 1) {
     const limit = dailyLimit();
     if (!limit) throw new ChatError("AGATA_BUDGET_NOT_CONFIGURED", 503);
