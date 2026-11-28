@@ -71,3 +71,25 @@ contrast issue then became visible.
 **How to apply:** Inspect actual attachments before accepting visual coverage.
 Distinguish capture defects from app defects and assertions from visible
 evidence. Preserve any Mac-only test correction before preparing the next delta.
+
+A navigation-title screenshot immediately after changing the window theme can
+capture a transient, unreadable title rather than the settled interface.
+
+**Why:** A Mac diagnosis reproduced the missing light Settings title shortly
+after a dark-to-light switch; opening in light mode or allowing the transition
+to settle produced a readable title.
+
+**How to apply:** Establish the intended theme before presenting the screen, or
+wait for the actual theme/render transition before capture. Do not classify a
+single transient screenshot as a confirmed app regression.
+
+Validate the existing Mac checkout by its HEAD ancestry and source delta, not
+by requiring its local branch name to equal the permanent remote branch.
+
+**Why:** The Mac report confirmed the expected code and a clean working copy
+under a differently named local branch; a literal branch-name gate would
+incorrectly block the next handoff.
+
+**How to apply:** Keep fetching the permanent iOS remote branch, require a clean
+copy and fast-forward ancestry, and preserve local work. Do not rename branches
+or replace the checkout just to satisfy a name check.
