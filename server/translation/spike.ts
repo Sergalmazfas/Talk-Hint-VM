@@ -77,10 +77,6 @@ export const SPIKE_PROVIDERS: Record<
     };
   }
 > = {
-  "openai-live-1.1": {
-    label: "GPT-Live-1.1 · Live API · $0.05/min · shared $20 Dev series",
-    capabilities: LIVE_TRANSLATOR_CAPABILITIES,
-  },
   "openai-realtime": {
     label: "Current realtime translator (gpt-realtime)",
     capabilities: {
@@ -100,6 +96,10 @@ export const SPIKE_PROVIDERS: Record<
       turnLifecycle: TRANSLATE_CAPABILITIES.turnLifecycle,
       audioMinutePriceUsd: TRANSLATE_USD_PER_AUDIO_MINUTE,
     },
+  },
+  "openai-live-1.1": {
+    label: "GPT-Live-1.1 · Live API · $0.05/min · shared $20 Dev series",
+    capabilities: LIVE_TRANSLATOR_CAPABILITIES,
   },
 };
 
@@ -728,7 +728,8 @@ function buildSpikePageHtml(): string {
 const TOKEN = ${JSON.stringify(SPIKE_TOKEN)};
 const RATE = ${SAMPLE_RATE};
 let ws=null, ctx=null, workletNode=null, mediaStream=null;
-let playhead=0, running=false, restarting=false;
+let playhead=0, running=false, restarting=false, starting=false, startEpoch=0;
+let pendingConfig=null, stopWaitTimer=null;
 // Continuous-output providers (gpt-realtime-translate) stream audio the whole
 // session INCLUDING silence between phrases. Gating the mic on "any queued
 // playback" therefore gates it FOREVER (the Run: «он вообще не реагирует»).
@@ -908,7 +909,9 @@ function onMsg(ev){
     renderMetrics(); return;
   }
   if(m.type==='stopped'){
-    try{ws&&ws.close();}catch{} ws=null;
+    clearTimeout(stopWaitTimer); stopWaitTimer=null;
+    const socket=ws;ws=null;try{socket&&socket.close();}catch{}
+    pendingConfig=null; setControlsLocked(false);
     startBtn.disabled=false; renderMetrics(); return;
   }
   if(m.type==='audio'){ logEv({type:'translated_audio', responseId:m.responseId||null, bytes:m.data?m.data.length:0}); playChunk(m.data); return; }
@@ -1106,12 +1109,19 @@ document.getElementById('exportBtn').onclick=()=>{
 
 function controlsMsg(){
   return { type:'start',
-    consent:document.getElementById('providerSel').value==='openai-live-1.1',
+    consent:false,
     provider:document.getElementById('providerSel').value,
     direction:document.getElementById('directionSel').value,
     inputLang:document.getElementById('inLang').value,
     outputLang:document.getElementById('outLang').value,
     voice:document.getElementById('voiceSel').value };
+}
+
+function setControlsLocked(locked){
+  for(const id of ['providerSel','directionSel','inLang','outLang','voiceSel']){
+    document.getElementById(id).disabled=locked;
+  }
+  if(!locked) syncProviderControls();
 }
 
 // Capabilities-aware controls (task #286): gpt-realtime-translate has NO
@@ -1136,33 +1146,71 @@ function syncProviderControls(){
 }
 
 async function start(){
+  if(starting||running||ws) return;
+  // Read every selector exactly once, before the first await. Consent belongs
+  // to THIS snapshot, never to a later mutable provider selector.
+  const selected=Object.freeze(controlsMsg());
+  const epoch=++startEpoch, current=()=>epoch===startEpoch;
+  starting=true; pendingConfig=selected;
   startBtn.disabled=true;
+  stopBtn.disabled=false;
+  setControlsLocked(true);
   try{
     if(sessionConfig) archiveCurrentRun('manual new run');
-    if(document.getElementById('providerSel').value==='openai-live-1.1'){
+    let liveConsent=false;
+    if(selected.provider==='openai-live-1.1'){
       const r=await fetch('/translator-spike/live-budget');
+      if(!current())return;
       if(!r.ok)throw new Error('Live budget unavailable');
       const b=await r.json();
-      if(!confirm('Paid GPT-Live-1.1: $0.05/min, max 5 minutes. Shared Dev series $20; remaining $'+(b.remainingMicroUsd/1e6).toFixed(2)+'. Unknown usage blocks the next run. Start?')){startBtn.disabled=false;return;}
+      if(!current())return;
+      if(b.remainingMicroUsd<500000||!b.runs||Object.values(b.runs).some(r=>r.state!=='settled')){
+        throw new Error('Live budget blocked: active or UNKNOWN usage, or insufficient remaining budget. No retry.');
+      }
+      liveConsent=confirm('Paid GPT-Live-1.1: $0.05/min, max 5 minutes. Shared Dev series $20; remaining $'+(b.remainingMicroUsd/1e6).toFixed(2)+
+        '. Mode '+selected.direction+', input '+selected.inputLang+', output '+selected.outputLang+', voice '+selected.voice+
+        '. Unknown usage blocks the next run. Start?');
+      if(!liveConsent){stopAll('Live confirmation declined');return;}
     }
-    mediaStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true}});
-    ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:RATE});
-    await ctx.resume();
+    const startRequest=Object.freeze({...selected,consent:liveConsent});
+    pendingConfig=startRequest;
+    const captured=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true}});
+    if(!current()){captured.getTracks().forEach(t=>t.stop());return;}
+    mediaStream=captured;
+    const context=new (window.AudioContext||window.webkitAudioContext)({sampleRate:RATE});
+    ctx=context;
+    await context.resume();
+    if(!current())return;
     const blobUrl=URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'}));
-    await ctx.audioWorklet.addModule(blobUrl);
-    const srcNode=ctx.createMediaStreamSource(mediaStream);
+    try{await context.audioWorklet.addModule(blobUrl);}finally{URL.revokeObjectURL(blobUrl);}
+    if(!current())return;
+    const srcNode=context.createMediaStreamSource(captured);
     workletNode=new AudioWorkletNode(ctx,'capture-processor');
     srcNode.connect(workletNode);
     const proto=location.protocol==='https:'?'wss:':'ws:';
     const ticketResponse=await fetch('/api/admin/websocket-ticket',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    if(!current())return;
     if(!ticketResponse.ok)throw new Error('Administrator session required');
     const adminTicket=(await ticketResponse.json()).ticket;
-    ws=new WebSocket(proto+'//'+location.host+'/translator-spike-stream?token='+encodeURIComponent(TOKEN)+'&adminTicket='+encodeURIComponent(adminTicket));
-    ws.binaryType='arraybuffer';
-    ws.onopen=()=>{ ws.send(JSON.stringify(controlsMsg())); setStatus('connecting to provider…'); if(!sessionStartTs) sessionStartTs=Date.now(); };
-    ws.onmessage=onMsg;
-    ws.onclose=()=>{ if(running&&!restarting) stopAll('connection closed'); };
-    ws.onerror=()=>{ addLine('err','⚠ websocket error'); };
+    if(!current())return;
+    const socket=new WebSocket(proto+'//'+location.host+'/translator-spike-stream?token='+encodeURIComponent(TOKEN)+'&adminTicket='+encodeURIComponent(adminTicket));
+    ws=socket;
+    socket.binaryType='arraybuffer';
+    socket.onopen=()=>{
+      if(!current()||ws!==socket||socket.readyState!==1)return;
+      socket.send(JSON.stringify(startRequest));
+      starting=false;running=true;
+      setControlsLocked(startRequest.provider==='openai-live-1.1');
+      setStatus('connecting to provider…'); if(!sessionStartTs) sessionStartTs=Date.now();
+    };
+    socket.onmessage=event=>{if(ws===socket)onMsg(event);};
+    socket.onclose=()=>{
+      if(ws!==socket)return;
+      ws=null;
+      stopAll(startRequest.provider==='openai-live-1.1'
+        ? 'connection closed; final Live usage may be UNKNOWN; no automatic retry' : 'connection closed');
+    };
+    socket.onerror=()=>{if(ws===socket)addLine('err','⚠ websocket error');};
     workletNode.port.onmessage=(e)=>{
       const now=Date.now();
       // Half-duplex gate: never send mic audio while our own translation is
@@ -1190,28 +1238,49 @@ async function start(){
         else if(action==='silence'){ ws.send(new ArrayBuffer(e.data.byteLength)); }
       }
     };
-    running=true; stopBtn.disabled=false; playhead=0; voicedPlayhead=0;
+    stopBtn.disabled=false; playhead=0; voicedPlayhead=0;
   }catch(e){
-    addLine('err','⚠ '+e.message); startBtn.disabled=false;
+    if(!current())return;
+    addLine('err','⚠ '+e.message); stopAll('startup failed');
   }
 }
 
 function stopAll(reason){
-  const live=sessionConfig&&sessionConfig.provider==='openai-live-1.1';
-  running=false;
-  try{ ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'stop'})); }catch{}
-  if(!live){try{ ws&&ws.close(); }catch{} ws=null;}
+  const live=(sessionConfig||pendingConfig)?.provider==='openai-live-1.1';
+  ++startEpoch;starting=false;running=false;
+  clearTimeout(stopWaitTimer);stopWaitTimer=null;
+  const socket=ws, wait=!!(live&&socket&&socket.readyState===1);
+  try{socket&&socket.readyState===1&&socket.send(JSON.stringify({type:'stop'}));}catch{}
+  if(!wait){ws=null;try{socket&&socket.close();}catch{} pendingConfig=null;}
+  else stopWaitTimer=setTimeout(()=>{
+    if(ws!==socket)return;
+    ws=null;pendingConfig=null;
+    try{socket.close();}catch{}
+    setControlsLocked(false);startBtn.disabled=false;
+    setStatus('stopped; final Live usage UNKNOWN. No automatic retry; server budget remains authoritative.');
+  },7000);
   try{ workletNode&&workletNode.disconnect(); }catch{}
+  workletNode=null;
   try{ mediaStream&&mediaStream.getTracks().forEach(t=>t.stop()); }catch{}
+  mediaStream=null;
   try{ ctx&&ctx.close(); }catch{} ctx=null;
   setStatus('stopped'+(reason?' ('+reason+')':''));
-  startBtn.disabled=!!(live&&ws); stopBtn.disabled=true;
+  setControlsLocked(wait);
+  startBtn.disabled=wait; stopBtn.disabled=true;
   renderMetrics();
 }
 
 // Changing an experimental control while live = clean restart with the new
 // config (spec: switching controls must never break the session).
 async function restartWithControls(){
+  if(starting){
+    if(pendingConfig){
+      for(const [id,key] of [['providerSel','provider'],['directionSel','direction'],['inLang','inputLang'],['outLang','outputLang'],['voiceSel','voice']]){
+        document.getElementById(id).value=pendingConfig[key];
+      }
+    }
+    setControlsLocked(true);return;
+  }
   if(!running) return;
   if((sessionConfig&&sessionConfig.provider==='openai-live-1.1')||document.getElementById('providerSel').value==='openai-live-1.1'){
     addLine('cx','Stop Live first; choose settings and press Start explicitly. No automatic paid restart.');
@@ -1224,6 +1293,10 @@ async function restartWithControls(){
   renderMetrics(); renderCancellations();
   await new Promise(r=>setTimeout(r,300));
   restarting=false;
+  if(document.getElementById('providerSel').value==='openai-live-1.1'){
+    addLine('cx','Live requires explicit Start and confirmation. No automatic paid restart.');
+    return;
+  }
   start();
 }
 document.getElementById('inLang').onchange=restartWithControls;

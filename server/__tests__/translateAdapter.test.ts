@@ -189,6 +189,7 @@ describe("capabilities + stand controls (task #286)", () => {
     expect(sanitizeSpikeControls({ provider: "evil" }).provider).toBe("openai-realtime");
     expect(sanitizeSpikeControls({}).provider).toBe("openai-realtime");
     expect(Object.keys(SPIKE_PROVIDERS).sort()).toEqual([
+      "openai-live-1.1",
       "openai-realtime",
       "openai-realtime-translate",
     ]);

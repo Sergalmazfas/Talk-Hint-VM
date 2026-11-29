@@ -67,6 +67,8 @@ npx vitest run \
   server/secretaryLab/openAIRealtime.test.ts \
   server/secretaryLab/routes.test.ts \
   server/translation/liveSpikeSelection.test.ts \
+  server/translation/liveSpikeUiLifecycle.test.ts \
+  server/__tests__/translateAdapter.test.ts \
   server/__tests__/translatorSpike.test.ts \
   server/__tests__/translatorForensics.test.ts \
   client/src/lib/secretary-lab-modes.test.ts \
@@ -75,9 +77,15 @@ npm run check
 npx vite build --outDir ../generated-artifacts/live-candidate-client
 ```
 
-Результат: **156 тестов в 12 файлах прошли**, TypeScript без ошибок,
-Vite-сборка клиента прошла (есть предупреждение о размере существующего bundle).
-Это целевая проверка задачи, не новый полный прогон всего репозитория.
+Бесплатная проверка включает сетевые моки и выполнение настоящего встроенного
+скрипта страницы в изолированном JS-окружении с заглушками DOM и API: смену модели во время
+ожидания микрофона/AudioContext/билета/WebSocket, отказ от подтверждения,
+Stop до подключения, неожиданный разрыв, потерю terminal ACK и поздние сообщения.
+Снимок настроек фиксируется **до первого await**, подтверждение привязано к нему;
+закрытый сокет не удерживает кнопки навсегда. Реальных API-запросов здесь нет.
+
+TypeScript и Vite-сборка клиента проверены (есть предупреждение о размере
+существующего bundle). Это не визуальная проверка на физическом iPhone.
 
 Проверены сетевые моки, запрет production, exact-model ACK, выбор и defaults,
 остановка, неизвестный расход, бюджет, экспорт без выдуманных VAD/ID,

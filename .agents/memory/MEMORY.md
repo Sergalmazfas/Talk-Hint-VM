@@ -94,6 +94,7 @@
 - [Internal project model](project-model-direction.md) — TalkHint planning, not a universal builder; separate client examples, hypotheses, decisions and implementation.
 - [Product passport baseline](product-passport-baseline.md) — dated owner confirmation: Translator, Copilot and one Katya; no built-in email chat; «линк» is unresolved.
 - [Frontend verification](frontend-verification.md) — isolated bundlers can differ from Vite; keep auth intact and distinguish fixture checks from signed-in UI verification.
+- [Согласие на платный Dev-запуск](dev-paid-start-consent.md) — снимок до первого await; позднее чтение селектора не подтверждение; разрыв не разрешает автоматический повтор.
 - [Полный Vitest по шардам](large-vitest-suite.md) — последовательные шарды вместо тайм-аута; один снимок, полное покрытие файлов, штатные skip отдельно.
 - [Тесты и provenance I/O](test-provenance-boundary.md) — unit-тест ошибок БД не должен запускать реальный Git; stamp версии проверяется отдельно.
 - [GitHub workflow permissions](github-workflow-permissions.md) — generic PUSH_REJECTED can mask missing OAuth workflow scope; dry-run success does not verify server acceptance.
