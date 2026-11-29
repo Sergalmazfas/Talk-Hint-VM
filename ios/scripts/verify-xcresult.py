@@ -197,7 +197,7 @@ REQUIRED_TESTS = {
         "testRealKeychainCanStoreReadAndDeleteSessionToken",
     ),
     "InCallCaptionTests": (
-        "testPrepareOpeningShowsOnSmallScreenAndTogglesCollapse",
+        "testPrepareOpeningUsesOnlyBottomBannerAndTranslationStaysCollapsed",
         "testGuestAndOwnerLiveCardsAreIndependent",
         "testReconnectIndicatorAcrossFullRetryCycle",
         "testManualReconnectButtonReArmsStreamAfterTerminalFailure",
