@@ -17,6 +17,12 @@ export interface LabTurn {
   interrupted?: boolean;
 }
 export interface LabReport {
+  requestedModel?: string;
+  actualModel?: string | null;
+  protocol?: "live" | "realtime";
+  upstreamTransport?: "websocket" | "webrtc";
+  settings?: object;
+  measurementBoundary?: string;
   tariffSnapshot?: LabTariffSnapshot;
   cost?: LabRunCost;
   realtimeUsage?: import("../../shared/secretaryLabCost").LabRealtimeUsage;
@@ -50,7 +56,9 @@ export interface LabDependencies {
   now?: () => number;
   onEnd?(report: LabReport): void;
   openAI?: {
-    isAvailable(): Promise<boolean>;
+    allowRealtimeSelection?: boolean;
+    configuration?(owner: string, instruction: string, model: string): object;
+    isAvailable(model?: string): Promise<boolean>;
     create(owner: string, instruction: string, callbacks: LabRealtimeCallbacks): LabRealtimeConnection;
   };
 }
@@ -122,6 +130,15 @@ export class SecretaryLab {
   private attempts = new Map<string, number[]>();
   private now: () => number;
   constructor(private deps: LabDependencies) { this.now = deps.now ?? Date.now; }
+  protected setModel(id: string, model: string, settings?: object) {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    s.report.model = model; s.report.requestedModel = model; s.report.actualModel = null;
+    s.report.protocol = "live";
+    s.report.upstreamTransport = "websocket";
+    s.report.settings = settings;
+    s.report.measurementBoundary = "Server output audio receipt, not browser playback; Live has no VAD/turn-end events.";
+  }
   sweep() { this.prune(); }
   private prune() {
     const now = this.now();
@@ -176,7 +193,11 @@ export class SecretaryLab {
     if (typeof input.instruction !== "string" || input.instruction.trim().length < 8 || input.instruction.length > 4000) {
       fail(400, "Instruction must contain 8–4000 characters");
     }
-    if (Object.keys(input).some(key => !["instruction", "voiceProvider", "consent"].includes(key))) {
+    if (input.model !== undefined && !(input.voiceProvider === "openai" &&
+        this.deps.openAI?.allowRealtimeSelection && input.model === "gpt-realtime-2.1")) {
+      fail(400, "Unsupported lab model; no fallback");
+    }
+    if (Object.keys(input).some(key => !["instruction", "voiceProvider", "consent", "model"].includes(key))) {
       fail(400, "Only a lab instruction and voice selection are accepted; no telephone parameters");
     }
     if (Array.from(this.sessions.values()).some(s => s.owner === owner && s.report.status !== "ended")) {
@@ -195,22 +216,28 @@ export class SecretaryLab {
       context: null,
       report: { id, status: "awaiting_connection", createdAt: new Date(now).toISOString(), tariffSnapshot: captureLabTariff(),
         instruction: input.instruction.trim(), voiceProvider: input.voiceProvider, turns: [], events: [],
-        model: input.voiceProvider === "openai" ? LAB_REALTIME_MODEL : process.env.SECRETARY_REALTIME_MODEL || "gpt-realtime",
+        model: input.model ?? (input.voiceProvider === "openai" ? LAB_REALTIME_MODEL : process.env.SECRETARY_REALTIME_MODEL || "gpt-realtime"),
+        requestedModel: input.model ?? (input.voiceProvider === "openai" ? LAB_REALTIME_MODEL : process.env.SECRETARY_REALTIME_MODEL || "gpt-realtime"),
+        actualModel: null,
+        protocol: input.model === "gpt-realtime-2.1" ? "realtime" : input.voiceProvider === "openai" ? "live" : undefined,
+        upstreamTransport: input.voiceProvider === "openai" ? input.model === "gpt-realtime-2.1" ? "webrtc" : "websocket" : undefined,
+        settings: input.voiceProvider === "openai"
+          ? this.deps.openAI?.configuration?.(owner, input.instruction.trim(), input.model ?? LAB_REALTIME_MODEL) : undefined,
         voice: input.voiceProvider === "openai" ? LAB_REALTIME_VOICE : `Owner-linked ${input.voiceProvider} voice`,
-        transport: "simulated_twilio", modelVerified: false,
+        transport: input.model === "gpt-realtime-2.1" ? "webrtc" : "simulated_twilio", modelVerified: false,
         metrics: { guestTurns: 0, secretaryTurns: 0 } },
     };
     this.sessions.set(id, s);
     try {
       if (input.voiceProvider === "openai") {
-        if (!this.deps.openAI || !await this.deps.openAI.isAvailable()) throw new Error("Exact OpenAI model unavailable");
+        if (!this.deps.openAI || !await this.deps.openAI.isAvailable(s.report.model)) throw new Error("Exact OpenAI model unavailable");
       } else s.context = { ...await this.deps.context(owner, input.voiceProvider), instruction: s.report.instruction };
       if(input.voiceProvider==="openai")s.context={
         ...await this.deps.context(owner,"openai"),voiceProvider:"openai",cloneVoiceId:"",instruction:s.report.instruction,
       };
     } catch {
       this.sessions.delete(id);
-      fail(409, input.voiceProvider === "openai" ? "Exact GPT-Live 1 / gpt-6.1-sol is unavailable in this Dev environment; no fallback"
+      fail(409, input.voiceProvider === "openai" ? `Exact ${s.report.requestedModel} is unavailable in this Dev environment; no fallback`
         : "The selected owner voice or OpenAI service is unavailable; configure it in Voice Lab");
     }
     if (s.report.status === "ended") fail(409, "Lab session was cancelled");
@@ -236,7 +263,7 @@ export class SecretaryLab {
         s.realtime = this.deps.openAI!.create(s.owner, s.report.instruction, {
           ready: (model, voice) => {
             if (s.report.status === "ended") return;
-            s.report.model = model; s.report.voice = voice; s.report.modelVerified = true;
+            s.report.model = model; s.report.actualModel = model; s.report.voice = voice; s.report.modelVerified = true;
             s.report.audioConnectedAt ??= new Date(this.now()).toISOString();
             s.send?.({ type: "ready", model, voice, transport: "webrtc" });
           },
@@ -292,7 +319,8 @@ export class SecretaryLab {
           if (s.report.status === "ended") return;
           this.event(s, event);
           if (event === "realtime_ready") {
-            s.inputReady = true;s.report.modelVerified=s.report.voiceProvider==="openai";
+             s.inputReady = true;s.report.modelVerified=s.report.voiceProvider==="openai";
+             if (s.report.modelVerified) s.report.actualModel = s.report.model;
             s.send?.({ type: "ready",model:s.report.model,voice:s.report.voice,transport:s.report.transport,modelVerified:s.report.modelVerified });
           }
           const state = event === "tts_received" ? "speaking"

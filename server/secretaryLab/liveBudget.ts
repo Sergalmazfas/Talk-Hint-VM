@@ -52,3 +52,4 @@ export class LiveBudget {
     });
   }
 }
+export const devLiveBudget = new LiveBudget();

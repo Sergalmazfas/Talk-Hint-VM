@@ -7,7 +7,7 @@ import { isLabClientStopReason, type SecretaryLab } from "./service";
 export function registerSecretaryLabRoutes(
   app: Express,
   lab: SecretaryLab,
-  readiness: (owner: string) => Promise<unknown>,
+  readiness: (owner: string, model?: string) => Promise<unknown>,
   base = "/api/admin/secretary-lab",
 ) {
   app.use(base, requireBenchmarkAdmin, express.json({ limit: "32kb" }), (_req, res, next) => {
@@ -19,7 +19,7 @@ export function registerSecretaryLabRoutes(
       .json({ error: status ? (e as Error).message : "Secretary Lab is unavailable" });
   };
   app.get(base, async (req, res) => {
-    try { res.json(await readiness(req.user!.id)); } catch (e) { error(res, e); }
+    try { res.json(await readiness(req.user!.id, typeof req.query.model === "string" ? req.query.model : undefined)); } catch (e) { error(res, e); }
   });
   app.post(`${base}/sessions`, async (req, res) => {
     try { res.status(201).json(await lab.create(req.user!.id, req.body)); } catch (e) { error(res, e); }

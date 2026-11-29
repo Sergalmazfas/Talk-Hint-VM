@@ -17,6 +17,12 @@ export interface LabEvent {
 }
 
 export interface LabReport {
+  requestedModel?: string;
+  actualModel?: string | null;
+  protocol?: "live" | "realtime";
+  upstreamTransport?: "websocket" | "webrtc";
+  settings?: object;
+  measurementBoundary?: string;
   cost?: import("@shared/secretaryLabCost").LabRunCost;
   id: string;
   status: LabStatus;

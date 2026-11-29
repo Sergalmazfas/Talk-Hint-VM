@@ -84,6 +84,7 @@ export default function SecretaryLab() {
   const [retellBusy, setRetellBusy] = useState(false);
   const [uncertainStop, setUncertainStop] = useState(false);
   const [provider, setProvider] = useState<VoiceProvider>("openai");
+  const [gptModel, setGptModel] = useState("gpt-live-1");
   const [paidConsent, setPaidConsent] = useState(false);
   const [pending, setPending] = useState(false);
   const [active, setActive] = useState<LabReport | null>(null);
@@ -97,7 +98,8 @@ export default function SecretaryLab() {
   const [rating, setRating] = useState("");
   const [socketConnected, setSocketConnected] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const labApi = stand === "live-engine" ? liveEngineApi : GPT_LAB_API;
+  const usesLiveBench = stand === "live-engine" || (stand === "gpt" && gptModel === "gpt-live-1.1");
+  const labApi = usesLiveBench ? liveEngineApi : GPT_LAB_API;
   const snapshotRequestRef = useRef(0);
   const socketRef = useRef<WebSocket | null>(null);
   const rtcRef = useRef<LabRtcController | null>(null);
@@ -148,7 +150,7 @@ export default function SecretaryLab() {
         return;
       }
       const next = chooseSecretaryStand(stand, secretaryStand(window.location.search), standBusy);
-      if (next !== stand) resetStandData();
+      if (next !== stand) { resetStandData(); setGptModel("gpt-live-1"); }
       setStand(next);
     };
     window.addEventListener("popstate", syncStand);
@@ -159,6 +161,7 @@ export default function SecretaryLab() {
     const selected = chooseSecretaryStand(stand, next, standBusy);
     if (selected === stand) return;
     resetStandData();
+    setGptModel("gpt-live-1");
     setStand(selected);
     setLocation(secretaryStandPath(selected));
   };
@@ -168,7 +171,7 @@ export default function SecretaryLab() {
     const requestId = ++snapshotRequestRef.current;
     setLoading(true); setLoadError(""); setDenied(false);
     try {
-      const result = await labRequest<SecretaryLabSnapshot>(labApi, token);
+      const result = await labRequest<SecretaryLabSnapshot>(`${labApi}?model=${encodeURIComponent(gptModel)}`, token);
       if (requestId !== snapshotRequestRef.current) return;
       setSnapshot(result);
       setProvider("openai");
@@ -180,7 +183,7 @@ export default function SecretaryLab() {
     } finally {
       if (requestId === snapshotRequestRef.current) setLoading(false);
     }
-  }, [labApi, token]);
+  }, [labApi, token, gptModel]);
 
   useEffect(() => {
     resetStandData();
@@ -376,7 +379,8 @@ export default function SecretaryLab() {
       createAttempted = true;
       const created = await labRequest<{ id: string; ticket: string; socketPath: string; report: LabReport }>(`${labApi}/sessions`, token, {
         method: "POST",
-        body: JSON.stringify({ instruction: instruction.trim(), voiceProvider: provider, consent: true }),
+        body: JSON.stringify({ instruction: instruction.trim(), voiceProvider: provider, consent: true,
+          ...(provider === "openai" && (usesLiveBench || gptModel === "gpt-realtime-2.1") ? { model: gptModel } : {}) }),
       });
       createdId = created.id;
       if (stand === "live-engine" && created.report.transport !== "simulated_twilio") {
@@ -457,6 +461,7 @@ export default function SecretaryLab() {
         } else if (message.type === "metrics" && provider === "openai") {
           updateReport(old => ({ ...old, metrics: { ...message.metrics } }));
         } else if (message.type === "ready") {
+          updateReport(old => ({ ...old, actualModel: message.model ?? null }));
           if (!context || context.state !== "running") {
             setError("Аудиоконтекст не работает. Сессия остановлена, чтобы не терять звук.");
             void stopServer(false, "audio_suspended");
@@ -475,7 +480,7 @@ export default function SecretaryLab() {
           }
           setSocketConnected(true);
           setLiveState("listening");
-          if(provider==="openai"&&(message.model!=="gpt-live-1"||message.voice!=="marin"||message.modelVerified!==true)){
+          if(provider==="openai"&&(message.model!==gptModel||message.voice!=="marin"||message.modelVerified!==true)){
             setError("GPT-Live 1 и Marin не подтверждены сервером. Автоматической подмены нет.");
             void stopServer(false,"client_error");return;
           }
@@ -757,6 +762,17 @@ export default function SecretaryLab() {
           <Card className="control-card">
             <CardHeader className="card-heading"><div><p className="eyebrow">01 / РАЗГОВОР</p><CardTitle>Настроить сессию</CardTitle></div><span className={`state-pill ${active ? "is-live" : ""}`}><i />{active ? "СЕССИЯ АКТИВНА" : "ГОТОВ К ЗАПУСКУ"}</span></CardHeader>
             <CardContent className="control-content">
+              <label className="field-label" htmlFor="gpt-lab-model">Модель одной Dev-сессии</label>
+              <select id="gpt-lab-model" value={gptModel} disabled={standBusy} onChange={event => {
+                setGptModel(event.target.value); setPaidConsent(false); resetStandData();
+              }}>
+                <option value="gpt-live-1">gpt-live-1 · Live API · прежний выбор</option>
+                {import.meta.env.DEV && <option value="gpt-live-1.1">gpt-live-1.1 · Live API · отдельный кандидат</option>}
+                {stand === "gpt" && <option value="gpt-realtime-2.1">gpt-realtime-2.1 · Realtime / WebRTC</option>}
+              </select>
+              <p className="provider-disclaimer">{gptModel === "gpt-live-1.1"
+                ? "Только голос + компактный C, без backend и действий. $0.05/мин; максимум 5 минут. Общая с Live-стендом и переводчиком серия $20; неизвестный расход блокирует новый запуск. Без автоматических повторов."
+                : "Прежняя модель, голос Marin и отдельный маршрут сохранены. Realtime не является псевдонимом Live."}</p>
               <label className="field-label" htmlFor="lab-instruction">Инструкция секретарю</label>
               <Textarea id="lab-instruction" value={instruction} onChange={(event) => setInstruction(event.target.value)} disabled={!!active || pending} className="instruction-input" maxLength={1600} />
               <div className="field-foot"><span>На английском языке · до 1 600 символов</span><span>{instruction.length}/1600</span></div>
@@ -776,7 +792,7 @@ export default function SecretaryLab() {
                   })}
                 </div>
                 {snapshot?.providers.openai?.reason && <p className="provider-disclaimer">OpenAI доступность: {snapshot.providers.openai.reason}</p>}
-                {provider === "openai" && stand !== "live-engine" && <p className="provider-disclaimer">Marin — встроенный голос OpenAI, не клон. Микрофон → TalkHint → GPT-Live 1; обработка gpt-6.1-sol. Та же голосовая ветка, что у телефонного Secretary, но без набора номера и без ElevenLabs/Cartesia.</p>}
+                {provider === "openai" && <p className="provider-disclaimer">Marin — встроенный голос OpenAI, не клон. Выбрано: {gptModel}. {usesLiveBench ? "Live API · компактный C · без backend и действий." : gptModel === "gpt-realtime-2.1" ? "Realtime API · browser WebRTC · отдельный маршрут." : "Прежний Live API + gpt-6.1-sol через TalkHint."} Телефонного набора и автозаписи аудио нет.</p>}
                 {provider === "openai" && stand !== "live-engine" && <p className="provider-disclaimer">Экспериментальный Dev-режим. Доступность модели не означает проверку полного разговора на вашем iPhone. При блокировке звука или соединения появится ошибка; другой провайдер автоматически не включается.</p>}
                 {provider !== "openai" && snapshot?.providers[provider]?.source === "linked_existing" && <p className="provider-disclaimer">Связанный голосовой ID не подтверждает, что провайдер использует именно клон Secretary.</p>}
                 <label className={`consent-row ${!providerReady ? "muted" : ""}`}><input type="checkbox" checked={paidConsent} onChange={(event) => setPaidConsent(event.target.checked)} disabled={!!active || pending || !providerReady} /><span>Я понимаю, что разговор может использовать платные услуги AI и генерации голоса.</span></label>
@@ -831,11 +847,11 @@ export default function SecretaryLab() {
               <div className="metric"><span>Реплики секретаря</span><b>{(active ?? visibleReport)?.metrics.secretaryTurns ?? 0}</b></div>
               <div className="metric"><span>Первое аудио · планирование</span><b>{formatMs((active ?? visibleReport)?.metrics.firstAudioMs)}</b></div>
               <div className="metric"><span>Реплика → аудио, если измерено</span><b>{formatMs((active ?? visibleReport)?.metrics.lastTurnToAudioMs)}</b></div>
-                <div className="model-note"><span>ФАКТИЧЕСКАЯ МОДЕЛЬ</span><b>{(active ?? visibleReport)?.model ?? (provider === "openai" ? snapshot?.providers.openai?.model : snapshot?.models.realtime) ?? "—"}</b><span>ГОЛОС / ТРАНСПОРТ</span><b>{(active ?? visibleReport)?.voice ?? (provider === "openai" ? snapshot?.providers.openai?.voice : "—")} · {(active ?? visibleReport)?.transport ?? (provider === "openai" ? stand === "live-engine" ? "simulated_twilio" : "webrtc" : "—")}</b><span>РЕЧЬ · STT</span><b>{snapshot?.models.stt ?? "—"}</b></div>
+                <div className="model-note"><span>ЗАПРОШЕННАЯ / ФАКТИЧЕСКАЯ МОДЕЛЬ</span><b>{(active ?? visibleReport)?.requestedModel ?? gptModel} / {(active ?? visibleReport)?.actualModel ?? "ещё не подтверждена"}</b><span>ГОЛОС / ТРАНСПОРТ</span><b>{(active ?? visibleReport)?.voice ?? "marin"} · {(active ?? visibleReport)?.transport ?? (gptModel === "gpt-realtime-2.1" ? "webrtc" : "simulated_twilio")} · {gptModel === "gpt-realtime-2.1" ? "Realtime API" : "Live API"}</b><span>ГРАНИЦА ЗАМЕРА</span><b>{(active ?? visibleReport)?.measurementBoundary ?? "Получение аудио сервером — не момент, когда пользователь услышал ответ."}</b></div>
             </CardContent>
           </Card>
 
-          {stand === "live-engine" && <Card className="telemetry-card">
+          {usesLiveBench && <Card className="telemetry-card">
             <CardHeader className="card-heading"><div><p className="eyebrow">ОТДЕЛЬНЫЙ ЛИМИТ</p><CardTitle>Бюджет GPT-Live + C</CardTitle></div></CardHeader>
             <CardContent>
               <div className="metric"><span>Общий бюджет</span><b>{formatUsd(20)}</b></div>

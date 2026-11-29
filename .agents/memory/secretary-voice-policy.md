@@ -41,6 +41,20 @@ The owner superseded the earlier five-minute choice on 2026-10-29: telephone Sec
 
 **How to apply:** Do not promise indefinite IVR waiting. Explain the ten-minute boundary; a longer call limit needs a new owner decision. Browser-only benches keep their independent limits. Server-only menu assistance must not be described as a native iOS text-input action or as verified push delivery without testing those paths.
 
+## Dev Live comparison boundary
+
+The owner separately authorized a new native Live candidate on the Secretary
+and Translator Dev benches. This is not approval to replace the telephone
+Secretary, resume the rejected incoming candidate, publish, run a paid probe,
+or choose a winner without listening.
+
+**Why:** the owner explicitly limited the comparison to manual, budgeted Dev
+sessions and free mocked verification.
+
+**How to apply:** retain the existing defaults and telephone choices. Treat
+access checks, mock events and a successful build as preparation, not proof of
+spoken quality or latency. Paid listening remains the owner's separate action.
+
 ## Provider evidence boundaries
 
 Retell call history with `basic_attributes_only` may expose only call metadata, not a transcript, word timings or a model/tool trace. `user_hangup` on a SIP phone call is not proof that the owner pressed End or that a remote IVR timed out.

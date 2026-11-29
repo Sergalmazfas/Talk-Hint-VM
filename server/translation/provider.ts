@@ -12,6 +12,8 @@ export interface AudioFormat {
 }
 
 export interface RealtimeTranslationConfig {
+  /** Bench teardown may cancel an in-flight provider handshake. */
+  signal?: AbortSignal;
   /** Copilot-only instruction-to-spoken-reply prompt; omitted for Translator. */
   instructionsOverride?: string;
   /**
@@ -98,6 +100,9 @@ export type InvariantViolationCode =
   | "OUTPUT_AFTER_RESPONSE_DONE";
 
 export type TranslationEvent =
+  | { type: "session_usage"; requestedModel: string; actualModel: string | null;
+      protocol: "live"; transport: "websocket"; voice: string; settings: object;
+      usageSeconds: number | null; rateUsdPerMinute: number; estimatedCostUsd: number | null; measurementBoundary: string }
   | { type: "ready"; provider: string; model: string; voice?: string; instructions: string }
   | { type: "speech_started"; ts: number }
   | { type: "speech_stopped"; ts: number }
@@ -107,8 +112,8 @@ export type TranslationEvent =
   | { type: "response_created"; ts: number; responseId?: string; sourceItemId?: string }
   /** Translated audio chunk in the configured outputFormat, base64. */
   | { type: "translated_audio"; base64: string; responseId?: string }
-  | { type: "source_transcript"; text: string; itemId?: string }
-  | { type: "translated_transcript_delta"; text: string; responseId?: string }
+  | { type: "source_transcript"; text: string; itemId?: string; startMs?: number; endMs?: number }
+  | { type: "translated_transcript_delta"; text: string; responseId?: string; startMs?: number; endMs?: number }
   | { type: "translated_transcript_done"; text: string; responseId?: string }
   | { type: "turn_completed"; metrics: TranslationTurnMetrics }
   /** A response was cancelled by the provider (forensic evidence, not fatal). */

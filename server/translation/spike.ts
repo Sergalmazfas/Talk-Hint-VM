@@ -29,6 +29,8 @@ import type { Express } from "express";
 import type WebSocket from "ws";
 import { tlog as log } from "./logger";
 import { openaiRealtimeTranslationProvider } from "./openaiRealtimeTranslator";
+import { openaiLiveTranslationProvider, LIVE_TRANSLATOR_CAPABILITIES } from "./openaiLiveTranslator";
+import { devLiveBudget } from "../secretaryLab/liveBudget";
 import {
   openaiRealtimeTranslateProvider,
   TRANSLATE_CAPABILITIES,
@@ -75,6 +77,10 @@ export const SPIKE_PROVIDERS: Record<
     };
   }
 > = {
+  "openai-live-1.1": {
+    label: "GPT-Live-1.1 · Live API · $0.05/min · shared $20 Dev series",
+    capabilities: LIVE_TRANSLATOR_CAPABILITIES,
+  },
   "openai-realtime": {
     label: "Current realtime translator (gpt-realtime)",
     capabilities: {
@@ -228,7 +234,10 @@ export type SpikeScorecardState = {
     capabilities?: {
       turnLifecycle?: boolean;
       audioMinutePriceUsd?: number | null;
+      measurementBoundary?: string;
     } | null;
+    liveUsage?: { usageSeconds: number | null; estimatedCostUsd: number | null } | null;
+    provider?: string;
   } | null;
   sessionStartTs: number;
   now: number;
@@ -263,6 +272,8 @@ export function computeScorecard(state: SpikeScorecardState) {
     ? (state.now - state.sessionStartTs) / 60000
     : 0;
   const caps = state.sessionConfig?.capabilities || null;
+  const isLive = state.sessionConfig?.provider === "openai-live-1.1";
+  const liveUsage = state.sessionConfig?.liveUsage;
   const hasItemIds = !caps || caps.turnLifecycle !== false;
   const audioMinPrice =
     caps && caps.audioMinutePriceUsd != null ? caps.audioMinutePriceUsd : null;
@@ -330,7 +341,7 @@ export function computeScorecard(state: SpikeScorecardState) {
     unsolicited_response_count: cnt("UNSOLICITED_RESPONSE"),
     uncertain_translation_count: cnt("UNCERTAIN"),
     faithful_count: cnt("FAITHFUL"),
-    total_estimated_cost_usd:
+    total_estimated_cost_usd: isLive ? liveUsage?.estimatedCostUsd ?? null :
       audioMinPrice != null && wallMin > 0
         ? +(wallMin * audioMinPrice).toFixed(4)
         : +cost.toFixed(4),
@@ -342,12 +353,13 @@ export function computeScorecard(state: SpikeScorecardState) {
         : wallMin > 0.2
           ? +(cost / wallMin).toFixed(4)
           : null,
-    cost_methodology:
+    cost_methodology: isLive ? "Final session.closed usage.seconds × frozen $0.05/min; missing usage is UNKNOWN, not zero; shared Dev budget blocks retry." :
       audioMinPrice != null
         ? "duration-billed: total = wall-clock minutes × $" +
           audioMinPrice +
           " (silence bills too); per-turn values are PARTIAL estimates of speech segments only"
         : "token-based per-turn estimates summed",
+    measurement_boundary: caps?.measurementBoundary ?? "Provider speech-end to server audio receipt, not audible playback",
     errors: state.errors.length,
     invariant_violations: state.invariantViolations.length,
     suppressed_microturns: state.suppressedMicroturnsCount,
@@ -381,7 +393,7 @@ export function archiveCurrentRun(
   if (
     !state.turns.length &&
     !state.sourceUtterances.length &&
-    !state.cancellations.length
+    !state.cancellations.length && state.sessionConfig?.provider !== "openai-live-1.1"
   ) {
     return null;
   }
@@ -411,6 +423,8 @@ export function handleTranslatorSpikeStream(ws: WebSocket) {
   let session: RealtimeTranslationSession | null = null;
   let starting = false;
   let closed = false;
+  let stopping = false;
+  const pendingStart = new AbortController();
 
   const send = (obj: object) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj));
@@ -431,11 +445,14 @@ export function handleTranslatorSpikeStream(ws: WebSocket) {
       // Guard against concurrent starts AND against the browser socket
       // closing while startSession is in flight — every opened provider
       // session must be cancelled exactly once, never leaked.
-      if (session || starting) return;
+      if (session || starting || stopping || closed) return;
       starting = true;
       const { inputLang, outputLang, voice, provider } = sanitizeSpikeControls(msg);
       const direction = sanitizeSpikeDirection(msg);
-      if (direction === "bidirectional" && provider !== "openai-realtime") {
+      if (provider === "openai-live-1.1" && msg.consent !== true) {
+        starting = false; send({ type: "error", message: "Confirm paid Live processing ($0.05/min, five minutes maximum)", fatal: true }); return;
+      }
+      if (direction === "bidirectional" && provider !== "openai-realtime" && provider !== "openai-live-1.1") {
         starting = false;
         send({
           type: "error",
@@ -450,10 +467,16 @@ export function handleTranslatorSpikeStream(ws: WebSocket) {
       const otherLang =
         inputLang !== "auto" ? inputLang : outputLang === "ru" ? "en" : "ru";
       const providerImpl =
+        provider === "openai-live-1.1" ? openaiLiveTranslationProvider :
         provider === "openai-realtime-translate"
           ? openaiRealtimeTranslateProvider
           : openaiRealtimeTranslationProvider;
       const caps = SPIKE_PROVIDERS[provider].capabilities;
+      if (provider === "openai-live-1.1") send({
+        type: "session_config", provider, inputLang, outputLang, direction, capabilities: caps,
+        requestedModel: "gpt-live-1.1", actualModel: null, protocol: "live", transport: "websocket",
+        liveUsage: { usageSeconds: null, estimatedCostUsd: null },
+      });
       let started: RealtimeTranslationSession;
       const languages: [string, string] =
         direction === "bidirectional" ? ["ru", "en"] : [otherLang, outputLang];
@@ -464,6 +487,7 @@ export function handleTranslatorSpikeStream(ws: WebSocket) {
       );
       try {
         started = await providerImpl.startSession({
+          signal: pendingStart.signal,
           languages,
           sourceLangHint: effectiveInputLang,
           outputLanguage: direction === "bidirectional" ? undefined : outputLang,
@@ -480,7 +504,7 @@ export function handleTranslatorSpikeStream(ws: WebSocket) {
         return;
       }
       starting = false;
-      if (closed || ws.readyState !== ws.OPEN) {
+      if (closed || stopping || ws.readyState !== ws.OPEN) {
         started.cancel();
         return;
       }
@@ -496,24 +520,32 @@ export function handleTranslatorSpikeStream(ws: WebSocket) {
         voice_gender: caps.voiceSelection ? VOICES[voice]?.gender || "unknown" : "n/a",
         provider,
         capabilities: caps,
+        ...(provider === "openai-live-1.1" ? {
+          requestedModel: "gpt-live-1.1", actualModel: null, protocol: "live", transport: "websocket",
+          liveUsage: { usageSeconds: null, estimatedCostUsd: null },
+        } : {}),
       });
       session.onEvent((ev) => {
         // Provider events map 1:1 onto the stand's wire protocol.
         if (ev.type === "translated_audio") send({ type: "audio", data: ev.base64, responseId: ev.responseId });
         else send(ev);
-        if (ev.type === "closed" && !closed) {
+        if (ev.type === "closed" && !closed && !stopping) {
           // Provider side dropped — tell the page honestly.
           send({ type: "error", message: "provider session closed", fatal: true });
         }
       });
     } else if (msg.type === "stop") {
+      stopping = true;
+      pendingStart.abort();
       await session?.stop();
+      send({ type: "stopped" });
       session = null;
     }
   });
 
   ws.on("close", () => {
     closed = true;
+    pendingStart.abort();
     session?.cancel();
     session = null;
     log("[TranslatorSpike] stand disconnected", "translator");
@@ -526,6 +558,11 @@ export function registerTranslatorSpike(app: Express) {
     if (!isSpikeEnabled()) return res.status(404).send("Not found");
     res.setHeader("Cache-Control", "no-store");
     res.type("html").send(buildCopilotBenchPage(SPIKE_TOKEN));
+  });
+  app.get("/translator-spike/live-budget", async (_req, res) => {
+    if (process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1") return res.sendStatus(404);
+    try { res.set("Cache-Control", "no-store").json(await devLiveBudget.state()); }
+    catch { res.status(503).json({ error: "Live budget unavailable; no start" }); }
   });
   app.get("/translator-spike", (_req, res) => {
     if (!isSpikeEnabled()) return res.status(404).send("Not found");
@@ -654,9 +691,9 @@ function buildSpikePageHtml(): string {
 <body>
 <h1>Translator Realtime Spike — Run #2 stand</h1>
 <!-- Copilot comparison entry frozen; retained implementation is not exposed. -->
-<div class="sub">Continuous open-mic, server VAD. Use headphones — the translated voice will otherwise feed back into the mic. Dev-only stand; no telephony, no iOS. Changing a selector while live cleanly restarts the session.</div>
+<div class="sub">Dev-only, no telephony or iOS. Use headphones. Realtime has server VAD; Live has continuous audio, no VAD/turn IDs and no measured turn-end latency. Live: $0.05/min, max 5 minutes, shared $20 Dev series, no backend/tools/recording. For Live, stop first, change controls, then explicitly Start; no automatic paid restart.</div>
 <div class="row">
-  <label>Provider <select id="providerSel"><option value="openai-realtime" selected>Current realtime translator</option><option value="openai-realtime-translate">OpenAI gpt-realtime-translate</option></select></label>
+  <label>Provider <select id="providerSel"><option value="openai-realtime" selected>Current realtime translator</option><option value="openai-realtime-translate">OpenAI gpt-realtime-translate</option><option value="openai-live-1.1">GPT-Live-1.1 · Live API · $0.05/min · max 5 min</option></select></label>
   <label>Mode <select id="directionSel"><option value="bidirectional" selected>Bidirectional Russian ↔ English</option><option value="directed">One-way output language</option></select></label>
   <label>Input <select id="inLang"><option value="auto" selected>Auto</option><option value="ru">Russian</option><option value="en">English</option><option value="es">Spanish</option></select></label>
   <label>Output <select id="outLang"><option value="en" selected>English</option><option value="ru">Russian</option><option value="es">Spanish</option></select></label>
@@ -864,9 +901,19 @@ function playChunk(b64){
 let curSrcEl=null, curDstEl=null, dstAccum='';
 function onMsg(ev){
   let m; try{ m=JSON.parse(ev.data); }catch{ return; }
+  if(m.type==='session_usage'){
+    sessionConfig=sessionConfig||{provider:'openai-live-1.1',capabilities:{turnLifecycle:false}};
+    sessionConfig.liveUsage=m;
+    logEv({type:'session_usage',usageSeconds:m.usageSeconds,model:m.actualModel});
+    renderMetrics(); return;
+  }
+  if(m.type==='stopped'){
+    try{ws&&ws.close();}catch{} ws=null;
+    startBtn.disabled=false; renderMetrics(); return;
+  }
   if(m.type==='audio'){ logEv({type:'translated_audio', responseId:m.responseId||null, bytes:m.data?m.data.length:0}); playChunk(m.data); return; }
   if(m.type==='session_config'){ sessionConfig=m; logEv({type:'session_config'}); return; }
-  if(m.type==='ready'){ sessionMeta=m; logEv({type:'ready'}); setStatus('live — speak ('+m.model+', voice '+(m.voice||'?')+', mic '+(ctx?ctx.sampleRate:'?')+' Hz → '+RATE+' Hz)'); return; }
+  if(m.type==='ready'){ sessionMeta=m; if(sessionConfig)sessionConfig.actualModel=m.model; logEv({type:'ready'}); setStatus('live — speak ('+m.model+', voice '+(m.voice||'?')+', mic '+(ctx?ctx.sampleRate:'?')+' Hz → '+RATE+' Hz)'); return; }
   if(m.type==='speech_started'){
     lastSpeechStartTs=Date.now();
     // THE feedback flag from the spec: was our own translated audio still
@@ -901,12 +948,12 @@ function onMsg(ev){
     // never by event arrival order (transcription events arrive async).
     const suspectedFeedback=m.itemId?!!feedbackByItem[m.itemId]:false;
     sourceUtterances.push({ index:sourceUtterances.length, itemId:m.itemId||null, ts:Date.now(), text:m.text, meaningful:isMeaningful(m.text), suspectedFeedback });
-    logEv({type:'source_transcript', itemId:m.itemId||null, text:m.text});
+    logEv({type:'source_transcript', itemId:m.itemId||null, text:m.text, startMs:m.startMs, endMs:m.endMs});
     curSrcEl=addLine('src','🎙 '+m.text+(suspectedFeedback?'  ⚠ (turn opened during playback)':''));
     return;
   }
   if(m.type==='translated_transcript_delta'){
-    logEv({type:'translated_transcript_delta', responseId:m.responseId||null, text:m.text});
+    logEv({type:'translated_transcript_delta', responseId:m.responseId||null, text:m.text, startMs:m.startMs, endMs:m.endMs});
     dstAccum+=m.text;
     if(!curDstEl) curDstEl=addLine('dst','→ ');
     curDstEl.textContent='→ '+dstAccum; return;
@@ -983,7 +1030,7 @@ function renderMetrics(){
     'cancellations — barge-in: '+sc.valid_barge_ins+', false/premature: <b class="'+(sc.false_premature_cancellations?'err':'')+'">'+sc.false_premature_cancellations+'</b>, feedback: <b class="'+(sc.playback_feedback_cancellations?'err':'')+'">'+sc.playback_feedback_cancellations+'</b>, unknown: '+sc.unknown_cancellations+'<br>'+
     'source turns: '+sc.completed_source_turns+', translated: '+sc.successfully_translated_turns+', '+(sc.lost_completed_translations==null?'lost: n/a (no provider item ids — local FIFO segments)':('<b class="'+(sc.lost_completed_translations?'err':'')+'">lost: '+sc.lost_completed_translations+'</b> (rate '+sc.lost_translation_rate+')'))+'<br>'+
     'semantic review: '+(sc.semantic_review_ran?('faithful '+sc.faithful_count+', added <b class="'+(sc.added_content_count?'err':'')+'">'+sc.added_content_count+'</b>, unsolicited <b class="'+(sc.unsolicited_response_count?'err':'')+'">'+sc.unsolicited_response_count+'</b>, uncertain '+sc.uncertain_translation_count):'not run')+'<br>'+
-    'total est. cost: <b>$'+sc.total_estimated_cost_usd.toFixed(4)+'</b>, per active-audio min: '+(sc.cost_per_active_audio_minute!=null?('$'+sc.cost_per_active_audio_minute):'—')+', per wall-clock min: '+(sc.cost_per_wall_clock_minute!=null?('$'+sc.cost_per_wall_clock_minute):'—')+'<br>'+
+    'total est. cost: <b>'+(sc.total_estimated_cost_usd==null?'UNKNOWN':('$'+sc.total_estimated_cost_usd.toFixed(4)))+'</b>, per active-audio min: '+(sc.cost_per_active_audio_minute!=null?('$'+sc.cost_per_active_audio_minute):'—')+', per wall-clock min: '+(sc.cost_per_wall_clock_minute!=null?('$'+sc.cost_per_wall_clock_minute):'—')+'<br>'+
     'invariant violations (1→1 rule): <b class="'+(sc.invariant_violations?'err':'')+'">'+sc.invariant_violations+'</b>, feedback-suspect source turns: <b class="'+(sc.feedback_suspect_source_turns?'err':'')+'">'+sc.feedback_suspect_source_turns+'</b><br>'+
     'mic gate (half-duplex): '+sc.mic_gate_intervals+' intervals, '+(sc.mic_gate_total_ms/1000).toFixed(1)+' s gated; feedback-suspect turns: <b class="'+(sc.feedback_suspect_source_turns?'err':'')+'">'+sc.feedback_suspect_source_turns+'</b>, invariant violations: <b class="'+(sc.invariant_violations?'err':'')+'">'+sc.invariant_violations+'</b><br>'+
     'suppressed micro-turns (noise/too-short): <b class="'+(sc.suppressed_microturns?'err':'')+'">'+sc.suppressed_microturns+'</b><br>'+
@@ -1059,6 +1106,7 @@ document.getElementById('exportBtn').onclick=()=>{
 
 function controlsMsg(){
   return { type:'start',
+    consent:document.getElementById('providerSel').value==='openai-live-1.1',
     provider:document.getElementById('providerSel').value,
     direction:document.getElementById('directionSel').value,
     inputLang:document.getElementById('inLang').value,
@@ -1077,7 +1125,7 @@ function syncProviderControls(){
   const outputSel=document.getElementById('outLang');
   const voiceLabel=document.getElementById('voiceSel').parentElement;
   voiceLabel.style.display = (p==='openai-realtime-translate') ? 'none' : '';
-  pairOption.disabled = p!=='openai-realtime';
+  pairOption.disabled = p!=='openai-realtime' && p!=='openai-live-1.1';
   if(p==='openai-realtime-translate' && directionSel.value==='bidirectional'){
     directionSel.value='directed';
   }
@@ -1090,6 +1138,13 @@ function syncProviderControls(){
 async function start(){
   startBtn.disabled=true;
   try{
+    if(sessionConfig) archiveCurrentRun('manual new run');
+    if(document.getElementById('providerSel').value==='openai-live-1.1'){
+      const r=await fetch('/translator-spike/live-budget');
+      if(!r.ok)throw new Error('Live budget unavailable');
+      const b=await r.json();
+      if(!confirm('Paid GPT-Live-1.1: $0.05/min, max 5 minutes. Shared Dev series $20; remaining $'+(b.remainingMicroUsd/1e6).toFixed(2)+'. Unknown usage blocks the next run. Start?')){startBtn.disabled=false;return;}
+    }
     mediaStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true}});
     ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:RATE});
     await ctx.resume();
@@ -1142,14 +1197,15 @@ async function start(){
 }
 
 function stopAll(reason){
+  const live=sessionConfig&&sessionConfig.provider==='openai-live-1.1';
   running=false;
   try{ ws&&ws.readyState===1&&ws.send(JSON.stringify({type:'stop'})); }catch{}
-  try{ ws&&ws.close(); }catch{} ws=null;
+  if(!live){try{ ws&&ws.close(); }catch{} ws=null;}
   try{ workletNode&&workletNode.disconnect(); }catch{}
   try{ mediaStream&&mediaStream.getTracks().forEach(t=>t.stop()); }catch{}
   try{ ctx&&ctx.close(); }catch{} ctx=null;
   setStatus('stopped'+(reason?' ('+reason+')':''));
-  startBtn.disabled=false; stopBtn.disabled=true;
+  startBtn.disabled=!!(live&&ws); stopBtn.disabled=true;
   renderMetrics();
 }
 
@@ -1157,6 +1213,10 @@ function stopAll(reason){
 // config (spec: switching controls must never break the session).
 async function restartWithControls(){
   if(!running) return;
+  if((sessionConfig&&sessionConfig.provider==='openai-live-1.1')||document.getElementById('providerSel').value==='openai-live-1.1'){
+    addLine('cx','Stop Live first; choose settings and press Start explicitly. No automatic paid restart.');
+    syncProviderControls(); return;
+  }
   restarting=true;
   addLine('cx','↻ controls changed — archiving run, restarting session with new config');
   stopAll('controls changed');
