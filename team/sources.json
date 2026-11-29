@@ -1,0 +1,474 @@
+{
+  "format": "talkhint.team.readonly-mirror",
+  "version": 1,
+  "snapshotAssembledAt": "2026-11-29T19:43:59.945Z",
+  "sourceRevisionRecheckedAt": "2026-11-29T19:46:34.471Z",
+  "policy": {
+    "sourceOfTruth": "Existing database, registry and source documents; never this mirror",
+    "reverseSync": false,
+    "exporterDbWrites": false,
+    "rawSnapshotsIncluded": false,
+    "privateCallContentsIncluded": false,
+    "recipientPersonalDataIncluded": false,
+    "update": "After each own task, status.md + journal.md in the same push; other pages when source changes"
+  },
+  "git": {
+    "branch": "xcode-chat-actions-2026-11-09",
+    "sourceHead": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+    "sourceHeadMeaning": "Input Git snapshot before the mirror documentation commit; not running Dev SHA or published SHA",
+    "mirrorCommit": "See GitHub commit history; not self-embedded",
+    "journal": {
+      "fromInclusive": "2026-10-31T00:00:00Z",
+      "throughDateInclusive": "2026-11-29",
+      "timezone": "UTC",
+      "method": "git log sourceHead --first-parent --name-status --no-renames --diff-merges=first-parent",
+      "firstParentCommits": 435,
+      "fileChangeOperations": 3012,
+      "sourceMetadataSha256": "924d9040f78f1fb01b99b532a3cb3cef18c4b61da2d3371aa59eed6f1ae2383c",
+      "sourceHashMeaning": "SHA-256 of exact log metadata output; no author names/emails or commit subjects were requested"
+    }
+  },
+  "production": {
+    "database": {
+      "status": "not_read",
+      "method": "Official executeSql(environment=production), bounded SELECT to_regclass of known tables",
+      "reason": "Production database access requires an authenticated user; restriction not bypassed"
+    },
+    "deploymentMetadata": {
+      "method": "getDeploymentInfo",
+      "primaryUrl": "https://talkhint.app",
+      "isDeployed": true
+    },
+    "publicBuild": {
+      "method": "Public read-only GET /api/build at verified primary URL",
+      "builtAt": "2026-11-28T05:52:17.246Z",
+      "commit": "d03c42659e308c04343aa826f2394611a93ee651",
+      "dirty": false,
+      "env": "production",
+      "sourceHash": "abba5b0b2c946106e11002bbd56f880bd4001138695543c072cce27a96cfb96d",
+      "status": 200,
+      "timestamp": "2026-11-29T19:33:43.914Z",
+      "observedProjectionSha256": "2ad56cc093c13c943164323d6170ef92697730d66934667decbe5bbe625c6fc0",
+      "hashMeaning": "Hash of the selected returned build fields, not full HTTP response or database",
+      "doesNotProve": [
+        "iOS installed build",
+        "current company model",
+        "activation 682@2",
+        "working agents"
+      ]
+    },
+    "activation682": {
+      "key": "682@2",
+      "status": "unknown",
+      "active": null,
+      "activationReceiptRead": false,
+      "releasedCardRead": false,
+      "runtimeRead": false
+    }
+  },
+  "development": {
+    "label": "из Dev, production не читался",
+    "databaseSource": "talkhint_project_models, alternative new-country, project-approved TEAM_OWNER binding; exact owner ID omitted",
+    "method": "Official executeSql(environment=development); bounded SELECT only; no repository constructor/importer/initializer or mutating functions",
+    "revision": 912,
+    "operatingVersion": 41,
+    "modelUpdatedAt": "2026-10-28T21:37:12.323579+00:00",
+    "sourceState": "Historical Dev snapshot; not current production",
+    "sourceRevisionAndDocumentHashesRechecked": true,
+    "completeDocumentInventoryCount": 50,
+    "registry": {
+      "roleCount": 43,
+      "departmentNodes": 11,
+      "sourceProjectionSha256": "135d8c6f623189531c22cf7e42f0d975044b1d7521a65ba18317c961f4b696f6",
+      "hashMeaning": "Exact JSON projection of selected registry/department fields, not full model root"
+    },
+    "runtime": {
+      "crewState": {
+        "table": "ai_crew_runtime_state",
+        "scope": "environment=development",
+        "rowExists": false,
+        "enabled": null,
+        "createdByExporter": false,
+        "sourceEmptyCsvSha256": "5c4f9e5a2683c68217a50d903f8b4abd6b88704d5b81311aa8b2acb2e53f91bd"
+      },
+      "labControls": {
+        "table": "call_lab_controls",
+        "scope": "approved owner binding AND environment=development",
+        "sourceCsvSha256": "abec1997ea8ccedf3f7b213612e6c3f32edf1c97e4c992a08f34d5b8a9c0e5ab",
+        "rows": [
+          {
+            "scopeType": "call-lab",
+            "enabled": false,
+            "activatedAtHistorical": "2026-10-27T04:02:24.911Z",
+            "watchdogEnabled": null
+          },
+          {
+            "scopeType": "hint-daily",
+            "enabled": false,
+            "activatedAtHistorical": "2026-10-28T18:05:48.278Z",
+            "watchdogEnabled": null
+          },
+          {
+            "scopeType": "owner-ops",
+            "enabled": false,
+            "activatedAtHistorical": "2026-10-28T18:05:48.273Z",
+            "watchdogEnabled": null
+          }
+        ],
+        "caution": "Historical activated_at is not enabled=true; no production inference"
+      }
+    }
+  },
+  "documents": [
+    {
+      "id": "DOC-TALKHINT-IMPROVEMENT-JOURNAL",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 28,
+      "format": "talkhint.improvement-journal",
+      "updatedAt": "2026-10-28T21:37:26.232Z",
+      "sourceTextSha256": "ac18010cbc732804f471c44443c32255104a12cc174dd705d06f76da553bc5cc",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-TALKHINT-PRODUCT-PASSPORT",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 14,
+      "format": "TALKHINT-PRODUCT-BOOK-V2 embedded JSON with suffix",
+      "updatedAt": "2026-10-28T17:56:25.055Z",
+      "sourceTextSha256": "8383525efcd757844893e45acc7bbe84bb7cf986641aa53c0f126963a83117ce",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PLAB-PROMPT-PROPOSAL",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 2,
+      "format": "talkhint.role-prompt-proposal",
+      "updatedAt": "2026-10-28T21:37:22.647Z",
+      "sourceTextSha256": "387880c55e064e3c1737a218d434ea319da59c5809e26e5015704c7c54fd2b05",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PLAB-REVIEW-RUBRIC",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 1,
+      "format": "text",
+      "updatedAt": "2026-10-27T02:53:10.778Z",
+      "sourceTextSha256": "aa255ad7489dc09a84f3de0e98e80146f30d57b7828b4624ae41bca70df2703d",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PLAB-RUNTIME-PILOT",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 4,
+      "format": "text",
+      "updatedAt": "2026-10-27T04:48:32.513Z",
+      "sourceTextSha256": "1947e04298f6a0c5fbd45652cf2705fe26dbc3bc6dd7b449fda86b61b402c356",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PLAB-WORK-PACKAGE",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 3,
+      "format": "talkhint.plab.work-package",
+      "updatedAt": "2026-10-28T19:05:03.660Z",
+      "sourceTextSha256": "914c16f4ae0efc4581e483eefae2b0009f6d73df5ba76d802a869ccf2a98f976",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PLG-QA-PROMPT-PROPOSAL",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 2,
+      "format": "talkhint.role-prompt-proposal",
+      "updatedAt": "2026-10-28T21:37:24.277Z",
+      "sourceTextSha256": "e7a3e9d1e85fe9a85cdf1fa842a89a8da81734ee41cfe76b306db05605aacff0",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-POPS-WORK-PACKAGE",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 3,
+      "format": "talkhint.ops.work-package",
+      "updatedAt": "2026-10-28T17:56:22.969Z",
+      "sourceTextSha256": "013a82ea0dbc9e5ba8c8080e0666704635f3da0f9eac005943c9f3b7c11e2e5f",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PORG-OPERATING-PASSPORT",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": null,
+      "format": "text",
+      "updatedAt": "2026-10-26T17:22:41.437Z",
+      "sourceTextSha256": "ea74a59ddb7bd58990c1de929b5ff271c76d5e88b176154419bd80cf6787b092",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-PPRODUCT-WORK-PACKAGE",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 3,
+      "format": "talkhint.role-work-package",
+      "updatedAt": "2026-10-28T19:05:06.469Z",
+      "sourceTextSha256": "0e5e4d6b9212b2377d7675767f460eab9d5e3addc83333b8b2dcc16acca23a40",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-TALKHINT-IMPROVEMENT-JOURNAL-WORKFLOW",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": null,
+      "format": "journal-workflow-appendix",
+      "updatedAt": "2026-10-28T19:05:16.670Z",
+      "sourceTextSha256": "734d848b730f8ae4df370a3b687a96b8b59830bd13bb719a35214ebe99dbc12a",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    },
+    {
+      "id": "DOC-HINT-LAB-AGENT-PROMPT-PACKAGE",
+      "environment": "development",
+      "modelRevision": 912,
+      "version": 2,
+      "format": "talkhint.lab-agent-prompt-package",
+      "updatedAt": "2026-10-28T21:37:20.165Z",
+      "sourceTextSha256": "f85b6c9809f7f25d55be390d3e46e3de4029f9c9ac702e3130f1741eee7ad37f",
+      "sourceHashMeaning": "SHA-256 of complete original text, computed by PostgreSQL sha256(convert_to(text, UTF8)); original text not exported",
+      "exportForm": "Curated generalization / metadata only; not verbatim document or acceptance"
+    }
+  ],
+  "codeSources": [
+    {
+      "path": "server/productCrew/approvedOrgR1324.ts",
+      "sha256": "090b03ee1bef566a7d32e7fae9a8834a865082f9204aaf989f29b36ffd9cd5f7",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/productCrew/approvedOrgR1324.ts"
+    },
+    {
+      "path": "server/productCrew/approvedPassportV16.ts",
+      "sha256": "058335474bf318191d01133ad5f4c4bfc64a08331ef75dfc065c899cc87f322c",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/productCrew/approvedPassportV16.ts"
+    },
+    {
+      "path": "server/productCrew/approvedPassportV16Text.ts",
+      "sha256": "382e1704576ac549b48d7af20c201c8944e1ca5d3a9c8b349ac0d10b94aaf0ca",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/productCrew/approvedPassportV16Text.ts"
+    },
+    {
+      "path": "server/aiCrew/approved682Decision.ts",
+      "sha256": "8a72cb6a165505d0370178179515b532ce67cfa704823d0a93f69f469960f74e",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/aiCrew/approved682Decision.ts"
+    },
+    {
+      "path": "server/aiCrew/approved682Observation.ts",
+      "sha256": "df4cdb2abc31cfe6df796ff46bf6a1e8778c51410cf69ce14bc90bccdc96e0ed",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/aiCrew/approved682Observation.ts"
+    },
+    {
+      "path": "server/aiCrew/deployPacket.ts",
+      "sha256": "dce16297b868d95db0177cb43cdaec10fb22ffc9f4ff933790346873cc78800f",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/aiCrew/deployPacket.ts"
+    },
+    {
+      "path": "server/aiCrew/store.ts",
+      "sha256": "23630a41c1554b202cdf891723b10bb7a63ec9ce816d73967c2b72ed6c6c2ecb",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/aiCrew/store.ts"
+    },
+    {
+      "path": "server/team/plan.ts",
+      "sha256": "ec48baac07339d41ec4e36d4ff2ea5f8cbbf0149fd99f93a60d207ea45224072",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/server/team/plan.ts"
+    },
+    {
+      "path": "shared/productBook.ts",
+      "sha256": "d6322c1cabcb9403897f266eda15ca65b5d9819b5282eabdf46662e575cf73f2",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/shared/productBook.ts"
+    },
+    {
+      "path": "tasks/ios/002.result.md",
+      "sha256": "6b3d54b96511928fd3eef8ea883a39348342c194eea77ba83dbf984e0dc0dad2",
+      "environment": "git",
+      "revision": "0174531fd350e32478a24c6cb8bfe3aa3fb6915f",
+      "method": "Read unchanged source file and hash UTF-8 bytes; no execution",
+      "url": "https://github.com/Sergalmazfas/Talk-Hint-VM/blob/0174531fd350e32478a24c6cb8bfe3aa3fb6915f/tasks/ios/002.result.md"
+    }
+  ],
+  "unavailable": [
+    {
+      "id": "production-current-registry",
+      "status": "not_read",
+      "reason": "Official production SQL requires authenticated user"
+    },
+    {
+      "id": "production-current-product-passport",
+      "status": "not_read",
+      "reason": "Code-approved v16 is not a read of persisted production passport"
+    },
+    {
+      "id": "production-current-improvement-journal",
+      "status": "not_read",
+      "reason": "No production SQL access"
+    },
+    {
+      "id": "production-682@2-runtime-and-receipt",
+      "status": "unknown",
+      "reason": "No read of current production activation evidence"
+    },
+    {
+      "id": "DOC-KNOWLEDGE-SECRETARY-HEAD",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-KNOWLEDGE-SECRETARY-LAB",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-KNOWLEDGE-SECRETARY-QA",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-KNOWLEDGE-HINT-PREP",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-PC-11c0b66c-e5c7-49d3-9e5f-2cef5621b47f",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-PC-1d862fd6-7ab5-4d37-ba1d-11d33609b4bf",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-PC-865b30c5-199a-4066-8610-d779678fa93e",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    },
+    {
+      "id": "DOC-PC-f9a78c0f-ec4f-4286-9199-20112cbf5b8d",
+      "status": "not_in_available_dev_snapshot",
+      "productionStatus": "unknown",
+      "version": null,
+      "sourceTextSha256": null
+    }
+  ],
+  "sanitizedCopies": {
+    "team/README.md": {
+      "sha256": "5f0f9d5300c69ab4483f630cf7f16a1516abc793d7e06027c17b6c0f309d91ca",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/status.md": {
+      "sha256": "6f6d9da9393496b65813eafddcff10cb4eff8a8043a3261c7977267a8592cbb6",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/structure.md": {
+      "sha256": "9190a4463b4bd903c1b0c54cc763f3ede3bd3f23f67559a6d6553f81821859d7",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Allowlisted registry fields plus separate code-name reference"
+    },
+    "team/product/README.md": {
+      "sha256": "4e647b7e7101646877cee484114dfd6d14d1dbee94315f20f5298a5e17a97397",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/product/passport.md": {
+      "sha256": "f59611b5128aaf645511a455e0ddf37bef62e7d51e018dacb81304529fff58cb",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/knowledge/README.md": {
+      "sha256": "57661a9adc53844fdc18232c09e717de12b4cbf875bef66a1f65c226943473f0",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/knowledge/hint-and-lab.md": {
+      "sha256": "69e3411e0ba09f44faa8933dbc4f0fd099154575f63116d0d2b210b3e859240b",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/knowledge/operations.md": {
+      "sha256": "81207bc3cc38b87e5db93f700c60deb831fd4568d71b423bbd126a8a6babd715",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/knowledge/product-and-organization.md": {
+      "sha256": "c0386263698894734428f540f57f5f0dd67c8ef6bc983db4850a3c13620f58d7",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/knowledge/secretary.md": {
+      "sha256": "effbbb179d00da3dc2abd7db90e83a4cea6bd4d9b2de1a71b2dbe4ec915340bc",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated generalizations; raw history, recipient names, call contents and examples excluded"
+    },
+    "team/journal.md": {
+      "sha256": "00864af61111ca5310e2d2abef554b41a8dfb9a83188a35a5c21730f20656a40",
+      "hashMeaning": "SHA-256 of this exact sanitized UTF-8 file; not source-document hash",
+      "transformation": "Curated milestones and daily file operations; no subjects, authors, filenames or private cases"
+    }
+  },
+  "manifestSelfHash": "Not self-embedded; Git commit/blob identifies this manifest"
+}
