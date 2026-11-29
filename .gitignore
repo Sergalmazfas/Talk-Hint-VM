@@ -16,7 +16,8 @@ attached_assets/
 # Seed config with real Twilio data (use seed-config.template.json as reference)
 seed-config.json
 /generated-artifacts/
-/ios/TalkHint.xcodeproj/
+ios/TalkHint.xcodeproj/xcuserdata/
+ios/TalkHint.xcodeproj/project.xcworkspace/xcuserdata/
 /ios/scripts/**/__pycache__/
 /.pythonlibs/
 **/__pycache__/
