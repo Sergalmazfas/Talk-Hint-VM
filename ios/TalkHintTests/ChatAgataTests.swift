@@ -170,15 +170,52 @@ final class ChatAgataTests: XCTestCase {
         XCTAssertEqual(s.sample(input: 10, output: -1, now: 2, thinking: false).level, 1)
     }
     @MainActor
-    func testScreenReusesOrbAndDoesNotStartNetworkOrAudioWhenLoaded() {
+    func testHeaderCircleShowsAgataCaptionAndPulsesOnlyWhileOn() {
+        let control = ChatAgataHeaderControl()
+        XCTAssertEqual(control.caption.text, "Agata")
+        XCTAssertEqual(control.accessibilityIdentifier, "chat-agata-header")
+        XCTAssertFalse(control.isPulsing)
+        control.setPulsing(true)
+        XCTAssertTrue(control.isPulsing)
+        control.setPulsing(false)
+        XCTAssertFalse(control.isPulsing)
+        control.layoutIfNeeded()
+        XCTAssertGreaterThanOrEqual(control.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 44)
+    }
+    @MainActor
+    func testInlineVoiceWithoutOwnerEndsWithoutNetworkMicrophoneOrSeparateScreen() async {
         let client = APIClient(transport: { _ in
-            XCTFail("Loading artwork must not create a paid session"); throw APIError.decoding
+            XCTFail("An invalid owner must not create a paid session"); throw APIError.decoding
         }, tokenProvider: { nil })
-        let c = ChatAgataViewController(api: client,
-            conversation: ChatConversation(id: conversation, title: "", createdAt: "", updatedAt: ""),
-            validOwner: { false })
-        c.loadViewIfNeeded()
-        XCTAssertTrue(c.children.contains { $0 is UIHostingController<ChatVoiceOrbView> })
-        XCTAssertEqual(c.modalPresentationStyle, .fullScreen)
+        let voice = ChatAgataInlineVoice(api: client)
+        var active: [Bool] = []
+        var statuses: [String?] = []
+        let ended = expectation(description: "ended")
+        voice.onActive = { active.append($0); if !$0 { ended.fulfill() } }
+        voice.onStatus = { statuses.append($0) }
+        voice.start(conversationId: conversation, validOwner: { false })
+        XCTAssertTrue(voice.isRunning)
+        XCTAssertEqual(voice.conversationId, conversation)
+        await fulfillment(of: [ended], timeout: 2)
+        XCTAssertFalse(voice.isRunning)
+        XCTAssertNil(voice.conversationId)
+        XCTAssertEqual(active, [true, false])
+        XCTAssertEqual(statuses.last ?? nil, NSLocalizedString("error", tableName: "Agata", comment: ""))
+    }
+    @MainActor
+    func testSecondTapStopsAndRestoresChatStatus() {
+        let client = APIClient(transport: { _ in throw APIError.decoding }, tokenProvider: { nil })
+        let voice = ChatAgataInlineVoice(api: client)
+        var active: [Bool] = []
+        var statuses: [String?] = []
+        voice.onActive = { active.append($0) }
+        voice.onStatus = { statuses.append($0) }
+        voice.stop() // Off already: nothing happens.
+        XCTAssertTrue(active.isEmpty)
+        voice.start(conversationId: conversation, validOwner: { true })
+        voice.stop()
+        XCTAssertFalse(voice.isRunning)
+        XCTAssertEqual(active, [true, false])
+        XCTAssertNil(statuses.last ?? "not nil")
     }
 }

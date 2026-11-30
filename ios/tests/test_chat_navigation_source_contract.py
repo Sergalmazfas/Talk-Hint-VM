@@ -41,7 +41,7 @@ class ChatNavigationSourceContracts(unittest.TestCase):
     def test_back_and_menu_are_distinct(self):
         self.assertIn('action: #selector(closeChat)', self.chat)
         self.assertIn('action: #selector(toggleDrawer)', self.chat)
-        self.assertIn("[menu, topTitle, back]", self.chat)
+        self.assertIn("[menu, agataCenter, back]", self.chat)
 
     def test_settings_entry_is_only_in_chat_and_reference_glyph_has_no_fake_badge(self):
         home = (ROOT / "ios/TalkHint/UI/HomeViewController.swift").read_text()

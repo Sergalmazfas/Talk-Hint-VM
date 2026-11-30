@@ -20,13 +20,15 @@ class AgataRecoverySourceTests(unittest.TestCase):
             self.assertEqual(keys[0], actual)
 
     def test_recovery_is_explicit_authenticated_and_never_starts_voice(self):
-        source = (ROOT / "ios/TalkHint/Chat/ChatAgataViewController.swift").read_text()
-        method = source.split("@objc private func checkPrevious() {")[1].split("override func viewWillDisappear")[0]
-        self.assertIn("recoveryButton.isEnabled = false", method)
-        self.assertIn("self.validOwner()", method)
+        self.assertFalse((ROOT / "ios/TalkHint/Chat/ChatAgataViewController.swift").exists())
+        source = (ROOT / "ios/TalkHint/Chat/ChatAgataInline.swift").read_text()
+        method = source.split("func checkPrevious(validOwner:")[1]
+        self.assertIn("isRecovering = true", method)
+        self.assertIn("session == nil", method)
+        self.assertIn("validOwner()", method)
         self.assertIn("!Task.isCancelled", method)
         self.assertIn("self.api.recoverChatAgata()", method)
-        self.assertNotIn("voice.start(", method)
+        self.assertNotIn(".start(", method)
         self.assertNotIn("requestRecordPermission", method)
         api = (ROOT / "ios/TalkHint/Chat/ChatAgataAPI.swift").read_text()
         method = api.split("func recoverChatAgata()")[1].split("func createChatAgata")[0]

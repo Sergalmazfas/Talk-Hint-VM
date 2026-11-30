@@ -224,7 +224,7 @@ final class ChatDeviceAgendaTests: XCTestCase {
         chat.showAgataMenuConfirmation()
         XCTAssertEqual((chat.presentedViewController as? UIAlertController)?.view.accessibilityIdentifier, "chat-agata-confirmation")
         XCTAssertEqual(calls, before)
-        XCTAssertFalse(chat.presentedViewController is ChatAgataViewController)
+        XCTAssertFalse(chat.isAgataVoiceRunning)
     }
     func testCalendarAndTasksLightDarkSnapshotsUseOnlyFakes() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

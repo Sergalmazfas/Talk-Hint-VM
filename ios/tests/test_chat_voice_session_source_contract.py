@@ -27,7 +27,9 @@ class ChatVoiceSessionSourceContract(unittest.TestCase):
     def test_same_conversation_stt_outbox_and_retry_payload(self):
         parent = (CHAT / "ChatViewController.swift").read_text()
         voice = (CHAT / "ChatVoiceViewController.swift").read_text()
-        self.assertIn("ChatAgataViewController(api: api, conversation: conversation", parent)
+        self.assertIn("agataVoice.start(conversationId: conversation.id", parent)
+        self.assertNotIn("ChatAgataViewController", parent)
+        self.assertIn("agataHeader.isEnabled = orbButton.isEnabled", parent)
         self.assertIn("api.prepareTranscribe(audio: data, mimeType: pendingDictationMime)", parent)
         self.assertIn("context: item.context, mode: item.mode", parent)
         self.assertIn("api.prepareTranscribe(audio: data", voice)

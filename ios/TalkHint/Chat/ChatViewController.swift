@@ -26,7 +26,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private var readingMessageAnchor: (id: String, offset: CGFloat)?
     private var expandedPlans = Set<String>()
     private var retryingAnswers = Set<String>()
-    private let topTitle = UILabel()
     private var drawer: UIView?
     private weak var drawerMenuButton: UIButton?
     private var conversations: [ChatConversation] = []
@@ -37,7 +36,15 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private lazy var readAloud = ChatReadAloudPlayer(api: api, valid: { [weak self] in
         self?.isCurrentOwner == true
     })
-    private var currentConversation: ChatConversation?
+    private var currentConversation: ChatConversation? {
+        // Agata speaks only into the conversation it was started in.
+        didSet {
+            if let voiceId = agataVoice.conversationId, currentConversation?.id != voiceId { agataVoice.stop() }
+        }
+    }
+    private lazy var agataVoice = makeAgataVoice()
+    private let agataHeader = ChatAgataHeaderControl()
+    var isAgataVoiceRunning: Bool { agataVoice.isRunning }
     private var pendingNewVoice = false
     private var outbox: ChatOutbox?
     private var pollTask: Task<Void, Never>?
@@ -221,6 +228,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         pollTask?.cancel()
         cancelDictation()
         readAloud.stop()
+        agataVoice.stop()
         persistDraft()
     }
     override func viewDidLayoutSubviews() {
@@ -266,33 +274,23 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             button.widthAnchor.constraint(equalToConstant: 44).isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
         }
-        topTitle.text = NSLocalizedString("tab.chat", comment: "")
-        topTitle.font = appearance.titleFont
-        topTitle.adjustsFontForContentSizeCategory = true
-        topTitle.textColor = .label
-        let headerStack = UIStackView(arrangedSubviews: [menu, topTitle, back])
+        // Owner's drawing: a small Agata circle centered in the header, "Agata" under it.
+        // Tap toggles the voice over this open chat; there is no separate voice screen.
+        agataHeader.isEnabled = false // server must confirm the sole owner's access first
+        agataHeader.addTarget(self, action: #selector(toggleAgataVoice), for: .touchUpInside)
+        let agataCenter = UIView()
+        agataHeader.translatesAutoresizingMaskIntoConstraints = false
+        agataCenter.addSubview(agataHeader)
+        NSLayoutConstraint.activate([
+            agataHeader.centerXAnchor.constraint(equalTo: agataCenter.centerXAnchor),
+            agataHeader.topAnchor.constraint(equalTo: agataCenter.topAnchor),
+            agataHeader.bottomAnchor.constraint(equalTo: agataCenter.bottomAnchor),
+        ])
+        let headerStack = UIStackView(arrangedSubviews: [menu, agataCenter, back])
         headerStack.axis = .horizontal; headerStack.alignment = .center
         headerStack.distribution = .fill
         headerStack.spacing = 8
         if appearance.isApprovedReference {
-            topTitle.text = NSLocalizedString("chat.screen.title", comment: "")
-            topTitle.textAlignment = .center
-            let folder = UIImageView(image: UIImage(systemName: "folder", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)))
-            folder.tintColor = .label
-            folder.contentMode = .scaleAspectFit
-            folder.setContentHuggingPriority(.required, for: .horizontal)
-            folder.isAccessibilityElement = false
-            headerStack.removeArrangedSubview(topTitle)
-            topTitle.removeFromSuperview()
-            let titleGroup = UIStackView(arrangedSubviews: [folder, topTitle])
-            titleGroup.alignment = .center
-            titleGroup.spacing = 8
-            headerStack.insertArrangedSubview(titleGroup, at: 1)
-            let leadingSpace = UIView(), trailingSpace = UIView()
-            titleGroup.insertArrangedSubview(leadingSpace, at: 0)
-            titleGroup.addArrangedSubview(trailingSpace)
-            leadingSpace.widthAnchor.constraint(equalTo: trailingSpace.widthAnchor).isActive = true
-            folder.widthAnchor.constraint(equalToConstant: 20).isActive = true
             for button in [back, menu] {
                 button.tintColor = .label
                 button.backgroundColor = .systemBackground
@@ -304,8 +302,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 button.setPreferredSymbolConfiguration(.init(pointSize: 23, weight: .semibold), forImageIn: .normal)
             }
         }
-        topTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        topTitle.lineBreakMode = .byTruncatingTail
         headerStack.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(headerStack)
         view.addSubview(header)
@@ -405,7 +401,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             orbButton.accessibilityIdentifier = "chat-voice-open"
             orbButton.accessibilityLabel = NSLocalizedString("chat.voiceMode.open", comment: "")
             orbButton.accessibilityHint = NSLocalizedString("chat.voiceMode.noOutput", comment: "")
-            orbButton.addTarget(self, action: #selector(openVoiceMode), for: .touchUpInside)
+            orbButton.addTarget(self, action: #selector(toggleAgataVoice), for: .touchUpInside)
         }
         if appearance.isApprovedReference {
             orbButton.setImage(UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold))?.withTintColor(.white, renderingMode: .alwaysOriginal), for: .disabled)
@@ -447,7 +443,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            header.heightAnchor.constraint(equalToConstant: 48),
+            header.heightAnchor.constraint(greaterThanOrEqualToConstant: 48),
             headerStack.leadingAnchor.constraint(equalTo: header.leadingAnchor),
             headerStack.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             headerStack.topAnchor.constraint(equalTo: header.topAnchor),
@@ -491,10 +487,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         updateComposerControls()
         renderMessages()
     }
-    private func updateHeaderTitle(_ title: String) {
-        topTitle.text = appearance.isApprovedReference ? NSLocalizedString("chat.screen.title", comment: "") : title
-        topTitle.accessibilityValue = appearance.isApprovedReference ? title : nil
-    }
     private func iconButton(_ symbol: String, title: String, action: Selector) -> UIButton {
         let button = UIButton(type: .system)
         button.setImage(UIImage(systemName: symbol), for: .normal)
@@ -513,6 +505,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             async let recent = api.chatConversations()
             capabilities = try await caps
             orbButton.isEnabled = Self.voiceClientEnabled && capabilities?.voiceMode?.available == true
+            agataHeader.isEnabled = orbButton.isEnabled
             guard isCurrentOwner else { return }
             fileButton.isEnabled = (capabilities?.attachments.available ?? false)
             voiceButton.isEnabled = capabilities?.voice.available ?? true
@@ -634,7 +627,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         messages = []
         hasMoreMessages = false
         renderMessages()
-        updateHeaderTitle(NSLocalizedString("chat.title", comment: ""))
         restoreDraft()
     }
     @objc private func newChat() {
@@ -699,16 +691,49 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             createNewChat(preservingDraft: true, onCreated: { [weak self] in self?.openVoiceMode() })
             return
         }
+        guard !agataVoice.isRunning, !agataVoice.isRecovering else { return }
         persistDraft()
         view.endEditing(true)
         let id = conversation.id
-        // Retell transport only; the old ChatVoiceViewController remains for rollback.
-        let controller = ChatAgataViewController(api: api, conversation: conversation,
+        // Retell transport only, over the open chat; the old ChatVoiceViewController remains for rollback.
+        agataVoice.start(conversationId: conversation.id,
             validOwner: { [weak self] in
                 guard let self else { return false }
                 return self.isCurrentOwner && self.currentConversation?.id == id
             })
-        present(controller, animated: true)
+    }
+    /// The header circle (and the composer orb): first tap turns Agata on, the next one off.
+    @objc private func toggleAgataVoice() {
+        if agataVoice.isRunning { agataVoice.stop() } else { openVoiceMode() }
+    }
+    private func makeAgataVoice() -> ChatAgataInlineVoice {
+        let voice = ChatAgataInlineVoice(api: api)
+        voice.onActive = { [weak self] active in self?.agataHeader.setPulsing(active) }
+        voice.onStatus = { [weak self] text in
+            guard let self else { return }
+            let fallback = self.appearance.isApprovedReference ? nil : NSLocalizedString("chat.disclaimer", comment: "")
+            let value = text ?? fallback
+            if self.statusLabel.text != value { self.statusLabel.text = value }
+            self.agataHeader.accessibilityHint = text
+        }
+        voice.onTranscript = { [weak self] in
+            guard let self else { return }
+            Task { await self.refreshVisibleConversation() }
+        }
+        voice.onRecoveryOffer = { [weak self] in self?.offerAgataRecovery() }
+        return voice
+    }
+    private func offerAgataRecovery() {
+        guard isCurrentOwner, presentedViewController == nil else { return }
+        let text = { (key: String) in NSLocalizedString(key, tableName: "Agata", bundle: .main, comment: "") }
+        let alert = UIAlertController(title: NSLocalizedString("chat.agata", comment: ""),
+            message: text("unreconciled"), preferredStyle: .alert)
+        alert.view.accessibilityIdentifier = "chat-agata-recovery"
+        alert.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: text("checkPrevious"), style: .default) { [weak self] _ in
+            self?.agataVoice.checkPrevious(validOwner: { [weak self] in self?.isCurrentOwner == true })
+        })
+        present(alert, animated: true)
     }
 
     /// A menu destination is not permission to start a paid Retell session.
@@ -817,7 +842,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             }
         }
         outbox?.selectedConversationId = conversation.id
-        updateHeaderTitle(displayTitle(conversation))
         do {
             let page = try await api.chatMessages(conversationId: conversation.id)
             guard isCurrentOwner, currentConversation?.id == conversation.id else { return }

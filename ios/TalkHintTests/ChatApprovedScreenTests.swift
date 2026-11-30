@@ -223,13 +223,17 @@ final class ChatApprovedScreenTests: XCTestCase {
         try await loaded(chat)
         XCTAssertNil(chat.tabBarController)
         XCTAssertTrue(all(chat.view, UITabBar.self).isEmpty)
-        let title = try XCTUnwrap(all(chat.view, UILabel.self).first {
-            $0.text == NSLocalizedString("chat.screen.title", comment: "")
-        })
-        XCTAssertNotNil(title.window)
+        let agata = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
+        XCTAssertNotNil(agata.window)
+        XCTAssertEqual(agata.caption.text, "Agata")
+        XCTAssertFalse(agata.isEnabled) // Isolated build: no voice origin, no paid session.
         XCTAssertFalse(try control("chat-back", chat).allTargets.isEmpty)
         let menu = try control("chat-menu", chat)
         let exit = try control("chat-back", chat)
+        let center = agata.convert(agata.bounds, to: chat.view).midX
+        XCTAssertEqual(center, chat.view.bounds.midX, accuracy: 1)
+        XCTAssertLessThan(menu.convert(menu.bounds, to: chat.view).midX, center)
+        XCTAssertLessThan(center, exit.convert(exit.bounds, to: chat.view).midX)
         XCTAssertTrue(menu.isEnabled)
         XCTAssertFalse(menu.allTargets.isEmpty)
         XCTAssertTrue(menu is ChatMenuButton)
