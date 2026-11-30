@@ -44,7 +44,6 @@ final class SessionCredentialsTests: XCTestCase {
     func testFailedAccountSwitchCannotExposeOldTokenAsNewOwner() {
         defaults.set("owner-a", forKey: "talkhint.user.id")
         defaults.set("a.invalid", forKey: "talkhint.user.email")
-        // Even if OS deletion also fails, identity is invalidated.
         let store = SessionCredentials(defaults: defaults, write: { _, _ in false },
                                        read: { _ in "token-a" }, remove: { _ in })
         XCTAssertFalse(store.save(token: "token-b", userId: "owner-b", email: "b.invalid"))

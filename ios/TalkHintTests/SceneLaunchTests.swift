@@ -5,7 +5,7 @@ import UIKit
 @MainActor
 final class SceneLaunchTests: XCTestCase {
     func testLoggedInRootLoadsCallsScreen() {
-        // Preserve the accepted Mac fixture: showRoot requires a real stored session.
+        // The root now requires a session that is readable from the real Keychain.
         SessionStore.shared.clear()
         defer { SessionStore.shared.clear() }
         XCTAssertTrue(SessionStore.shared.save(token: "native-fixture", userId: "scene-launch-owner",

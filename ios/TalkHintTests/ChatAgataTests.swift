@@ -5,6 +5,48 @@ import SwiftUI
 final class ChatAgataTests: XCTestCase {
     private let conversation = "11111111-1111-4111-8111-111111111111"
     private let sessionId = "22222222-2222-4222-8222-222222222222"
+    func testAdmissionErrorsAreNotMisreportedAsNetworkFailures() {
+        for (code, key) in [
+            ("AGATA_SESSION_UNRECONCILED", "unreconciled"),
+            ("AGATA_MODEL_SPEND_UNRECONCILED", "reviewRequired"),
+            ("AGATA_ADMISSION_UNKNOWN_NO_RETRY", "reviewRequired"),
+            ("AUDIO_BUSY", "audioBusy"),
+            ("AGATA_SESSION_ALREADY_CREATED", "alreadyCreated")
+        ] {
+            XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(409, code)), key)
+        }
+        XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(429, "AGATA_DAILY_BUDGET_REACHED")), "budget")
+        XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(503, "UNAVAILABLE")), "error")
+        XCTAssertEqual(ChatAgataFailure.messageKey(APIError.decoding), "error")
+    }
+    func testRecoveryUsesOwnerAuthenticationAndNeverCreatesVoice() async throws {
+        for state in ["ready", "blocked", "review_required"] {
+            let client = APIClient(transport: { r in
+                XCTAssertEqual(r.url?.path, "/api/chat-v1/agata/recovery")
+                XCTAssertEqual(r.httpMethod, "POST")
+                XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer owner")
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: r.httpBody!) as? [String: Any])
+                XCTAssertTrue(body.isEmpty)
+                return (Data("{\"state\":\"\(state)\"}".utf8),
+                        HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }, tokenProvider: { "owner" })
+            let result = try await client.recoverChatAgata()
+            XCTAssertEqual(result.state.rawValue, state)
+        }
+    }
+    func testRecoveryRejectsUnknownStateAndDoesNotRetryOnOldServer() async {
+        for (status, body) in [(200, #"{"state":"unexpected"}"#), (404, #"{"error":"NOT_FOUND"}"#)] {
+            var calls = 0
+            let client = APIClient(transport: { r in
+                calls += 1
+                return (Data(body.utf8),
+                        HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            }, tokenProvider: { "owner" })
+            do { _ = try await client.recoverChatAgata(); XCTFail("Invalid recovery accepted") }
+            catch {}
+            XCTAssertEqual(calls, 1)
+        }
+    }
     private func ticket(_ edits: [String: Any] = [:]) throws -> Data {
         var value: [String: Any] = [
             "sessionId": sessionId, "conversationId": conversation, "callId": "call_fixture",
@@ -71,51 +113,6 @@ final class ChatAgataTests: XCTestCase {
             do { try await client.chatAgataOperation(operation, sessionId: id); XCTFail("Accepted unsafe operation") }
             catch {}
         }
-    }
-    func testCardConfirmationUsesBoundSessionAndModeNotClientSuppliedConsentText() async throws {
-        let card = ChatAgataStatus.Card(messageId: conversation, planHash: String(repeating: "a", count: 64))
-        let client = APIClient(transport: { request in
-            XCTAssertEqual(request.url?.path, "/api/chat-v1/agata/\(self.sessionId)/confirm")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer owner")
-            XCTAssertEqual(request.httpMethod, "POST")
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: String])
-            XCTAssertEqual(body, ["conversationId": self.conversation, "messageId": card.messageId,
-                                  "planHash": card.planHash, "mode": "tap"])
-            // Deliberately invalid response: no review/capability may be invented.
-            return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }, tokenProvider: { "owner" })
-        do {
-            _ = try await client.confirmChatAgata(sessionId: sessionId, conversationId: conversation, card: card, mode: "tap")
-            XCTFail("Accepted incomplete confirmation")
-        } catch is DecodingError {} catch { XCTFail("Unexpected error: \(error)") }
-    }
-    func testOldStatusDoesNotImplyReadbackOrConsent() throws {
-        let state = try JSONDecoder().decode(ChatAgataStatus.self,
-            from: Data(#"{"state":"active","orbState":"listening"}"#.utf8))
-        XCTAssertNil(state.readbackComplete)
-        XCTAssertNil(state.approvalReady)
-        XCTAssertNil(state.card)
-    }
-    func testCardLocatorRejectsChangedIncompleteConfirmedOrForeignCards() throws {
-        let raw = """
-        {"id":"card","conversationId":"\(conversation)","sequence":2,"role":"assistant",
-        "text":"Full card","status":"complete","attachmentIds":[],"createdAt":"",
-        "action":{"plan":{"goal":"Tulsa","executor":"hint","language":"en","ownerFacts":[],
-        "sayAsk":["Ask price"],"expectedQuestions":[],"unknowns":[],
-        "disclosurePolicy":{"allowed":[],"forbidden":[]}},"planHash":"hash","status":"proposed"}}
-        """
-        let message = try JSONDecoder().decode(ChatMessage.self, from: Data(raw.utf8))
-        let card = ChatAgataStatus.Card(messageId: "card", planHash: "hash")
-        XCTAssertTrue(ChatAgataCardPolicy.matches(message, card: card, conversationId: conversation))
-        XCTAssertFalse(ChatAgataCardPolicy.matches(message, card: card, conversationId: "other"))
-        XCTAssertFalse(ChatAgataCardPolicy.matches(message,
-            card: .init(messageId: "card", planHash: "changed"), conversationId: conversation))
-        for status in ["generating", "interrupted", "failed"] {
-            var incomplete = message; incomplete.status = status
-            XCTAssertFalse(ChatAgataCardPolicy.matches(incomplete, card: card, conversationId: conversation))
-        }
-        var confirmed = message; confirmed.action?.status = "confirmed"
-        XCTAssertFalse(ChatAgataCardPolicy.matches(confirmed, card: card, conversationId: conversation))
     }
     func testReconcileReadsExistingReceiptWithoutCreatingAnotherCall() async throws {
         let client = APIClient(transport: { r in

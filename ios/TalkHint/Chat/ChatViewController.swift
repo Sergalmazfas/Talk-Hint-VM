@@ -15,20 +15,28 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private var currentOwnerId: () -> String? = { SessionStore.shared.userId }
     private let scroll = UIScrollView()
     private let messagesStack = UIStackView()
-    private let composer = UITextView()
+    private let composer = ChatComposerTextView()
     private let sendButton = UIButton(type: .system)
     private var fileButton = UIButton(type: .system)
     private var voiceButton = UIButton(type: .system)
     private let removeAttachmentButton = UIButton(type: .system)
     private let statusLabel = UILabel()
     private let retryButton = UIButton(type: .system)
+    private let newMessagesButton = UIButton(type: .system)
+    private var readingMessageAnchor: (id: String, offset: CGFloat)?
+    private var expandedPlans = Set<String>()
+    private var retryingAnswers = Set<String>()
     private let topTitle = UILabel()
     private var drawer: UIView?
+    private weak var drawerMenuButton: UIButton?
     private var conversations: [ChatConversation] = []
     private var messages: [ChatMessage] = []
     private var attachments: [ChatAttachment] = []
     private var attachmentCache: [String: ChatAttachment] = [:]
     private var capabilities: ChatCapabilities?
+    private lazy var readAloud = ChatReadAloudPlayer(api: api, valid: { [weak self] in
+        self?.isCurrentOwner == true
+    })
     private var currentConversation: ChatConversation?
     private var pendingNewVoice = false
     private var outbox: ChatOutbox?
@@ -64,18 +72,36 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     private var composerHeight: NSLayoutConstraint?
     private weak var referenceComposerCard: UIView?
-    private weak var referenceMoreButton: UIButton?
     private var draftRevision = 0
     private var hasRestoredComposer = false
     private var pendingDictationAudio: Data?
+    private var pendingDictationMime = "audio/m4a"
+    private var localDictation: ChatLocalDictation?
+    private var localOriginalDraft: String?
+    private var localDraftEdited = false
+    private var dictationAudioLease: UUID?
     private var heardAudio = false
     private var dictationStartedAt: Date?
     private var observers: [NSObjectProtocol] = []
     private var hasLoadedChat = false
     private var savedScrollPosition: CGPoint?
     private var pendingScrollRestore: CGPoint?
+    private struct ReadingLayout: Equatable {
+        let content: CGSize
+        let viewport: CGSize
+        let insets: UIEdgeInsets
+        let composerHeight: CGFloat
+    }
+    private var restoredReadingLayout: ReadingLayout?
+    private var readingRestoreScheduled = false
+    private var readingRestoreGeneration = 0
     private var resumeTask: Task<Void, Never>?
     #if DEBUG
+    /// Observe the real asynchronous restore; tests must not guess run-loop timing.
+    var offlineReadingRestorePending: Bool {
+        pendingScrollRestore != nil || readingRestoreScheduled
+    }
+
     /// Offline native test fixture: loading this never sends, saves or starts audio.
     func applyOfflineMemoryFixture(conversation: ChatConversation, messages: [ChatMessage]) {
         loadViewIfNeeded()
@@ -111,7 +137,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     #endif
 
     private var draftText: String {
-        composer.text == NSLocalizedString("chat.message.placeholder", comment: "") ? "" : (composer.text ?? "")
+        composer.text ?? ""
     }
     private var dictationContext: ChatDictationState.Context {
         .init(ownerId: sessionScope.ownerId ?? "", conversationId: currentConversation?.id, draftRevision: draftRevision)
@@ -178,6 +204,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         guard isCurrentOwner else { return }
+        cancelReadingRestore()
         pendingScrollRestore = savedScrollPosition
         if hasLoadedChat {
             updatePolling()
@@ -188,19 +215,22 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        savedScrollPosition = scroll.contentOffset
+        savedScrollPosition = pendingScrollRestore ?? scroll.contentOffset
+        cancelReadingRestore()
         resumeTask?.cancel()
         pollTask?.cancel()
         cancelDictation()
+        readAloud.stop()
         persistDraft()
     }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateComposerControls()
-        if let position = pendingScrollRestore {
-            restoreScrollPosition(position)
-            pendingScrollRestore = nil
-        }
+        scheduleReadingRestore()
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        scheduleReadingRestore()
     }
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
@@ -211,8 +241,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .regular))?.withTintColor(
                 UIColor.label.resolvedColor(with: traitCollection), renderingMode: .alwaysOriginal), for: .disabled)
         }
-        referenceMoreButton?.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 23, weight: .semibold))?.withTintColor(
-            UIColor.label.resolvedColor(with: traitCollection), renderingMode: .alwaysOriginal), for: .disabled)
     }
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -228,22 +256,11 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     private func build() {
         let header = UIView()
-        let back = iconButton("chevron.left", title: NSLocalizedString("chat.back", comment: ""), action: #selector(closeChat))
+        let back = iconButton("xmark", title: NSLocalizedString("chat.back", comment: ""), action: #selector(closeChat))
         back.accessibilityIdentifier = "chat-back"
-        let menu = iconButton("line.3.horizontal", title: NSLocalizedString("chat.menu", comment: ""), action: #selector(toggleDrawer))
-        menu.accessibilityIdentifier = "chat-menu"
-        if appearance.isApprovedReference {
-            // Match the reference's more glyph, without implementing a menu.
-            menu.removeTarget(self, action: #selector(toggleDrawer), for: .touchUpInside)
-            menu.setImage(UIImage(systemName: "ellipsis"), for: .normal)
-            menu.setImage(UIImage(systemName: "ellipsis"), for: .disabled)
-            menu.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 23, weight: .semibold))?.withTintColor(.label, renderingMode: .alwaysOriginal), for: .disabled)
-            referenceMoreButton = menu
-            menu.isEnabled = false
-            menu.accessibilityIdentifier = "chat-more-unavailable"
-            menu.accessibilityLabel = NSLocalizedString("chat.more.unavailable", comment: "")
-            menu.accessibilityHint = NSLocalizedString("chat.more.hint", comment: "")
-        }
+        let menu = ChatMenuButton(title: NSLocalizedString("chat.menu", comment: ""))
+        drawerMenuButton = menu
+        menu.addTarget(self, action: #selector(toggleDrawer), for: .touchUpInside)
         for button in [back, menu] {
             button.setTitle(nil, for: .normal)
             button.widthAnchor.constraint(equalToConstant: 44).isActive = true
@@ -253,7 +270,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         topTitle.font = appearance.titleFont
         topTitle.adjustsFontForContentSizeCategory = true
         topTitle.textColor = .label
-        let headerStack = UIStackView(arrangedSubviews: [back, topTitle, menu])
+        let headerStack = UIStackView(arrangedSubviews: [menu, topTitle, back])
         headerStack.axis = .horizontal; headerStack.alignment = .center
         headerStack.distribution = .fill
         headerStack.spacing = 8
@@ -332,8 +349,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         composer.delegate = self
         let keyboardToolbar = UIToolbar()
         keyboardToolbar.sizeToFit()
-        let keyboardDoneButton = UIBarButtonItem(title: NSLocalizedString("chat.keyboard.done", comment: ""),
-                                                 style: .done, target: self, action: #selector(dismissKeyboard))
+        let keyboardDoneButton = UIBarButtonItem(image: UIImage(systemName: "keyboard.chevron.compact.down"),
+                                                 style: .plain, target: self, action: #selector(dismissKeyboard))
         keyboardDoneButton.accessibilityLabel = NSLocalizedString("chat.keyboard.done", comment: "")
         keyboardToolbar.items = [
             UIBarButtonItem.flexibleSpace(),
@@ -343,7 +360,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         composer.accessibilityLabel = NSLocalizedString("chat.message.placeholder", comment: "")
         composer.accessibilityIdentifier = "chat-composer"
         composer.backgroundColor = .clear
-        composer.text = NSLocalizedString("chat.message.placeholder", comment: "")
+        composer.placeholder = NSLocalizedString("chat.message.placeholder", comment: "")
+        composer.text = ""
         composer.textColor = UIColor.secondaryLabel
         composer.textContainerInset = UIEdgeInsets(top: 11, left: 2, bottom: 10, right: 2)
         composer.translatesAutoresizingMaskIntoConstraints = false
@@ -406,14 +424,13 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         orbCaption.isHidden = appearance.isApprovedReference
         orbButton.widthAnchor.constraint(equalToConstant: appearance.orbSize).isActive = true
         orbButton.heightAnchor.constraint(equalToConstant: appearance.orbSize).isActive = true
-        let composerItems: [UIView] = appearance.isApprovedReference
-            ? [fileButton, composer, voiceButton, sendButton]
-            : [fileButton, composer, voiceButton, sendButton, orb]
+        let composerItems: [UIView] = [fileButton, UIView(), voiceButton, sendButton, orb]
         composerItems.forEach { inputControls.addArrangedSubview($0) }
         inputControls.axis = .horizontal; inputControls.alignment = .center; inputControls.spacing = 2
         composer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let inputStack = UIStackView(arrangedSubviews: [inputControls, dictationBar])
+        let inputStack = UIStackView(arrangedSubviews: [composer, inputControls, dictationBar])
         inputStack.axis = .vertical
+        inputStack.alignment = .fill
         inputCard.addSubview(inputStack); inputStack.translatesAutoresizingMaskIntoConstraints = false
         dictationBar.isHidden = true
         dictationBar.onCancel = { [weak self] in self?.cancelDictation() }
@@ -422,20 +439,10 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         composerHeight = composer.heightAnchor.constraint(equalToConstant: 44)
         composerHeight?.isActive = true
         view.addSubview(inputCard); inputCard.translatesAutoresizingMaskIntoConstraints = false
-        // In the approved reference, the black Orb is OUTSIDE the input capsule.
-        // Voice entry is Dev-only. Release keeps the unavailable button.
+        // The text occupies the full first row. Buttons never compete with it
+        // for width; voice retains the existing origin/capability gates.
         let inputTrailing: NSLayoutConstraint
-        if appearance.isApprovedReference {
-            view.addSubview(orb)
-            orb.translatesAutoresizingMaskIntoConstraints = false
-            inputTrailing = inputCard.trailingAnchor.constraint(equalTo: orb.leadingAnchor, constant: -10)
-            NSLayoutConstraint.activate([
-                orb.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-                orb.bottomAnchor.constraint(equalTo: inputCard.bottomAnchor, constant: -4),
-            ])
-        } else {
-            inputTrailing = inputCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14)
-        }
+        inputTrailing = inputCard.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -14)
         NSLayoutConstraint.activate([
             header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
@@ -465,6 +472,20 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             messagesStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
             messagesStack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
             messagesStack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+        ])
+        newMessagesButton.setTitle(NSLocalizedString("chat.messages.new", comment: ""), for: .normal)
+        newMessagesButton.titleLabel?.font = .preferredFont(forTextStyle: .callout)
+        newMessagesButton.backgroundColor = .secondarySystemBackground
+        newMessagesButton.layer.cornerRadius = 16
+        newMessagesButton.accessibilityIdentifier = "chat-new-messages"
+        newMessagesButton.addTarget(self, action: #selector(showNewestMessages), for: .touchUpInside)
+        newMessagesButton.isHidden = true
+        view.addSubview(newMessagesButton)
+        newMessagesButton.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            newMessagesButton.trailingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: -4),
+            newMessagesButton.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -4),
+            newMessagesButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
         statusLabel.text = appearance.isApprovedReference ? nil : NSLocalizedString("chat.disclaimer", comment: "")
         updateComposerControls()
@@ -523,8 +544,12 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         do {
             let page = try await api.chatMessages(conversationId: conversation.id)
             guard !Task.isCancelled, isCurrentOwner, currentConversation?.id == conversation.id else { return }
+            // Rebuilding self-sizing message views can need another layout pass.
+            captureReadingPosition()
             messages = ChatOutbox.merge(messages, page.messages)
             renderMessages()
+            view.setNeedsLayout()
+            scheduleReadingRestore()
             updatePolling()
         } catch {
             if !Task.isCancelled, isCurrentOwner { statusLabel.text = NSLocalizedString("chat.error.network", comment: "") }
@@ -534,6 +559,66 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         let minY = -scroll.adjustedContentInset.top
         let maxY = max(minY, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
         scroll.setContentOffset(CGPoint(x: 0, y: min(maxY, max(minY, position.y))), animated: false)
+    }
+    private func cancelReadingRestore() {
+        readingRestoreGeneration += 1
+        readingRestoreScheduled = false
+        pendingScrollRestore = nil
+        restoredReadingLayout = nil
+        readingMessageAnchor = nil
+    }
+    private func captureReadingPosition() {
+        guard readingMessageAnchor == nil else { return }
+        let position = pendingScrollRestore ?? scroll.contentOffset
+        // Capture against the OLD rows, before replacing messages or their views.
+        // Resume/refresh and streaming must preserve the same message-relative anchor.
+        if let row = messagesStack.arrangedSubviews.first(where: {
+            $0.accessibilityIdentifier?.hasPrefix("chat-message-row-") == true &&
+            $0.convert(.zero, to: scroll).y + $0.bounds.height > position.y
+        }), let id = row.accessibilityIdentifier {
+            readingMessageAnchor = (id, row.convert(.zero, to: scroll).y - position.y)
+        }
+        pendingScrollRestore = position
+        restoredReadingLayout = nil
+    }
+    private func scheduleReadingRestore() {
+        guard pendingScrollRestore != nil, !readingRestoreScheduled else { return }
+        readingRestoreScheduled = true
+        let generation = readingRestoreGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.readingRestoreGeneration == generation else { return }
+            guard self.isCurrentOwner, self.viewIfLoaded?.window != nil,
+                  let savedPosition = self.pendingScrollRestore else {
+                self.readingRestoreScheduled = false
+                return
+            }
+            guard !self.scroll.isDragging, !self.scroll.isDecelerating else {
+                self.cancelReadingRestore()
+                return
+            }
+            // A child's width measurement can invalidate intrinsic height AFTER
+            // viewDidLayoutSubviews. Consume the anchor only on stable geometry
+            // across layout turns, not on the first (possibly provisional) pass.
+            self.view.layoutIfNeeded()
+            self.messagesStack.layoutIfNeeded()
+            self.scroll.layoutIfNeeded()
+            let layout = ReadingLayout(content: self.scroll.contentSize, viewport: self.scroll.bounds.size,
+                insets: self.scroll.adjustedContentInset, composerHeight: self.composer.bounds.height)
+            let anchorY = self.readingMessageAnchor.flatMap { anchor in
+                self.messagesStack.arrangedSubviews.first { $0.accessibilityIdentifier == anchor.id }
+                    .map { $0.convert(.zero, to: self.scroll).y - anchor.offset }
+            }
+            self.restoreScrollPosition(CGPoint(x: 0, y: anchorY ?? savedPosition.y))
+            self.readingRestoreScheduled = false
+            if self.restoredReadingLayout == layout {
+                self.pendingScrollRestore = nil
+                self.restoredReadingLayout = nil
+                self.readingMessageAnchor = nil
+            } else {
+                self.restoredReadingLayout = layout
+                self.scheduleReadingRestore()
+            }
+        }
     }
     @objc private func closeChat() {
         attachmentContextID = UUID()
@@ -560,7 +645,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         createNewChat(preservingDraft: false)
     }
     private func createNewChat(preservingDraft: Bool, onCreated: (() -> Void)? = nil) {
-        let draft = composer.text == NSLocalizedString("chat.message.placeholder", comment: "") ? "" : composer.text
+        readAloud.stop()
+        let draft = composer.text
         let draftAttachments = attachments
         let originDraftKey = currentConversation?.id ?? "_new"
         guard let outbox, !isCreatingConversation, !isUploadingAttachment else { return }
@@ -604,6 +690,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         createNewChat(preservingDraft: pendingCreationPreservesDraft)
     }
     @objc private func openVoiceMode() {
+        readAloud.stop()
         guard Self.voiceClientEnabled, capabilities?.voiceMode?.available == true,
               isCurrentOwner, presentedViewController == nil,
               !dictation.isBusy, !isSending, !isUploadingAttachment,
@@ -622,6 +709,34 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 return self.isCurrentOwner && self.currentConversation?.id == id
             })
         present(controller, animated: true)
+    }
+
+    /// A menu destination is not permission to start a paid Retell session.
+    func showAgataMenuConfirmation() {
+        guard isCurrentOwner, presentedViewController == nil else { return }
+        closeDrawer()
+        guard !CallManager.shared.hasPhoneAudioSession else {
+            statusLabel.text = NSLocalizedString("chat.voice.call_busy", comment: "")
+            return
+        }
+        let alert = UIAlertController(title: NSLocalizedString("chat.agata", comment: ""),
+            message: NSLocalizedString("agenda.agata.confirm", comment: ""), preferredStyle: .alert)
+        alert.view.accessibilityIdentifier = "chat-agata-confirmation"
+        alert.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel))
+        alert.addAction(UIAlertAction(title: NSLocalizedString("agenda.agata.start", comment: ""), style: .default) { [weak self, weak alert] _ in
+            // Recheck the existing owner/capability/audio/admission guards at Start.
+            alert?.dismiss(animated: true) { [weak self] in self?.openVoiceMode() }
+        })
+        present(alert, animated: true)
+    }
+
+    private func openDeviceAgenda(_ kind: ChatAgendaKind) {
+        guard isCurrentOwner, navigationController != nil else { return }
+        closeDrawer()
+        persistDraft()
+        let controller = ChatDeviceAgendaViewController(kind: kind, api: api,
+            validOwner: { [weak self] in self?.isCurrentOwner == true })
+        navigationController?.pushViewController(controller, animated: true)
     }
 
     /// Main-screen voice always starts a NEW conversation. In-chat Orb keeps this one.
@@ -667,6 +782,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         }
     }
     private func open(_ conversation: ChatConversation) async {
+        readAloud.stop()
         guard isCurrentOwner else { return }
         if currentConversation?.id != conversation.id && isUploadingAttachment {
             statusLabel.text = NSLocalizedString("chat.file.uploading", comment: "")
@@ -690,7 +806,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             restoreDraft()
             if let unopenedDraft, !unopenedDraft.text.isEmpty || !unopenedDraft.files.isEmpty,
                draftText.isEmpty, attachments.isEmpty, let outbox {
-                composer.text = unopenedDraft.text.isEmpty ? NSLocalizedString("chat.message.placeholder", comment: "") : unopenedDraft.text
+                composer.text = unopenedDraft.text
                 composer.textColor = unopenedDraft.text.isEmpty ? .secondaryLabel : .label
                 attachments = unopenedDraft.files
                 renderAttachmentStatus()
@@ -714,66 +830,124 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         } catch { if !Task.isCancelled, isCurrentOwner, currentConversation?.id == conversation.id { showError(error) } }
     }
     private func displayTitle(_ conversation: ChatConversation) -> String {
-        conversation.title.isEmpty || conversation.title == "New chat"
-            ? NSLocalizedString("chat.new", comment: "") : conversation.title
+        ChatConversationTitle.display(conversation.title)
     }
     @objc private func closeDrawer() {
+        let wasOpen = drawer != nil
         drawer?.removeFromSuperview()
         drawer = nil
+        if wasOpen, viewIfLoaded?.window != nil {
+            UIAccessibility.post(notification: .screenChanged, argument: drawerMenuButton)
+        }
     }
     @objc private func toggleDrawer() {
         if drawer != nil { closeDrawer(); return }
         cancelDictation()
         view.endEditing(true)
         let overlay = UIView()
-        overlay.accessibilityViewIsModal = true
         overlay.accessibilityIdentifier = "chat-drawer"
+        overlay.accessibilityViewIsModal = true
         overlay.translatesAutoresizingMaskIntoConstraints = false
         let dim = UIButton(type: .custom)
         dim.backgroundColor = UIColor.black.withAlphaComponent(0.2)
         dim.accessibilityLabel = NSLocalizedString("chat.close", comment: "")
+        dim.accessibilityIdentifier = "chat-drawer-dismiss"
         dim.addTarget(self, action: #selector(closeDrawer), for: .touchUpInside)
         dim.translatesAutoresizingMaskIntoConstraints = false
         overlay.addSubview(dim)
-        let panel = UIView(); panel.backgroundColor = .secondarySystemBackground
+        let panel = UIView(); panel.backgroundColor = .systemBackground
+        panel.accessibilityIdentifier = "chat-drawer-panel"
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(closeDrawer))
+        swipe.direction = .left
+        panel.addGestureRecognizer(swipe)
         panel.translatesAutoresizingMaskIntoConstraints = false
         let menuScroll = UIScrollView()
         menuScroll.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(menuScroll)
         let list = UIStackView(); list.axis = .vertical; list.spacing = 6
-        let title = UILabel(); title.text = NSLocalizedString("chat.recent", comment: ""); title.font = .preferredFont(forTextStyle: .title2)
+        let title = UILabel(); title.text = NSLocalizedString("chat.screen.title", comment: ""); title.font = .preferredFont(forTextStyle: .headline)
         title.adjustsFontForContentSizeCategory = true
         list.addArrangedSubview(title)
-        let create = UIButton(type: .system); create.setTitle(NSLocalizedString("chat.new", comment: ""), for: .normal)
+        let create = ChatDrawerButton(title: NSLocalizedString("chat.new", comment: ""), symbol: "square.and.pencil")
+        create.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.1)
+        create.layer.cornerRadius = 12
         create.accessibilityIdentifier = "chat-new"
         create.contentHorizontalAlignment = .leading; create.addTarget(self, action: #selector(newChat), for: .touchUpInside); list.addArrangedSubview(create)
-        for conversation in conversations {
-            let item = UIButton(type: .system); item.setTitle(displayTitle(conversation), for: .normal); item.contentHorizontalAlignment = .leading
-            item.titleLabel?.numberOfLines = 2
-            item.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                self.closeDrawer()
-                Task { await self.open(conversation) }
-            }, for: .touchUpInside)
+        for (key, symbol, kind) in [("chat.calendar", "calendar", ChatAgendaKind.calendar),
+                                    ("chat.tasks", "checklist", ChatAgendaKind.reminders)] {
+            let item = ChatDrawerButton(title: NSLocalizedString(key, comment: ""), symbol: symbol)
+            item.accessibilityIdentifier = key
+            item.addAction(UIAction { [weak self] _ in self?.openDeviceAgenda(kind) }, for: .touchUpInside)
             list.addArrangedSubview(item)
         }
+        let agata = ChatDrawerButton(title: NSLocalizedString("chat.agata", comment: ""), symbol: "waveform")
+        agata.accessibilityIdentifier = "chat-agata"
+        agata.isEnabled = Self.voiceClientEnabled && capabilities?.voiceMode?.available == true
+        agata.addAction(UIAction { [weak self] _ in self?.showAgataMenuConfirmation() }, for: .touchUpInside)
         let note = UILabel()
         note.text = NSLocalizedString("chat.futureNote", comment: "")
         note.textColor = .secondaryLabel
         note.font = .preferredFont(forTextStyle: .footnote)
         note.adjustsFontForContentSizeCategory = true
         note.numberOfLines = 0
-        list.addArrangedSubview(note)
-        for future in ["chat.calendar", "chat.tasks", "chat.notebook", "chat.contacts", "chat.files", "chat.mail", "chat.card", "chat.connections", "chat.tariff", "chat.help", "chat.about"] {
-            let item = UIButton(type: .system)
-            item.setTitle(NSLocalizedString(future, comment: ""), for: .normal)
+        note.accessibilityIdentifier = "chat-unavailable-note"
+        let tables = ChatDrawerButton(title: NSLocalizedString("chat.tables.title", comment: ""), symbol: "tablecells")
+        tables.accessibilityIdentifier = "chat-tables"
+        tables.contentHorizontalAlignment = .leading
+        tables.isEnabled = capabilities?.tables?.available == true
+        tables.addAction(UIAction { [weak self] _ in self?.openTables() }, for: .touchUpInside)
+        let unavailableGroup = UIStackView()
+        unavailableGroup.axis = .vertical
+        unavailableGroup.spacing = 6
+        unavailableGroup.accessibilityIdentifier = "chat-unavailable-group"
+        unavailableGroup.addArrangedSubview(note)
+        if agata.isEnabled { list.addArrangedSubview(agata) }
+        else {
+            agata.accessibilityHint = NSLocalizedString("chat.coming", comment: "")
+            unavailableGroup.addArrangedSubview(agata)
+        }
+        if tables.isEnabled {
+            list.addArrangedSubview(tables)
+        } else {
+            tables.accessibilityHint = NSLocalizedString("chat.coming", comment: "")
+            unavailableGroup.addArrangedSubview(tables)
+        }
+        func unavailable(_ key: String, _ symbol: String) {
+            let item = ChatDrawerButton(title: NSLocalizedString(key, comment: ""), symbol: symbol)
             item.isEnabled = false
             item.accessibilityHint = NSLocalizedString("chat.coming", comment: "")
-            item.accessibilityIdentifier = future
-            item.contentHorizontalAlignment = .leading
-            list.addArrangedSubview(item)
+            item.accessibilityIdentifier = key
+            unavailableGroup.addArrangedSubview(item)
         }
-        let settings = UIButton(type: .system); settings.setTitle(NSLocalizedString("chat.settings", comment: ""), for: .normal)
+        // Menu destinations are not authorization to connect Calendar/Mail.
+        for (key, symbol) in [("chat.notebook", "note.text"), ("chat.contacts", "person.crop.circle"),
+                              ("chat.files", "folder"), ("chat.mail", "envelope"),
+                              ("chat.connections", "link")] { unavailable(key, symbol) }
+        for (key, symbol) in [("chat.card", "person.crop.rectangle"), ("chat.tariff", "creditcard"),
+                              ("chat.help", "questionmark.circle"), ("chat.about", "info.circle")] { unavailable(key, symbol) }
+        list.addArrangedSubview(unavailableGroup)
+        let recentGroup = UIStackView()
+        recentGroup.axis = .vertical
+        recentGroup.spacing = 6
+        recentGroup.accessibilityIdentifier = "chat-recent-group"
+        let recent = UILabel()
+        recent.text = NSLocalizedString("chat.recent", comment: "")
+        recent.font = .preferredFont(forTextStyle: .footnote)
+        recent.adjustsFontForContentSizeCategory = true
+        recent.textColor = .secondaryLabel
+        recentGroup.addArrangedSubview(recent)
+        for conversation in conversations {
+            let item = ChatDrawerButton(title: displayTitle(conversation), symbol: "bubble.left")
+            item.titleLabel?.numberOfLines = 2
+            item.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.closeDrawer()
+                Task { await self.open(conversation) }
+            }, for: .touchUpInside)
+            recentGroup.addArrangedSubview(item)
+        }
+        list.addArrangedSubview(recentGroup)
+        let settings = ChatDrawerButton(title: NSLocalizedString("chat.settings", comment: ""), symbol: "gearshape")
         settings.accessibilityIdentifier = "chat-settings"
         settings.contentHorizontalAlignment = .leading
         settings.addTarget(self, action: #selector(openSettings), for: .touchUpInside)
@@ -782,7 +956,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         settings.titleLabel?.numberOfLines = 0
         settings.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(settings)
-        let close = UIButton(type: .system); close.setTitle(NSLocalizedString("chat.close", comment: ""), for: .normal)
+        let close = ChatDrawerButton(title: NSLocalizedString("chat.close", comment: ""), symbol: "xmark")
+        close.accessibilityIdentifier = "chat-drawer-close"
         close.addTarget(self, action: #selector(closeDrawer), for: .touchUpInside); list.addArrangedSubview(close)
         for case let item as UIButton in list.arrangedSubviews {
             item.titleLabel?.font = .preferredFont(forTextStyle: .body)
@@ -795,6 +970,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         overlay.addSubview(panel)
         view.addSubview(overlay)
         drawer = overlay
+        let preferredWidth = panel.widthAnchor.constraint(equalToConstant: 320)
+        preferredWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
             overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor), overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             overlay.topAnchor.constraint(equalTo: view.topAnchor), overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -802,7 +979,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             dim.topAnchor.constraint(equalTo: overlay.topAnchor), dim.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
             panel.leadingAnchor.constraint(equalTo: overlay.leadingAnchor), panel.topAnchor.constraint(equalTo: overlay.topAnchor),
             panel.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
-            panel.widthAnchor.constraint(equalToConstant: min(320, max(240, view.bounds.width - 40))),
+            preferredWidth,
+            panel.widthAnchor.constraint(lessThanOrEqualTo: overlay.widthAnchor, multiplier: 0.88),
             menuScroll.leadingAnchor.constraint(equalTo: panel.leadingAnchor), menuScroll.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             menuScroll.topAnchor.constraint(equalTo: panel.safeAreaLayoutGuide.topAnchor), menuScroll.bottomAnchor.constraint(equalTo: settings.topAnchor, constant: -8),
             settings.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 16),
@@ -816,7 +994,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             list.widthAnchor.constraint(equalTo: menuScroll.frameLayoutGuide.widthAnchor, constant: -32),
         ])
         panel.transform = CGAffineTransform(translationX: -320, y: 0); panel.alpha = 0
-        UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.2) { panel.transform = .identity; panel.alpha = 1 }
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.28, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.2) { panel.transform = .identity; panel.alpha = 1 }
+        UIAccessibility.post(notification: .screenChanged, argument: create)
     }
     @objc private func openSettings() {
         guard isCurrentOwner else { return }
@@ -847,7 +1026,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     @objc private func retryLoad() { Task { await load() } }
     private func renderMessages() {
-        let shouldStickToBottom = scroll.contentOffset.y + scroll.bounds.height >= scroll.contentSize.height - 80
+        let shouldStickToBottom = pendingScrollRestore == nil &&
+            scroll.contentOffset.y + scroll.bounds.height >= scroll.contentSize.height - 80
+        if !shouldStickToBottom { captureReadingPosition() }
         messagesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if messages.isEmpty {
             let welcome = UILabel(); welcome.text = NSLocalizedString("chat.welcome", comment: "")
@@ -892,12 +1073,12 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 content.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -appearance.bubbleVerticalInset),
             ])
             if !message.text.isEmpty {
-                let text = UILabel()
-                text.text = message.text; text.font = appearance.messageFont
-                text.textColor = .label
-                text.accessibilityIdentifier = "chat-message-text"
-                text.adjustsFontForContentSizeCategory = true; text.numberOfLines = 0
+                let text = ChatMessageTextView(text: message.text, font: appearance.messageFont,
+                                               markdown: message.role == "assistant")
                 content.addArrangedSubview(text)
+                if !isUser {
+                    addMessageControls(message, to: content)
+                }
             }
             if let event = message.event {
                 let details = UIButton(type: .system)
@@ -958,6 +1139,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 progress.font = .preferredFont(forTextStyle: .caption1)
                 progress.textColor = .secondaryLabel
                 progress.numberOfLines = 0
+                progress.accessibilityIdentifier = "chat-reply-progress-\(message.id)"
                 content.addArrangedSubview(progress)
             }
             for attachmentId in message.attachmentIds {
@@ -973,18 +1155,19 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 content.addArrangedSubview(file)
             }
             let row = UIStackView(arrangedSubviews: isUser ? [UIView(), bubble] : [bubble, UIView()])
-            row.axis = .horizontal; row.alignment = .top; row.spacing = appearance.isApprovedReference ? 12 : 32
-            messagesStack.addArrangedSubview(row)
+            row.axis = .horizontal; row.alignment = .top; row.spacing = 4
+            row.accessibilityIdentifier = "chat-message-row-\(message.id)"
+            if !content.arrangedSubviews.isEmpty { messagesStack.addArrangedSubview(row) }
             // The bubble and the scroll view only share an ancestor once the row is in the
             // stack; activating this earlier throws NSGenericException ("no common ancestor").
-            bubble.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor,
-                                          multiplier: appearance.maxBubbleWidth(isUser: isUser, isFinal: message.id == messages.last?.id)).isActive = true
-            if message.role == "assistant", message.status == "queued" || message.status == "generating" {
-                let progress = UILabel()
-                progress.text = NSLocalizedString(message.status == "queued" ? "chat.reply.queued" : "chat.reply.generating", comment: "")
-                progress.font = .preferredFont(forTextStyle: .caption1)
-                progress.textColor = UIColor(red: 0.48, green: 0.52, blue: 0.48, alpha: 1)
-                messagesStack.addArrangedSubview(progress)
+            if !content.arrangedSubviews.isEmpty {
+                if isUser {
+                    bubble.widthAnchor.constraint(lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor,
+                                                  multiplier: 0.85).isActive = true
+                } else {
+                    bubble.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor,
+                                                  multiplier: 0.96).isActive = true
+                }
             }
             if message.role == "assistant", isCompleteAssistantMessage(message), let action = message.action {
                 messagesStack.addArrangedSubview(callPlanCard(for: message, action: action))
@@ -998,7 +1181,18 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             if ["failed", "interrupted"].contains(message.status) {
                 let label = UILabel(); label.text = NSLocalizedString("chat.reply.incomplete", comment: "")
                 label.textColor = .secondaryLabel; label.font = .preferredFont(forTextStyle: .caption1)
+                label.numberOfLines = 0
+                label.adjustsFontForContentSizeCategory = true
                 messagesStack.addArrangedSubview(label)
+                if message.role == "assistant", message.id == messages.last?.id,
+                   capabilities?.answerRetry?.revision == 1, capabilities?.answerRetry?.responseOnly == true {
+                    let retry = UIButton(type: .system)
+                    retry.setTitle(NSLocalizedString("chat.reply.retryAnswer", comment: ""), for: .normal)
+                    retry.accessibilityIdentifier = "chat-answer-retry-\(message.id)"
+                    retry.isEnabled = !retryingAnswers.contains(message.id)
+                    retry.addAction(UIAction { [weak self] _ in self?.retryAnswer(message) }, for: .touchUpInside)
+                    messagesStack.addArrangedSubview(retry)
+                }
             }
             if message.status == "queued", let pendingId = UUID(uuidString: message.id),
                outbox?.pendingSends.contains(where: { $0.id == pendingId }) == true {
@@ -1009,15 +1203,149 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 messagesStack.addArrangedSubview(retry)
             }
         }
+        if !shouldStickToBottom { scheduleReadingRestore() }
+        newMessagesButton.isHidden = shouldStickToBottom
+        let generation = readingRestoreGeneration
         DispatchQueue.main.async {
-            if shouldStickToBottom {
+            if shouldStickToBottom, self.readingRestoreGeneration == generation,
+               self.pendingScrollRestore == nil, self.viewIfLoaded?.window != nil {
                 self.scroll.scrollRectToVisible(CGRect(x: 0, y: self.scroll.contentSize.height - 1, width: 1, height: 1), animated: true)
+            }
+        }
+    }
+
+    @objc private func showNewestMessages() {
+        cancelReadingRestore()
+        view.layoutIfNeeded()
+        scroll.setContentOffset(CGPoint(x: 0, y: max(-scroll.adjustedContentInset.top,
+            scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)), animated: false)
+        newMessagesButton.isHidden = true
+    }
+
+    private func retryAnswer(_ message: ChatMessage) {
+        guard isCurrentOwner, message.id == messages.last?.id, capabilities?.answerRetry?.revision == 1,
+              capabilities?.answerRetry?.responseOnly == true,
+              !retryingAnswers.contains(message.id) else { return }
+        // Persist the id BEFORE transport: a lost HTTP response is reconciled with
+        // the same id, even after reopening. Never replay a normal send or its tools.
+        let key = "chat.answer-only.\(AppConfig.baseURL.absoluteString).\(sessionScope.ownerId ?? "").\(message.conversationId).\(message.id)"
+        let request = UserDefaults.standard.string(forKey: key).flatMap(UUID.init(uuidString:)) ?? UUID()
+        UserDefaults.standard.set(request.uuidString, forKey: key)
+        retryingAnswers.insert(message.id)
+        renderMessages()
+        Task {
+            defer { retryingAnswers.remove(message.id) }
+            do {
+                let reply = try await api.retryChatAnswer(conversationId: message.conversationId,
+                    messageId: message.id, requestId: request)
+                guard isCurrentOwner, currentConversation?.id == message.conversationId else { return }
+                messages = ChatOutbox.merge(messages, [reply])
+                renderMessages()
+                updatePolling()
+            } catch {
+                guard isCurrentOwner, currentConversation?.id == message.conversationId else { return }
+                statusLabel.text = NSLocalizedString("chat.reply.retryUnknown", comment: "")
+                retryingAnswers.remove(message.id)
+                renderMessages()
             }
         }
     }
 
     private func isCompleteAssistantMessage(_ message: ChatMessage) -> Bool {
         message.status == "complete"
+    }
+
+    private func addMessageControls(_ message: ChatMessage, to content: UIStackView) {
+        let actions = UIStackView(); actions.axis = .horizontal; actions.spacing = 16
+        let copy = UIButton(type: .system)
+        copy.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+        copy.accessibilityIdentifier = "chat-copy-message"
+        copy.accessibilityLabel = NSLocalizedString("chat.copy.all", comment: "")
+        copy.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        copy.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        copy.addAction(UIAction { [weak self] _ in
+            guard self?.isCurrentOwner == true else { return }
+            UIPasteboard.general.string = ChatMarkdown.plain(message.text)
+            UIAccessibility.post(notification: .announcement, argument: NSLocalizedString("chat.copy.done", comment: ""))
+        }, for: .touchUpInside)
+        actions.addArrangedSubview(copy)
+        if message.status == "complete", let speech = capabilities?.readAloud {
+            let play = UIButton(type: .system)
+            let active = readAloud.messageId == message.id
+            play.setImage(UIImage(systemName: active ? "stop.fill" : "play"), for: .normal)
+            play.accessibilityIdentifier = "chat-read-aloud"
+            play.accessibilityLabel = NSLocalizedString(active ? "chat.read.stop" : "chat.read.play", comment: "")
+            play.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            play.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            play.isEnabled = active ||
+                (speech.available && ChatAudioOwnership.shared.owner == nil && !dictation.isBusy)
+            play.accessibilityHint = speech.available ? nil :
+                NSLocalizedString(ChatFeatureErrors.readAloudUnavailableKey(speech.reason), comment: "")
+            play.addAction(UIAction { [weak self] _ in
+                guard let self, active || (speech.available && !self.dictation.isBusy) else { return }
+                self.readAloud.onChange = { [weak self] in self?.renderMessages() }
+                self.readAloud.onError = { [weak self] error in
+                    self?.showPlanError(ChatFeatureErrors.message(error, feature: .speech))
+                }
+                self.readAloud.play(message)
+            }, for: .touchUpInside)
+            actions.addArrangedSubview(play)
+        }
+        actions.addArrangedSubview(UIView()); content.addArrangedSubview(actions)
+        if message.status == "complete", let speech = capabilities?.readAloud, !speech.available {
+            let reason = UILabel()
+            reason.accessibilityIdentifier = "chat-read-aloud-unavailable"
+            reason.text = NSLocalizedString(ChatFeatureErrors.readAloudUnavailableKey(speech.reason), comment: "")
+            reason.font = .preferredFont(forTextStyle: .caption1)
+            reason.adjustsFontForContentSizeCategory = true
+            reason.textColor = .secondaryLabel
+            reason.numberOfLines = 0
+            content.addArrangedSubview(reason)
+        }
+        let items = message.presentation?.copyItems ?? []
+        for item in items.prefix(2) {
+            let button = UIButton(type: .system)
+            button.setTitle(ChatCopyItemLabel.text(item), for: .normal)
+            button.titleLabel?.numberOfLines = 1
+            button.titleLabel?.lineBreakMode = .byTruncatingMiddle
+            button.contentHorizontalAlignment = .leading
+            button.accessibilityIdentifier = "chat-copy-\(item.kind)"
+            button.accessibilityHint = NSLocalizedString("chat.copy.all", comment: "")
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            button.addAction(UIAction { [weak self] _ in
+                guard self?.isCurrentOwner == true else { return }
+                UIPasteboard.general.string = item.value
+                UIAccessibility.post(notification: .announcement, argument: NSLocalizedString("chat.copy.done", comment: ""))
+            }, for: .touchUpInside)
+            content.addArrangedSubview(button)
+        }
+        if items.count > 2 {
+            let more = UIButton(type: .system)
+            more.contentHorizontalAlignment = .leading
+            more.accessibilityIdentifier = "chat-copy-more"
+            more.setTitle(String(format: NSLocalizedString("chat.copy.more", comment: ""), items.count - 2), for: .normal)
+            more.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            more.showsMenuAsPrimaryAction = true
+            more.menu = UIMenu(children: items.dropFirst(2).map { item in
+                UIAction(title: ChatCopyItemLabel.text(item), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    guard self?.isCurrentOwner == true else { return }
+                    UIPasteboard.general.string = item.value
+                }
+            })
+            content.addArrangedSubview(more)
+        }
+    }
+
+    private func openTables() {
+        guard isCurrentOwner, capabilities?.tables?.available == true else { return }
+        closeDrawer()
+        guard let conversation = currentConversation else {
+            createNewChat(preservingDraft: true, onCreated: { [weak self] in self?.openTables() })
+            return
+        }
+        let screen = ChatTablesViewController(api: api, conversationId: conversation.id,
+            valid: { [weak self] in self?.isCurrentOwner == true })
+        present(UINavigationController(rootViewController: screen), animated: true)
     }
 
     private func callPlanCard(for message: ChatMessage, action: ChatMessageAction) -> UIView {
@@ -1050,6 +1378,13 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         state.textColor = .secondaryLabel
         state.adjustsFontForContentSizeCategory = true
         content.addArrangedSubview(state)
+        let current = isCurrentPlan(message)
+        if !current {
+            state.text = NSLocalizedString("chat.plan.replaced", comment: "")
+            state.numberOfLines = 0
+            state.accessibilityIdentifier = "chat-plan-superseded-\(message.id)"
+            return card // Keep the history, not a second task form/start button.
+        }
         if let missing = ChatPlanPresentation.missing(action.warnings) {
             let advisory = UILabel()
             advisory.font = .preferredFont(forTextStyle: .footnote)
@@ -1060,6 +1395,26 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             advisory.accessibilityIdentifier = "chat-plan-missing-\(message.id)"
             content.addArrangedSubview(advisory)
         }
+        addPlanSection(NSLocalizedString("chat.plan.goal", comment: ""), values: [action.plan.goal], to: content)
+        if let summary = content.arrangedSubviews.last as? UILabel {
+            summary.numberOfLines = 3; summary.lineBreakMode = .byTruncatingTail
+        }
+        addPlanSection(NSLocalizedString("chat.plan.phone", comment: ""),
+            values: [action.plan.targetPhone ?? NSLocalizedString("chat.plan.notProvided", comment: "")], to: content)
+        addPlanSection(NSLocalizedString("chat.plan.checklist", comment: ""),
+            values: Array(action.plan.sayAsk.prefix(1)), to: content)
+        let toggle = UIButton(type: .system)
+        let expanded = expandedPlans.contains(message.id)
+        toggle.setTitle(NSLocalizedString(expanded ? "chat.plan.less" : "chat.plan.details", comment: ""), for: .normal)
+        toggle.accessibilityIdentifier = "chat-plan-details-\(message.id)"
+        toggle.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if self.expandedPlans.contains(message.id) { self.expandedPlans.remove(message.id) }
+            else { self.expandedPlans.insert(message.id) }
+            self.renderMessages()
+        }, for: .touchUpInside)
+        content.addArrangedSubview(toggle)
+        let firstDetail = content.arrangedSubviews.count
         addPlanSection(NSLocalizedString("chat.plan.goal", comment: ""), values: [action.plan.goal], to: content)
         addPlanSection(NSLocalizedString("chat.plan.checklist", comment: ""),
                        values: action.plan.sayAsk.enumerated().map { "\($0.offset + 1). \($0.element)" },
@@ -1087,6 +1442,19 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                            NSLocalizedString("chat.plan.voicemail.\($0)", comment: "")
                        } ?? NSLocalizedString("chat.plan.notProvided", comment: "")], to: content)
 
+        for detail in content.arrangedSubviews.dropFirst(firstDetail) { detail.isHidden = !expanded }
+        let edit = UIButton(type: .system)
+        edit.setTitle(NSLocalizedString("chat.plan.edit", comment: ""), for: .normal)
+        edit.accessibilityIdentifier = "chat-plan-edit-\(message.id)"
+        edit.isEnabled = current
+        edit.addAction(UIAction { [weak self] _ in
+            guard let self, self.isCurrentPlan(message) else { return }
+            self.composer.text = NSLocalizedString("chat.plan.editDraft", comment: "")
+            self.composer.textColor = .label
+            self.textViewDidChange(self.composer)
+            self.composer.becomeFirstResponder()
+        }, for: .touchUpInside)
+        content.addArrangedSubview(edit)
         let button = UIButton(type: .system)
         let isHint = action.plan.executor == "hint"
         let savedHint = isHint && action.status == "confirmed"
@@ -1099,7 +1467,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         button.titleLabel?.lineBreakMode = .byWordWrapping
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         button.accessibilityIdentifier = "chat-plan-action-\(message.id)"
-        button.isEnabled = !savedHint && !confirmingPlanMessageIDs.contains(message.id)
+        button.isEnabled = current && !savedHint && !confirmingPlanMessageIDs.contains(message.id)
+        if !current { state.text = NSLocalizedString("chat.plan.stale", comment: "") }
         button.alpha = button.isEnabled ? 1 : 0.65
         button.addAction(UIAction { [weak self] _ in self?.reviewPlan(message: message) }, for: .touchUpInside)
         content.addArrangedSubview(button)
@@ -1118,7 +1487,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
 
     private func reviewPlan(message: ChatMessage) {
-        guard isCurrentOwner, currentConversation?.id == message.conversationId,
+        guard isCurrentOwner, isCurrentPlan(message), currentConversation?.id == message.conversationId,
               let action = message.action, ["proposed", "confirmed"].contains(action.status),
               !confirmingPlanMessageIDs.contains(message.id) else { return }
         if action.plan.executor == "secretary", navigationController == nil {
@@ -1134,6 +1503,14 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             [weak self] _ in self?.confirmPlan(message: message, planHash: action.planHash)
         })
         present(alert, animated: true)
+    }
+    private func isCurrentPlan(_ message: ChatMessage) -> Bool {
+        guard let current = messages.last(where: { $0.action != nil }), current.id == message.id else { return false }
+        return !messages.contains { later in
+            later.sequence > message.sequence && later.role == "user" &&
+                !["да", "yes", "ok", "okay", "хорошо", "sí", "si"].contains(
+                    later.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        }
     }
 
     private func planReviewSummary(_ plan: ChatCallPlan) -> String {
@@ -1157,7 +1534,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
 
     private func confirmPlan(message: ChatMessage, planHash: String) {
-        guard isCurrentOwner, currentConversation?.id == message.conversationId,
+        guard isCurrentOwner, isCurrentPlan(message), currentConversation?.id == message.conversationId,
               let current = messages.first(where: { $0.id == message.id }),
               !confirmingPlanMessageIDs.contains(message.id) else { return }
         guard let currentAction = current.action, currentAction.planHash == planHash else {
@@ -1174,7 +1551,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             do {
                 let result = try await api.confirmChatPlan(conversationId: message.conversationId,
                                                            messageId: message.id, planHash: planHash)
-                guard isCurrentOwner, currentConversation?.id == message.conversationId else { return }
+                guard isCurrentOwner, isCurrentPlan(message), currentConversation?.id == message.conversationId else { return }
                 guard let index = messages.firstIndex(where: { $0.id == message.id }),
                       messages[index].action?.planHash == planHash,
                       result.message.id == message.id,
@@ -1299,6 +1676,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         }
         return hitView === scroll || hitView?.isDescendant(of: scroll) == true
     }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if scrollView === scroll { cancelReadingRestore() }
+    }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView.panGestureRecognizer.state == .changed,
               scrollView.panGestureRecognizer.velocity(in: scrollView).y > 0,
@@ -1325,7 +1705,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     @objc private func send() {
         guard isCurrentOwner, !dictation.isBusy else { return }
-        let text = composer.text == NSLocalizedString("chat.message.placeholder", comment: "") ? "" : composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!text.isEmpty || !attachments.isEmpty), !isSending,
               !isUploadingAttachment, attachmentRetry == nil else { return }
         guard let conversation = currentConversation else { createNewChat(preservingDraft: true); return }
@@ -1433,7 +1813,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 do {
                     let page = try await api.chatMessages(conversationId: conversation.id)
                     if isCurrentOwner, currentConversation?.id == conversation.id {
-                        messages = ChatOutbox.merge(messages, page.messages); renderMessages()
+                        let merged = ChatOutbox.merge(messages, page.messages)
+                        if merged != messages { messages = merged; renderMessages() }
                         loadAttachmentMetadata(in: page.messages, conversationId: conversation.id)
                     }
                     guard isCurrentOwner, currentConversation?.id == conversation.id else { break }
@@ -1442,16 +1823,17 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         }
     }
     func textViewDidBeginEditing(_ textView: UITextView) {
-        if textView.text == NSLocalizedString("chat.message.placeholder", comment: "") { textView.text = ""; textView.textColor = .label }
+        textView.textColor = .label
     }
     func textViewDidChange(_ textView: UITextView) {
+        if localDictation != nil { localDraftEdited = true }
         hasRestoredComposer = true
         draftRevision += 1
         persistDraft()
         updateComposerControls()
     }
     func textViewDidEndEditing(_ textView: UITextView) {
-        if textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { textView.text = NSLocalizedString("chat.message.placeholder", comment: ""); textView.textColor = .secondaryLabel }
+        composer.refreshPlaceholder()
     }
     @objc private func pickFile() {
         guard isCurrentOwner, !dictation.isBusy else { return }
@@ -1476,7 +1858,12 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         }
         menu.addAction(UIAlertAction(title: NSLocalizedString("chat.attach.files", comment: ""), style: .default) { [weak self] _ in
             guard let self, self.isCurrentOwner, !self.dictation.isBusy else { return }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.plainText, .png, .jpeg, .pdf], asCopy: true)
+            var types: [UTType] = [.plainText, .png, .jpeg, .pdf]
+            if self.capabilities?.tables?.available == true {
+                types += [.commaSeparatedText]
+                if let xlsx = UTType(filenameExtension: "xlsx") { types.append(xlsx) }
+            }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
             picker.delegate = self
             self.present(picker, animated: true)
         })
@@ -1573,14 +1960,18 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let values = try url.resourceValues(forKeys: [.fileSizeKey])
-            let maxBytes = capabilities?.attachments.maxBytes ?? 2 * 1024 * 1024
+            guard let mime = Self.mimeType(url),
+                  capabilities?.attachments.mimeTypes.contains(mime) == true ||
+                    (ChatTableAttachmentPolicy.isTable(mime) && capabilities?.tables?.available == true) else {
+                statusLabel.text = NSLocalizedString("chat.file.error", comment: ""); return
+            }
+            let maxBytes = ChatTableAttachmentPolicy.limit(mime: mime, capabilities: capabilities)
             guard let size = values.fileSize, size <= maxBytes else {
                 statusLabel.text = NSLocalizedString("chat.file.too_large", comment: ""); return
             }
             let data = try Data(contentsOf: url)
-            guard let mime = Self.mimeType(url),
-                  capabilities?.attachments.mimeTypes.contains(mime) != false else {
-                statusLabel.text = NSLocalizedString("chat.file.error", comment: ""); return
+            guard data.count <= maxBytes else {
+                statusLabel.text = NSLocalizedString("chat.file.too_large", comment: ""); return
             }
             let requestId = UUID()
             attachmentRetry = (url.lastPathComponent, mime, data, requestId)
@@ -1641,6 +2032,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         case "png": return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
         case "pdf": return "application/pdf"
+        case "xlsx": return ChatTableAttachmentPolicy.xlsx
+        case "csv": return ChatTableAttachmentPolicy.csv
         default: return nil
         }
     }
@@ -1745,7 +2138,16 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                       self.dictation.capture?.context == self.dictationContext,
                       self.dictation.capture?.id == id else { return }
                 if allowed, self.dictation.allow(id) {
-                    self.startRecording()
+                    self.recognitionTask = Task { [weak self] in
+                        let code = Bundle.main.preferredLocalizations.first ?? "en"
+                        let locale = Locale(identifier: ["ru": "ru-RU", "en": "en-US", "es": "es-ES",
+                                                        "uk": "uk-UA", "kk": "kk-KZ"][code] ?? code)
+                        let permitted = await ChatLocalDictation.permitted(locale: locale)
+                        guard let self, !Task.isCancelled, self.isCurrentOwner,
+                              self.dictation.capture?.id == id,
+                              self.dictation.capture?.context == self.dictationContext else { return }
+                        self.startRecording(localLocale: permitted ? locale : nil)
+                    }
                 } else {
                     self.cancelDictation()
                     let alert = UIAlertController(title: NSLocalizedString("chat.voice.permission", comment: ""), message: nil, preferredStyle: .alert)
@@ -1758,7 +2160,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             }
         }
     }
-    private func startRecording() {
+    private func startRecording(localLocale: Locale? = nil) {
+        readAloud.stop()
         let audioSession = AVAudioSession.sharedInstance()
         guard isCurrentOwner, !CallManager.shared.hasPhoneAudioSession,
               !audioSession.isOtherAudioPlaying, !audioSession.secondaryAudioShouldBeSilencedHint else {
@@ -1766,6 +2169,12 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             statusLabel.text = NSLocalizedString("chat.voice.call_busy", comment: "")
             return
         }
+        guard let lease = ChatAudioOwnership.shared.beginDictation() else {
+            cancelDictation()
+            statusLabel.text = NSLocalizedString("chat.voice.call_busy", comment: "")
+            return
+        }
+        dictationAudioLease = lease
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("talkhint-chat-\(UUID().uuidString).m4a")
         do {
             let session = audioSession
@@ -1774,6 +2183,45 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             previousAudioOptions = session.categoryOptions
             try session.setCategory(.record, mode: .default)
             try session.setActive(true)
+            if let locale = localLocale {
+                let local = ChatLocalDictation()
+                heardAudio = false
+                localOriginalDraft = draftText
+                localDraftEdited = false
+                localDictation = local
+                local.onPartial = { [weak self] text in
+                    guard let self, self.isCurrentOwner, !self.localDraftEdited,
+                          let result = self.dictation.preview(transcript: text) else { return }
+                    self.composer.text = result.text; self.composer.textColor = .label
+                    self.updateComposerControls()
+                }
+                local.onLevel = { [weak self] level in
+                    guard let self else { return }
+                    if level > 0.025 { self.heardAudio = true }
+                    self.dictationBar.update(level: level)
+                    self.dictationBar.configure(mode: .recording,
+                        elapsed: Date().timeIntervalSince(self.dictationStartedAt ?? Date()))
+                }
+                local.onFallback = { [weak self] in
+                    self?.statusLabel.text = NSLocalizedString("chat.dictation.fallback", comment: "")
+                }
+                local.onStop = { [weak self] in self?.stopRecording(discard: false) }
+                local.onCaptureFailure = { [weak self] in
+                    self?.cancelDictation()
+                    self?.statusLabel.text = NSLocalizedString("chat.voice.error", comment: "")
+                }
+                do {
+                    try local.start(locale: locale)
+                    dictationStartedAt = Date()
+                    statusLabel.text = NSLocalizedString("chat.dictation.local", comment: "")
+                    updateDictationUI()
+                    return
+                } catch {
+                    local.discard(); localDictation = nil; localOriginalDraft = nil
+                    // No network call: start the existing recorder instead.
+                }
+            }
+            statusLabel.text = NSLocalizedString("chat.dictation.fallback", comment: "")
             recordingURL = url
             recorder = try AVAudioRecorder(url: url, settings: [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue])
             recorder?.isMeteringEnabled = true
@@ -1784,7 +2232,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 Task { @MainActor in self?.sampleDictationLevel() }
             }
             if let meterTimer { RunLoop.main.add(meterTimer, forMode: .common) }
-            statusLabel.text = NSLocalizedString("chat.voice.recording", comment: "")
+            statusLabel.text = NSLocalizedString("chat.dictation.fallback", comment: "")
             updateDictationUI()
             recordingLimitTask?.cancel()
             recordingLimitTask = Task { [weak self] in
@@ -1809,6 +2257,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     private func stopRecording(discard: Bool) {
         if discard { cancelDictation(); return }
+        if localDictation != nil { stopLocalDictation(); return }
         guard let recorder else { return }
         recordingLimitTask?.cancel()
         recordingLimitTask = nil
@@ -1828,7 +2277,55 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             return
         }
         pendingDictationAudio = data
+        pendingDictationMime = "audio/m4a"
         transcribeDictation()
+    }
+    private func stopLocalDictation() {
+        guard let local = localDictation, let attempt = dictation.recognize() else { return }
+        updateDictationUI()
+        if localDraftEdited {
+            // User edits win over all later Speech callbacks, even if the
+            // recognizer would produce a newer hypothesis.
+            local.discard(); localDictation = nil; localOriginalDraft = nil
+            dictation.cancel(); draftRevision += 1
+            restoreAudioSession(); persistDraft(); updateDictationUI()
+            statusLabel.text = NSLocalizedString("chat.dictation.review", comment: "")
+            return
+        }
+        recognitionTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let captured = try await local.finish()
+                defer { try? FileManager.default.removeItem(at: captured.file) }
+                guard !Task.isCancelled, isCurrentOwner, dictation.accepts(attempt, context: dictationContext) else { return }
+                localDictation = nil
+                restoreAudioSession()
+                if let text = captured.text,
+                   let result = dictation.finish(attempt, context: dictationContext, transcript: text) {
+                    localOriginalDraft = nil
+                    composer.text = result.text; composer.textColor = .label
+                    composer.selectedRange = NSRange(location: result.caret, length: 0)
+                    draftRevision += 1
+                    persistDraft(); updateDictationUI()
+                    statusLabel.text = NSLocalizedString("chat.dictation.review", comment: "")
+                } else {
+                    guard heardAudio else {
+                        cancelDictation()
+                        statusLabel.text = NSLocalizedString("chat.dictation.noSpeech", comment: "")
+                        return
+                    }
+                    let data = try Data(contentsOf: captured.file)
+                    guard !data.isEmpty, data.count <= 4 * 1024 * 1024 else { throw APIError.decoding }
+                    pendingDictationAudio = data; pendingDictationMime = "audio/wav"
+                    dictation.fail(attempt)
+                    transcribeDictation() // Existing fallback, once, only AFTER explicit Stop.
+                }
+            } catch {
+                guard !Task.isCancelled, isCurrentOwner else { return }
+                cancelDictation()
+                statusLabel.text = NSLocalizedString("chat.voice.error", comment: "")
+            }
+        }
     }
     private func sampleDictationLevel() {
         guard let recorder, recorder.isRecording else { return }
@@ -1854,7 +2351,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             guard let self else { return }
             do {
                 try Task.checkCancellation()
-                let transcript = try await api.prepareTranscribe(audio: data, mimeType: "audio/m4a")
+                let transcript = try await api.prepareTranscribe(audio: data, mimeType: pendingDictationMime)
                 try Task.checkCancellation()
                 guard isCurrentOwner, dictation.accepts(attempt, context: dictationContext) else { return }
                 guard let result = dictation.finish(attempt, context: dictationContext, transcript: transcript) else {
@@ -1863,6 +2360,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                     return
                 }
                 pendingDictationAudio = nil
+                localOriginalDraft = nil
                 composer.text = result.text
                 composer.textColor = .label
                 composer.selectedRange = NSRange(location: result.caret, length: 0)
@@ -1880,6 +2378,11 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         }
     }
     private func cancelDictation() {
+        localDictation?.discard(); localDictation = nil
+        if let original = localOriginalDraft {
+            composer.text = original; composer.textColor = original.isEmpty ? .secondaryLabel : .label
+        }
+        localOriginalDraft = nil
         recognitionTask?.cancel(); recognitionTask = nil
         recordingLimitTask?.cancel(); recordingLimitTask = nil
         meterTimer?.invalidate(); meterTimer = nil
@@ -1895,6 +2398,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     private func updateDictationUI() {
         inputControls.isHidden = dictation.isBusy
+        composer.isEditable = !dictation.isBusy || (localDictation != nil && dictation.phase == .recording)
         dictationBar.isHidden = !dictation.isBusy
         switch dictation.phase {
         case .permission: dictationBar.configure(mode: .permission)
@@ -1909,7 +2413,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         sendButton.isEnabled = isCurrentOwner && !dictation.isBusy && !isSending && !isUploadingAttachment && attachmentRetry == nil
         voiceButton.isEnabled = isCurrentOwner && !dictation.isBusy && !isSending && !isUploadingAttachment && capabilities?.voice.available != false
         if composer.bounds.width > 0 {
-            let height = min(120, max(44, composer.sizeThatFits(CGSize(width: composer.bounds.width, height: .greatestFiniteMagnitude)).height))
+            let maxHeight = ceil((composer.font?.lineHeight ?? 20) * 6 + composer.textContainerInset.top + composer.textContainerInset.bottom)
+            let height = min(maxHeight, max(44, composer.sizeThatFits(CGSize(width: composer.bounds.width, height: .greatestFiniteMagnitude)).height))
+            composer.isScrollEnabled = height >= maxHeight
             if abs((composerHeight?.constant ?? 0) - height) > 0.5 { composerHeight?.constant = height }
         }
     }
@@ -1921,7 +2427,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     private func restoreDraft() {
         let saved = outbox?.composerDrafts[currentConversation?.id ?? "_new"]
-        composer.text = saved?.text.isEmpty == false ? saved?.text : NSLocalizedString("chat.message.placeholder", comment: "")
+        composer.text = saved?.text ?? ""
         composer.textColor = saved?.text.isEmpty == false ? .label : .secondaryLabel
         attachments = saved?.attachments ?? []
         hasRestoredComposer = true
@@ -1929,6 +2435,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         renderAttachmentStatus()
     }
     private func restoreAudioSession() {
+        ChatAudioOwnership.shared.endDictation(dictationAudioLease)
+        dictationAudioLease = nil
         // Never deactivate another feature's audio when no recording was begun.
         guard previousAudioCategory != nil else { return }
         let session = AVAudioSession.sharedInstance()

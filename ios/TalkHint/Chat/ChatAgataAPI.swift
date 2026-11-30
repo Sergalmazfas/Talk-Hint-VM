@@ -23,33 +23,40 @@ struct ChatAgataTicket: Decodable {
 }
 
 struct ChatAgataStatus: Decodable {
-    struct Card: Decodable, Equatable {
-        let messageId: String
-        let planHash: String
-    }
     let state: String
     let orbState: String
     let budgetExceeded: Bool?
     let voiceErrorCode: String?
-    let card: Card?
-    let readbackComplete: Bool?
-    let approvalReady: Bool?
 }
 
-/// A poll is a locator, never authority to launch; the server rechecks it under lock.
-enum ChatAgataCardPolicy {
-    static func matches(_ message: ChatMessage, card: ChatAgataStatus.Card, conversationId: String) -> Bool {
-        message.conversationId == conversationId && message.id == card.messageId &&
-        message.role == "assistant" && message.status == "complete" &&
-        message.action?.planHash == card.planHash && message.action?.status == "proposed"
+struct ChatAgataRecovery: Decodable {
+    enum State: String, Decodable { case ready, blocked, reviewRequired = "review_required" }
+    let state: State
+}
+
+enum ChatAgataFailure {
+    static func messageKey(_ error: Error) -> String {
+        guard case APIError.http(let status, let code) = error else { return "error" }
+        switch code {
+        case "AGATA_SESSION_UNRECONCILED": return "unreconciled"
+        case "AGATA_MODEL_SPEND_UNRECONCILED", "AGATA_ADMISSION_UNKNOWN_NO_RETRY": return "reviewRequired"
+        case "AUDIO_BUSY": return "audioBusy"
+        case "AGATA_SESSION_ALREADY_CREATED": return "alreadyCreated"
+        default: return status == 429 ? "budget" : "error"
+        }
     }
 }
 
 extension APIClient {
+    /// Explicit receipt check; never creates a new voice session.
+    func recoverChatAgata() async throws -> ChatAgataRecovery {
+        let data = try await request("/api/chat-v1/agata/recovery", method: "POST",
+                                     json: [:], authenticated: true)
+        return try JSONDecoder().decode(ChatAgataRecovery.self, from: data)
+    }
     func createChatAgata(conversationId: String, requestId: UUID, language: String) async throws -> ChatAgataTicket {
         let data = try await request("/api/chat-v1/conversations/\(conversationId)/agata", method: "POST",
             json: ["clientRequestId": requestId.uuidString.lowercased(),
-                   "cardConfirmationVersion": 1,
                    "language": ["ru", "es", "en"].contains(language) ? language : "en"], authenticated: true)
         let ticket = try JSONDecoder().decode(ChatAgataTicket.self, from: data)
         guard ticket.conversationId == conversationId, !ticket.accessToken.isEmpty,
@@ -64,14 +71,6 @@ extension APIClient {
         guard Self.validAgataComponent(id) else { throw APIError.decoding }
         return try JSONDecoder().decode(ChatAgataStatus.self, from: await request(
             "/api/chat-v1/agata/\(id)", method: "GET", json: nil, authenticated: true))
-    }
-    func confirmChatAgata(sessionId: String, conversationId: String, card: ChatAgataStatus.Card,
-                          mode: String) async throws -> ChatPlanConfirmation {
-        guard Self.validAgataComponent(sessionId), ["voice", "tap"].contains(mode) else { throw APIError.decoding }
-        let data = try await request("/api/chat-v1/agata/\(sessionId)/confirm", method: "POST",
-            json: ["conversationId": conversationId, "messageId": card.messageId,
-                   "planHash": card.planHash, "mode": mode], authenticated: true)
-        return try JSONDecoder().decode(ChatPlanConfirmation.self, from: data)
     }
     func chatAgataOperation(_ operation: String, sessionId: String) async throws {
         guard ["joined", "stop"].contains(operation), Self.validAgataComponent(sessionId) else {
@@ -95,6 +94,17 @@ extension APIClient {
 
 /// The short-lived token is sent ONLY to Retell, never persisted or logged.
 enum ChatAgataSignaling {
+    static func candidateRequest(ticket: ChatAgataTicket, sessionId: String,
+                                 candidate: ChatAgataIceCandidate) throws -> URLRequest {
+        guard candidate.isValid else { throw ChatAgataConnectionError.invalidCandidate }
+        var r = try request(ticket: ticket, sdp: "", sessionId: sessionId)
+        r.httpMethod = "PATCH"
+        r.timeoutInterval = 5
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        struct Envelope: Encodable { let candidate: ChatAgataIceCandidate }
+        r.httpBody = try JSONEncoder().encode(Envelope(candidate: candidate))
+        return r
+    }
     static func request(ticket: ChatAgataTicket, sdp: String, sessionId: String? = nil) throws -> URLRequest {
         guard APIClient.validAgataComponent(ticket.callId),
               sessionId.map(APIClient.validAgataComponent) ?? true else { throw APIError.decoding }

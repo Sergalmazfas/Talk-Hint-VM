@@ -6,8 +6,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         print("[AppDelegate] launch started")
         #if TALKHINT_NATIVE_VALIDATION || TALKHINT_CHAT_PREVIEW || TALKHINT_CHAT_LIVE_DEV
-        // Offline native tests/approved-screen preview never register pushes
-        // or initialize a phone provider.
+        // Offline tests/approved-screen preview do not start phone or push services.
         return true
         #else
         // Initialize CallKit before any push can arrive.

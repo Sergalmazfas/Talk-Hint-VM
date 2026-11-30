@@ -36,21 +36,24 @@ class ApprovedChatSourceContracts(unittest.TestCase):
         self.assertIn('"ai": ["available": false]', self.preview)
         self.assertIn("app.talkhint.chat-reference-preview", self.preview)
 
-    def test_menu_has_no_action_in_reference_screen(self):
-        block = self.chat.split("// Match the reference's more glyph", 1)[1].split("for button in [back, menu]", 1)[0]
-        self.assertIn("menu.removeTarget", block)
-        self.assertIn("menu.isEnabled = false", block)
-        self.assertIn('menu.accessibilityIdentifier = "chat-more-unavailable"', block)
+    def test_menu_is_enabled_in_both_appearances_after_owner_approval(self):
+        block = self.chat.split("private func build()", 1)[1].split("for button in [back, menu]", 1)[0]
+        self.assertIn("let menu = ChatMenuButton", block)
+        self.assertIn("menu.addTarget(self, action: #selector(toggleDrawer)", block)
+        self.assertNotIn("menu.removeTarget", block)
+        self.assertNotIn("menu.isEnabled = false", block)
 
     def test_readable_fonts_and_large_orb_are_concrete(self):
-        self.assertIn("systemFont(ofSize: 20)", self.style)
-        self.assertIn("systemFont(ofSize: 19)", self.style)
+        self.assertGreaterEqual(self.style.count(".preferredFont(forTextStyle: .body)"), 2)
+        self.assertNotIn("systemFont(ofSize: 19)", self.style)
         self.assertIn("isApprovedReference ? 48 : 44", self.style)
         self.assertIn("UIFontMetrics", self.style)
         self.assertIn("lessThanOrEqualTo: scroll.frameLayoutGuide.widthAnchor", self.chat)
 
-    def test_orb_is_outside_capsule_and_requires_origin_and_server(self):
-        self.assertIn("inputCard.trailingAnchor.constraint(equalTo: orb.leadingAnchor, constant: -10)", self.chat)
+    def test_composer_is_full_width_above_controls_and_orb_stays_gated(self):
+        self.assertIn("[composer, inputControls, dictationBar]", self.chat)
+        self.assertIn("[fileButton, UIView(), voiceButton, sendButton, orb]", self.chat)
+        self.assertNotIn("equalTo: orb.leadingAnchor", self.chat)
         self.assertIn("orbButton.isEnabled = false", self.chat)
         self.assertIn("if Self.voiceClientEnabled {", self.chat)
         self.assertIn("ChatVoiceClientPolicy.allows(origin: AppConfig.baseURL", self.chat)

@@ -207,6 +207,17 @@ final class InCallCaptionTests: XCTestCase {
 
     /// The pinned SUGGESTION banner is hidden until the first suggestion, then
     /// becomes visible and updates in place — never adding cards to the feed.
+    func testFastPhraseReusesPinnedBannerInsteadOfAddingFeedCards() {
+        let vc = makeLoadedViewController()
+        let stream = CallHintStream()
+        vc.callHintStream(stream, didReceive: .fastPhrase(text: "Sure, I'll wait.", translation: "Хорошо, подожду."))
+        XCTAssertEqual(suggestionText(vc), "Sure, I'll wait.")
+        XCTAssertEqual(feedCards(vc).count, 0)
+        vc.callHintStream(stream, didReceive: .suggestion(en: "Sergey.", translation: "Сергей.", options: nil))
+        XCTAssertEqual(suggestionText(vc), "Sergey.")
+        XCTAssertEqual(feedCards(vc).count, 0)
+    }
+
     func testSuggestionBannerShowsAndUpdatesWithoutAddingFeedCards() {
         let vc = makeLoadedViewController()
         let stream = CallHintStream()
@@ -821,6 +832,36 @@ final class InCallCaptionTests: XCTestCase {
         // Single use: a later call screen for the same goal does not bring it back.
         let next = makeLoadedViewControllerWithSize(CGSize(width: 320, height: 568))
         XCTAssertNil(view(withIdentifier: "scroll-opening", in: next.view))
+    }
+
+    func testIncomingScreenDoesNotConsumePreparedOutgoingGoalOrOpening() throws {
+        let store = SessionStore.shared
+        let oldGoal = store.callGoal
+        let oldOpening = store.peekHintOpening()
+        defer {
+            store.callGoal = oldGoal
+            if let opening = oldOpening {
+                store.stageHintOpening(english: opening.english, translation: opening.translation, goal: opening.goal)
+            }
+        }
+        store.callGoal = "Prepared tire question"
+        store.stageHintOpening(english: "Do you have these tires?", translation: "", goal: store.callGoal)
+        let stream = CallHintStream(tokenProvider: { nil }, socketFactory: { _ in
+            XCTFail("Incoming goal fixture must not open a socket without a token")
+            return CaptionSocket()
+        })
+        let vc = InCallViewController(callerName: "Incoming", hintStream: stream, usesPreparedGoal: false)
+        vc.loadViewIfNeeded()
+        let field = try XCTUnwrap(view(withIdentifier: "input-goal", in: vc.view) as? UITextField)
+        XCTAssertEqual(field.text, "")
+        XCTAssertEqual(stream.callGoalOverride, "")
+        stream.setGoal("Incoming-only question")
+        XCTAssertEqual(stream.callGoalOverride, "Incoming-only question")
+        XCTAssertEqual(store.callGoal, "Prepared tire question")
+        XCTAssertEqual(store.peekHintOpening()?.english, "Do you have these tires?")
+        vc.teardown()
+        XCTAssertEqual(store.callGoal, "Prepared tire question")
+        XCTAssertEqual(store.peekHintOpening()?.english, "Do you have these tires?")
     }
 
     func testSuggestionLabelsHavePositiveHeightOnSELayout() {

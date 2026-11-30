@@ -33,7 +33,6 @@ final class SessionCredentials {
 
     @discardableResult
     func save(token: String, userId: String, email: String) -> Bool {
-        // Never expose a previous user's token with a new user's metadata.
         guard !token.isEmpty, !userId.isEmpty,
               write(token, tokenKey), read(tokenKey) == token else {
             remove(tokenKey)
