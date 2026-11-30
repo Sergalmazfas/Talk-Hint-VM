@@ -4,9 +4,24 @@ const $ = id => document.getElementById(id);
 const selection = () => Object.fromEntries(ROLES.map(k => [k, $(k).value]));
 let devices = [], active = null, pending = null, epoch = 0, starting = false, paused = false;
 let testRunning = false, testCancel = null;
+let deviceCheckEpoch = 0;
+const roleNames = {ownerMic:"Микрофон",headphones:"Наушники",zoomIn:"Вход 16ch",zoomOut:"Выход 2ch"};
 const status = text => { $("status").textContent = text; };
 const error = text => { $("error").textContent = text; $("error").hidden = !text; };
 
+function diagnostic(code, text, stopped = false) {
+  const line = document.createElement("li");
+  line.textContent = `${new Date().toLocaleTimeString()} · ${code} · ${text} · окно: ${document.visibilityState}, фокус: ${document.hasFocus() ? "да" : "нет"}`;
+  $("audioEvents").prepend(line);
+  while ($("audioEvents").children.length > 30) $("audioEvents").lastElementChild.remove();
+  if (stopped) $("audioReason").textContent = `Причина остановки: ${code} — ${text}`;
+}
+function failAudio(code, text, r = active || pending) {
+  if (!r || (r !== active && r !== pending)) return;
+  diagnostic(code, text, true);
+  stop("Аудиопроверка остановлена");
+  error(text + " Автоматической подмены нет. После проверки устройств включите звук вручную.");
+}
 function storage() {
   try { return window.localStorage; } catch { return null; }
 }
@@ -15,7 +30,7 @@ function updateButtons() {
   $("stop").disabled = !starting && !active;
   $("pause").disabled = !active;
   $("monitor").disabled = !active;
-  $("loop").disabled = !active || paused || testRunning || !$("testConsent").checked;
+  $("loop").disabled = !active || active.checkingDevices || paused || testRunning || !$("testConsent").checked;
   $("discover").disabled = starting || !!active;
 }
 function resources() {
@@ -28,13 +43,15 @@ function release(r) {
   for (const ctx of r.contexts) void ctx.close().catch(() => {});
 }
 function stop(text = "Звук выключен") {
-  document.dispatchEvent(new CustomEvent("meeting-audio-off"));
-  ++epoch;
-  testCancel?.();
-  if (active) release(active);
-  if (pending) release(pending);
+  const previousActive = active, previousPending = pending;
   active = null;
   pending = null;
+  document.dispatchEvent(new CustomEvent("meeting-audio-off"));
+  ++epoch;
+  ++deviceCheckEpoch;
+  testCancel?.();
+  if (previousActive) release(previousActive);
+  if (previousPending) release(previousPending);
   starting = false;
   paused = false;
   $("ownerLevel").value = $("guestLevel").value = 0;
@@ -97,7 +114,11 @@ async function capture(r, id, token, physical = false) {
     throw new Error("Браузер подменил вход. Проверка остановлена, выберите устройство заново.");
   }
   track.addEventListener("ended", () => {
-    if (active === r) { stop("Устройство отключено"); error("Аудиоустройство отключилось. Автоматической замены нет."); }
+    const role = ROLES.find(k => r.config?.[k] === id) || "вход";
+    failAudio("track.ended", `${roleNames[role] || role}: Chrome отключил выбранный вход.`, r);
+  });
+  for (const event of ["mute","unmute"]) track.addEventListener(event, () => {
+    if (active === r || pending === r) diagnostic(`track.${event}`, `Выбранный вход: ${event === "mute" ? "временно не даёт сигнал" : "сигнал снова доступен"}.`);
   });
   return stream;
 }
@@ -129,6 +150,7 @@ async function start() {
   const token = ++epoch;
   const config = Object.freeze(selection()); // Before any await.
   const r = resources();
+  r.config = config;
   pending = r;
   starting = true;
   error("");
@@ -179,10 +201,12 @@ async function start() {
     starting = false;
     for (const ctx of r.contexts) ctx.addEventListener("statechange", () => {
       if (active === r && ctx.state !== "running") {
-        stop("Аудиовыход прерван");
-        error("Chrome прервал аудио. Проверьте устройства и включите проверку вручную.");
+        const role = ctx === r.zoom ? "Выход 2ch" : "Наушники";
+        failAudio("AudioContext.statechange", `Chrome прервал аудио: ${role}, состояние ${ctx.state}.`, r);
       }
     });
+    diagnostic("start", "Четыре выбранных устройства подключены; оба AudioContext running.");
+    $("audioReason").textContent = "Аудиопроверка включена. Последние события — ниже.";
     status("Проверка включена · без AI");
     $("loopResult").textContent = "Ещё не проверено в этом подключении";
     delete $("loopResult").dataset.result;
@@ -190,7 +214,10 @@ async function start() {
     updateButtons();
   } catch (e) {
     release(r);
-    if (epoch === token) { stop(); error(e.message || "Не удалось включить аудио."); }
+    if (epoch === token) {
+      diagnostic("start.failed", e.message || "Не удалось включить аудио.", true);
+      stop(); error(e.message || "Не удалось включить аудио.");
+    }
   }
 }
 function setPaused() {
@@ -205,7 +232,7 @@ function setPaused() {
   updateButtons();
 }
 async function digitalLoop() {
-  if (!active || paused || testRunning || !$("testConsent").checked) return;
+  if (!active || active.checkingDevices || paused || testRunning || !$("testConsent").checked) return;
   const r = active, token = epoch;
   const temp = resources();
   testRunning = true;
@@ -275,7 +302,10 @@ async function digitalLoop() {
 
 $("discover").addEventListener("click", discover);
 $("start").addEventListener("click", start);
-$("stop").addEventListener("click", () => stop());
+$("stop").addEventListener("click", () => {
+  diagnostic("manual.stop", "Нажата кнопка «Выключить».", true);
+  stop();
+});
 $("pause").addEventListener("click", setPaused);
 $("loop").addEventListener("click", digitalLoop);
 $("testConsent").addEventListener("change", () => {
@@ -289,17 +319,67 @@ $("swap").addEventListener("click", () => {
   $("columns").classList.toggle("swapped");
 });
 for (const role of ROLES) $(role).addEventListener("change", () => {
-  if (active || starting) { stop("Устройства изменены · звук выключен"); }
+  if (active || starting) {
+    diagnostic("selection.change", `Изменён выбор: ${roleNames[role]}.`, true);
+    stop("Устройства изменены · звук выключен");
+  }
   try { storage()?.setItem(PREFS_KEY, JSON.stringify(selection())); }
   catch { error("Браузер запретил сохранение устройств. Выбор действует только до закрытия страницы."); }
 });
-navigator.mediaDevices?.addEventListener("devicechange", () => {
-  if (active || starting) {
-    stop("Список устройств изменился");
-    error("Звук остановлен. Найдите устройства заново: автоматической подмены нет.");
+navigator.mediaDevices?.addEventListener("devicechange", async () => {
+  const r = active || pending;
+  if (!r) return;
+  const token = epoch, check = ++deviceCheckEpoch;
+  r.checkingDevices = true;
+  updateButtons();
+  testCancel?.();
+  document.dispatchEvent(new CustomEvent("meeting-audio-recheck"));
+  diagnostic("devicechange", "Chrome изменил список устройств. Проверяю именно выбранные четыре; новые фразы и AI-вывод временно закрыты.");
+  try {
+    const current = await navigator.mediaDevices.enumerateDevices();
+    if (epoch !== token || check !== deviceCheckEpoch || (r !== active && r !== pending)) return;
+    for (const role of ROLES) {
+      const kind = ["ownerMic","zoomIn"].includes(role) ? "audioinput" : "audiooutput";
+      if (!current.some(d => d.deviceId === r.config[role] && d.kind === kind && d.label)) {
+        throw Error(`Выбранное устройство исчезло: ${roleNames[role]}.`);
+      }
+    }
+    validateDevices(r.config, current);
+    for (const [index,stream] of r.streams.entries()) {
+      const track = stream.getAudioTracks()[0];
+      if (!track || track.readyState !== "live" ||
+        track.getSettings().deviceId !== (index === 0 ? r.config.ownerMic : r.config.zoomIn)) {
+        throw Error("Chrome отключил или подменил выбранный аудиовход.");
+      }
+    }
+    for (const ctx of r.contexts) {
+      if (ctx.state !== "running" || ctx.sinkId !== (ctx === r.zoom ? r.config.zoomOut : r.config.headphones)) {
+        throw Error(`Аудиовыход больше не подтверждён: состояние ${ctx.state}.`);
+      }
+    }
+    // During asynchronous setup the output selections have not necessarily settled.
+    if (starting) {
+      failAudio("devicechange.setup", "Список устройств изменился во время подключения. Повторите включение.", r);
+      return;
+    }
+    devices = current;
+    r.checkingDevices = false;
+    updateButtons();
+    diagnostic("devicechange.verified", "Выбранные четыре устройства, входы и выходы не изменились. Проверка продолжается; старое AI-аудио не переигрывается.");
+  } catch (e) {
+    if (epoch === token && check === deviceCheckEpoch) failAudio("devicechange.failed", e.message || "Не удалось перепроверить устройства.", r);
   }
 });
-window.addEventListener("pagehide", () => stop());
+document.addEventListener("visibilitychange", () => {
+  if (active) diagnostic("visibilitychange", "Изменилась видимость страницы; это не команда выключения.");
+});
+for (const event of ["blur","focus"]) window.addEventListener(event, () => {
+  if (active) diagnostic(`window.${event}`, "Изменился фокус окна; аудиопроверка не выключается.");
+});
+window.addEventListener("pagehide", () => {
+  if (active || pending) diagnostic("pagehide", "Страница закрыта или выгружена браузером.", true);
+  stop();
+});
 updateButtons();
 
 export function audioBuses() { return active; }

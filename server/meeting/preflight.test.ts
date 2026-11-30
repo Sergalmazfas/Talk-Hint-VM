@@ -80,6 +80,7 @@ function fixture() {
   }
   const media = new EventTarget() as any;
   media.enumerateDevices = vi.fn(async () => devices);
+  const browser = new EventTarget();
   const makeStream = (id = "permission") => {
     const track = Object.assign(new EventTarget(), { readyState: "live",
       getSettings: () => ({deviceId:id}), stop:vi.fn() });
@@ -90,7 +91,7 @@ function fixture() {
   const net = vi.fn(() => {throw Error("Network forbidden in preflight");});
   const scope = {
     document, window:{isSecureContext:true, AudioContext:Context, localStorage,
-      addEventListener:vi.fn()},
+      addEventListener:browser.addEventListener.bind(browser)},
     navigator:{mediaDevices:media}, AudioContext:Context, Option, Float32Array,
     requestAnimationFrame:vi.fn(()=>1),cancelAnimationFrame:vi.fn(),setTimeout,clearTimeout,
     fetch:net, WebSocket:net, CustomEvent, ...pure,
@@ -102,15 +103,24 @@ function fixture() {
     for (const [key,value] of Object.entries(config)) $(key).value = value;
   };
   const begin = async () => { await ready(); $("start").click(); await flush(); };
-  return {contexts, tracks, nodes, media, makeStream, Context, scope, net, ready, begin,
+  return {contexts, tracks, nodes, media, browser, makeStream, Context, scope, net, ready, begin,
     pilot:()=>pilot};
 }
 async function flush() { for(let i=0;i<30;i++) await Promise.resolve(); }
+const visibilityListeners:EventListenerOrEventListenerObject[]=[];
 beforeEach(() => {
   document.documentElement.innerHTML = html.replace(/<!doctype html>/i, "");
   localStorage.clear();
+  const add=document.addEventListener.bind(document);
+  vi.spyOn(document,"addEventListener").mockImplementation(((type:string,listener:any,options:any)=>{
+    if(type==="visibilitychange")visibilityListeners.push(listener);
+    add(type,listener,options);
+  }) as any);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => {
+  for(const listener of visibilityListeners.splice(0))document.removeEventListener("visibilitychange",listener);
+  vi.restoreAllMocks(); vi.useRealTimers();
+});
 
 describe("actual preflight browser script, offline", () => {
   it("does not request a microphone or network on load", () => {
@@ -154,12 +164,68 @@ describe("actual preflight browser script, offline", () => {
     $("pause").click();
     expect($("loop").disabled).toBe(true);
   });
-  it("stops rather than silently substitutes a device after devicechange", async () => {
+  it("keeps exact routes when only default/communications devices change", async () => {
+    const f=fixture();await f.begin();
+    f.media.enumerateDevices.mockResolvedValue([...devices,{kind:"audiooutput",deviceId:"communications",label:"Zoom communications"}]);
+    f.media.dispatchEvent(new Event("devicechange"));await flush();
+    expect($("stop").disabled).toBe(false);
+    expect(f.contexts.every(c=>!c.close.mock.calls.length)).toBe(true);
+    expect($("audioEvents").textContent).toContain("devicechange.verified");
+    expect(f.net).not.toHaveBeenCalled();
+  });
+  it("stops rather than silently substitutes a missing selected device", async () => {
     const f=fixture(); await f.begin();
-    f.media.dispatchEvent(new Event("devicechange"));
+    f.media.enumerateDevices.mockResolvedValue(devices.filter(d=>d.deviceId!=="ears"));
+    f.media.dispatchEvent(new Event("devicechange"));await flush();
     expect($("stop").disabled).toBe(true);
-    expect($("error").textContent).toContain("автоматической подмены нет");
+    expect($("audioReason").textContent).toContain("devicechange.failed");
+    expect($("audioReason").textContent).toContain("Наушники");
     expect(f.tracks.every(t=>t.stop.mock.calls.length>0)).toBe(true);
+  });
+  it("shows unreadable device inventory, without claiming a specific hardware failure",async()=>{
+    const f=fixture();await f.begin();
+    f.media.enumerateDevices.mockRejectedValue(Error("inventory unavailable"));
+    f.media.dispatchEvent(new Event("devicechange"));await flush();
+    expect($("stop").disabled).toBe(true);
+    expect($("audioReason").textContent).toContain("inventory unavailable");
+  });
+  it("ignores stale successful verification after a later device disappearance",async()=>{
+    const f=fixture();await f.begin();
+    let resolve:any;
+    f.media.enumerateDevices.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}))
+      .mockResolvedValueOnce(devices.filter(d=>d.deviceId!=="bh2"));
+    f.media.dispatchEvent(new Event("devicechange"));
+    f.media.dispatchEvent(new Event("devicechange"));await flush();
+    resolve(devices);await flush();
+    expect($("stop").disabled).toBe(true);
+    expect($("audioReason").textContent).toContain("Выход 2ch");
+    expect($("audioEvents").textContent).not.toContain("devicechange.verified");
+  });
+  it("does not stop on blur, focus or hidden tab and records them locally",async()=>{
+    const f=fixture();await f.begin();
+    f.browser.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    f.browser.dispatchEvent(new Event("focus"));
+    expect($("stop").disabled).toBe(false);
+    expect($("audioEvents").textContent).toContain("window.blur");
+    expect($("audioEvents").textContent).toContain("visibilitychange");
+    expect(f.net).not.toHaveBeenCalled();
+  });
+  it("preserves the original interruption reason when closing the other context",async()=>{
+    const f=fixture();await f.begin();
+    f.contexts[1].state="interrupted";f.contexts[1].dispatchEvent(new Event("statechange"));
+    f.contexts[0].dispatchEvent(new Event("statechange"));
+    expect($("audioReason").textContent).toContain("Выход 2ch");
+    expect($("audioReason").textContent).toContain("interrupted");
+    expect($("stop").disabled).toBe(true);
+  });
+  it("distinguishes an ended input and a genuine page unload",async()=>{
+    const f=fixture();await f.begin();
+    f.tracks.find(t=>t.getSettings().deviceId==="mic").dispatchEvent(new Event("ended"));
+    expect($("audioReason").textContent).toContain("track.ended");
+    await f.begin();f.browser.dispatchEvent(new Event("pagehide"));
+    expect($("audioReason").textContent).toContain("pagehide");
+    expect($("stop").disabled).toBe(true);
   });
   it("closes resources when selection changes and stores only IDs", async () => {
     const f=fixture();await f.begin();

@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { adminWebAccess, adminActionOrigin } from "../adminWeb";
-import { CONFIGURATION_ID, HINT_MODEL, MEETING_CAP_MICRO, MEETING_SECONDS, PAID_LAUNCH_APPROVED,
+import { CONFIGURATION_ID, HINT_MODEL, MEETING_HINT_ENABLED, MEETING_CAP_MICRO, MEETING_SECONDS, PAID_LAUNCH_APPROVED,
   REHEARSAL_CAP_MICRO, TARIFFS, TEXT_TARIFFS, TRANSLATION_RESERVE_MICRO, LANGUAGE_RESERVE_CEIL } from "./config";
 import type { MeetingEngine } from "./engine";
 import type { MeetingStore } from "./store";
@@ -21,6 +21,7 @@ export function registerMeetingApi(app:Express,resolve:()=>Promise<Dependencies>
     res.set("Cache-Control","no-store").json({
       paidApproved:d.paidApproved,databaseReady,paidReady:d.paidApproved&&databaseReady,configurationId:CONFIGURATION_ID,
       tariffs:TARIFFS,hintModel:HINT_MODEL,hintTariffReady:(await import("./engine")).hintTariffReady(),
+      hintStageEnabled:MEETING_HINT_ENABLED,
       hintTariff:TEXT_TARIFFS[HINT_MODEL]?{textIn:TEXT_TARIFFS[HINT_MODEL][0],textOut:TEXT_TARIFFS[HINT_MODEL][1],
         source:`https://developers.openai.com/api/docs/models/${HINT_MODEL}`}:null,
       meetingCapMicro:MEETING_CAP_MICRO,rehearsalCapMicro:REHEARSAL_CAP_MICRO,maxSeconds:MEETING_SECONDS,
@@ -37,6 +38,7 @@ export function registerMeetingApi(app:Express,resolve:()=>Promise<Dependencies>
     if(b?.consent!==true||b?.reconnectConsent!==true||!["meeting","rehearsal"].includes(b.mode)||
       typeof b.auto!=="boolean"||typeof b.guestVoice!=="boolean"||typeof b.hints!=="boolean"||
       typeof b.goal!=="string"||b.goal.length>800)throw Error("MEETING_CONSENT_REQUIRED");
+    if(b.hints&&!MEETING_HINT_ENABLED)throw Error("HINT_STAGE_NOT_ENABLED");
     if(b.hints&&!(await import("./engine")).hintTariffReady())throw Error("HINT_TARIFF_UNCONFIRMED");
     const config={mode:b.mode,auto:b.auto,guestVoice:b.guestVoice,hints:b.hints,goal:b.goal,
       hintModel:HINT_MODEL,tariffs:TARIFFS,configurationId:CONFIGURATION_ID};

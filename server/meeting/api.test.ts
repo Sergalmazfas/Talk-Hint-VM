@@ -24,6 +24,12 @@ function setup(approved=false,db=true){
 beforeEach(()=>{vi.stubEnv("NODE_ENV","development");vi.stubEnv("REPLIT_DEPLOYMENT","0");});
 afterEach(()=>vi.unstubAllEnvs());
 describe("meeting admission and owner scope",()=>{
+  it("refuses Hint in stage B even with fixture permission for paid translation",async()=>{
+    const f=setup(true);
+    const r=await request(f.app).post(base+"/sessions").set("x-fixture-owner","owner").send({...body,hints:true});
+    expect(r.status).toBe(503);expect(r.body.error).toBe("HINT_STAGE_NOT_ENABLED");
+    expect(f.store.create).not.toHaveBeenCalled();expect(f.engine.turn).not.toHaveBeenCalled();
+  });
   it("keeps the actual release closed until owner's separate word",()=>{
     expect(PAID_LAUNCH_APPROVED).toBe(false);
   });

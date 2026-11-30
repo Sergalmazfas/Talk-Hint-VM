@@ -1,5 +1,6 @@
 import { describe,expect,it,vi } from "vitest";
-vi.mock("./config",async(original)=>({...await original<any>(),HINT_MODEL:"gpt-4o-mini"}));
+// Future Hint path only, with fake providers. The real stage flag stays OFF.
+vi.mock("./config",async(original)=>({...await original<any>(),HINT_MODEL:"gpt-4o-mini",MEETING_HINT_ENABLED:true}));
 import { MeetingEngine,realtimeUpper,textUpper } from "./engine";
 import { decodeAudio,englishDecision,TRANSLATION_RESERVE_MICRO,LANGUAGE_RESERVE_CEIL } from "./config";
 

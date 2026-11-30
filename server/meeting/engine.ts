@@ -2,7 +2,7 @@ import type { RealtimeTranslationProvider, RealtimeTranslationSession, Translati
 import { buildLiveSystemPrompt, buildLiveUserPrompt } from "../../shared/prompts";
 import { buildOpenAIChatBody, routeGenerate } from "../hintProvider";
 import { normalizeSuggestion } from "../hintShape";
-import { decodeAudio, englishDecision, HINT_MODEL, LANGUAGE_MODEL, LANGUAGE_RESERVE_CEIL,
+import { decodeAudio, englishDecision, HINT_MODEL, MEETING_HINT_ENABLED, LANGUAGE_MODEL, LANGUAGE_RESERVE_CEIL,
   MAX_OUTPUT_TOKENS, MEETING_MODEL, STT_BOUND_MICRO, TEXT_TARIFFS, TRANSLATION_RESERVE_MICRO } from "./config";
 import type { MeetingStore } from "./store";
 
@@ -62,7 +62,7 @@ export class MeetingEngine {
     try{return JSON.parse(raw);}catch{return null;}
   }
   private async hint(owner:string,id:string,turnId:string,source:string,config:any,emit:Emit,signal:AbortSignal) {
-    if(!config.hints)return;
+    if(!config.hints||!MEETING_HINT_ENABLED)return;
     try {
       const system=buildLiveSystemPrompt({goal:config.goal,language:"ru",translateEnabled:true});
       // Shared Brain, prompts, routing and normalization; not /ui, not the

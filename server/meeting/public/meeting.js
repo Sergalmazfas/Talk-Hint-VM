@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id), BASE="/api/admin/meeting";
 const money=n=>"$"+(Number(n)/1e6).toFixed(6);
 let readiness=null,meeting=null,pendingStart=false,startEpoch=0,runEpoch=0,paused=false;
 let captures=[],players=[],inflight=new Set(),pollTimer=null,deadlineTimer=null;
-let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false;
+let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false,routeEpoch=0;
 const controls=["meetingMode","autoLanguage","guestVoice","hintEnabled","meetingGoal","meetingConsent"];
 const freeTitle=$("modeTitle").textContent,freeDescription=$("modeDescription").textContent;
 const notice=t=>{$("meetingNotice").textContent=t;};
@@ -11,7 +11,7 @@ const stat=t=>{$("status").textContent=t;};
 function refreshButtons(){
   $("meetingStart").disabled=!readiness?.paidReady||!$("meetingConsent").checked||pendingStart||!!meeting;
   $("meetingEnd").disabled=!meeting&&!pendingStart;
-  for(const id of controls)$(id).disabled=pendingStart||!!meeting||(id==="hintEnabled"&&!readiness?.hintTariffReady);
+  for(const id of controls)$(id).disabled=pendingStart||!!meeting||(id==="hintEnabled"&&(!readiness?.hintTariffReady||!readiness?.hintStageEnabled));
 }
 async function request(path,body,signal){
   const r=await fetch(BASE+path,{method:body===undefined?"GET":"POST",
@@ -38,7 +38,7 @@ async function readinessCheck(){
     const calc=document.createElement("p");
     calc.textContent=`На одну реплику: резерв ${money(readiness.translationReserveMicro)} = полный контекст Realtime 32 000 × $32/1M + максимум 2048 × $64/1M + верхняя граница STT $0.12. Для автоязыка ещё до ${money(readiness.languageReserveMicro)}. Это не средняя цена и не счёт провайдера. После ответа освобождается только доказанная часть; STT учитывается по верхней границе. Оба направления используют один бюджет.`;
     const warning=document.createElement("p");
-    warning.textContent=`Провайдер пометил исходные модели deprecated; автоматической замены нет. Hint: ${readiness.hintModel}. ${readiness.hintTariffReady?`За 1M токенов: вход $${readiness.hintTariff.textIn}, выход $${readiness.hintTariff.textOut}; резерв отдельно.`:"Тариф не подтверждён — Hint заблокирован, другую модель не подставляем."}`;
+    warning.textContent=`Провайдер пометил исходные модели deprecated; автоматической замены нет. Hint: ${readiness.hintModel}. ${!readiness.hintStageEnabled?"Этап В отложен владельцем: Hint выключен.":readiness.hintTariffReady?`За 1M токенов: вход $${readiness.hintTariff.textIn}, выход $${readiness.hintTariff.textOut}; резерв отдельно.`:"Тариф не подтверждён — Hint заблокирован, другую модель не подставляем."}`;
     $("tariffs").append(calc,warning);
   }catch{notice("Не удалось проверить бюджет. Платный Start закрыт.");}
   refreshButtons();
@@ -120,16 +120,17 @@ function encode(samples){
   return btoa(s);
 }
 async function turn(speaker,samples,speechEnd){
-  if(!meeting||!connectionHealthy||(speaker==="owner"&&paused))return;
+  if(!meeting||!connectionHealthy||audioBuses()?.checkingDevices||(speaker==="owner"&&paused))return;
   if(inflight.has(speaker)){notice("Предыдущая реплика ещё обрабатывается. Повторите после ответа.");return;}
-  const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,ownerGeneration=startEpoch;
+  const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,ownerGeneration=startEpoch,routingGeneration=routeEpoch;
   if(speaker==="guest")latestGuest=turnId;
   inflight.add(speaker);
   const ui=bubble(speaker);let discarded=false;
   ui.stop.onclick=()=>{discarded=true;stopPlayers("owner");ui.delivery.textContent="Отменено. Поздний ответ не будет озвучен.";};
   const controller=new AbortController();controllers.add(controller);
   const current=()=>meeting?.id===id&&epoch===runEpoch;
-  const outputAllowed=()=>current()&&!discarded&&(speaker!=="owner"||(!paused&&ownerGeneration===startEpoch));
+  const outputAllowed=()=>current()&&!discarded&&!audioBuses()?.checkingDevices&&routingGeneration===routeEpoch&&
+    (speaker!=="owner"||(!paused&&ownerGeneration===startEpoch));
   try{
     const response=await fetch(`${BASE}/sessions/${id}/turn`,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({turnId,speaker,audio:encode(samples)}),signal:controller.signal});
@@ -184,7 +185,7 @@ function capture(source,ctx,speaker){
   const r={node:worklet,source,reset:()=>{pieces=[];prefix=[];count=0;speaking=false;overflow=false;}};
   let pieces=[],prefix=[],count=0,speaking=false,lastVoice=0,overflow=false,resamplePhase=0;
   worklet.port.onmessage=({data})=>{
-    if(!meeting||!connectionHealthy||(speaker==="owner"&&paused)){r.reset();return;}
+    if(!meeting||!connectionHealthy||audioBuses()?.checkingDevices||(speaker==="owner"&&paused)){r.reset();return;}
     // Linear streaming resampler; phase survives block boundaries.
     const step=ctx.sampleRate/24000,out=[];
     while(resamplePhase<data.length){out.push(data[Math.floor(resamplePhase)]);resamplePhase+=step;}
@@ -246,9 +247,10 @@ async function startMeeting(){
   if(pendingStart||meeting||!readiness?.paidReady)return;
   const buses=audioBuses();if(!buses){notice("Сначала включите бесплатную проверку четырёх устройств.");return;}
   if(buses.paused){notice("Сначала снимите паузу бесплатной проверки.");return;}
+  if(buses.checkingDevices){notice("Подождите завершения проверки выбранных устройств.");return;}
   // Immutable consent/config snapshot BEFORE any asynchronous work.
   const config=Object.freeze({mode:$("meetingMode").value,auto:$("autoLanguage").checked,
-    guestVoice:$("guestVoice").checked,hints:$("hintEnabled").checked,goal:$("meetingGoal").value,
+    guestVoice:$("guestVoice").checked,hints:!!readiness.hintStageEnabled&&$("hintEnabled").checked,goal:$("meetingGoal").value,
     consent:$("meetingConsent").checked,reconnectConsent:true,configurationId:readiness.configurationId});
   if(!config.consent)return;
   const cap=config.mode==="rehearsal"?10:15;
@@ -303,6 +305,10 @@ $("pastEnd").addEventListener("click",async()=>{
 });
 $("export").addEventListener("click",()=>{const id=$("export").dataset.meetingId;if(id)window.location.assign(`${BASE}/sessions/${id}/export`);});
 document.addEventListener("meeting-audio-off",()=>void endMeeting());
+document.addEventListener("meeting-audio-recheck",()=>{
+  ++routeEpoch;++startEpoch;stopPlayers();
+  for(const c of captures)c.reset();
+});
 document.addEventListener("meeting-pause",ev=>{
   paused=ev.detail;
   if(paused){++startEpoch;stopPlayers("owner");for(const c of captures)if(c.source===audioBuses()?.ownerSource)c.reset();}

@@ -63,6 +63,30 @@ afterEach(()=>{
   vi.useRealTimers();vi.restoreAllMocks();
 });
 describe("actual meeting UI script, offline only",()=>{
+  it("locks Hint for stage B independently of whether its tariff is known",async()=>{
+    const f=fixture(true);await flush();
+    $("hintEnabled").checked=true;$("meetingConsent").checked=true;
+    expect($("hintEnabled").disabled).toBe(true);
+    await f.api.startMeeting();
+    const create=f.net.mock.calls.find(([p,o])=>p.endsWith("/sessions")&&o?.method==="POST")!;
+    expect(JSON.parse(create[1].body).hints).toBe(false);
+    await f.api.endMeeting();
+  });
+  it("closes both translated outputs during route verification, without replay after success",async()=>{
+    const f=fixture();await flush();f.api.setMeeting({...meeting,config:{...meeting.config,guestVoice:true}});
+    let release:any;
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?new Promise(r=>{release=r;}):response({saved:true}));
+    const pending=f.api.turn("guest",new Float32Array([.1]),500);await flush();
+    f.buses.checkingDevices=true;
+    document.dispatchEvent(new CustomEvent("meeting-audio-recheck"));
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    expect(f.net.mock.calls.filter(([p])=>p.endsWith("/turn"))).toHaveLength(1);
+    f.buses.checkingDevices=false;
+    release(ndjson([{type:"translation",decision:"translation",text:"Перевод",audio:"AAE="},{type:"done"}]));
+    await pending;
+    expect(f.buffers).toHaveLength(0);
+    expect(f.buses.guestStereo.disconnect).not.toHaveBeenCalled();
+  });
   it("only reads readiness/history on load and cannot enable paid Start through a checkbox",async()=>{
     const f=fixture();await flush();
     $("meetingConsent").click();expect($("meetingStart").disabled).toBe(true);

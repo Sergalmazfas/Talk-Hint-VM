@@ -23,6 +23,14 @@
         Ваш микрофон не передаётся в видеозвонок.</span>
     </section>
     <p id="error" role="alert" hidden></p>
+    <section class="panel audio-diagnostics">
+      <p id="audioReason" role="status" aria-live="polite">Причина остановки: пока не зафиксирована.</p>
+      <details><summary>События аудио · только на этом экране</summary>
+        <p>Переключение в другое окно само по себе не выключает звук.
+        Здесь видны события Chrome и состояние выбранных устройств, без аудио и отправки журнала на сервер.</p>
+        <ol id="audioEvents"></ol>
+      </details>
+    </section>
     <div class="columns" id="columns">
       <section class="panel translator">
         <h2>Переводчик</h2>

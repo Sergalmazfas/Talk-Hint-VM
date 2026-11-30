@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 /** Changing this is an explicit owner-approved release step, NOT a UI toggle.
  * The owner approved implementation, not paid calls. Never enable in tests. */
 export const PAID_LAUNCH_APPROVED = false;
+// Owner chose translation first. Enabling Hint is a separate stage, even if its tariff becomes known.
+export const MEETING_HINT_ENABLED = false;
 export const MEETING_MODEL = "gpt-realtime";
 export const LANGUAGE_MODEL = "gpt-4o-mini";
 export const HINT_MODEL = process.env.HINT_MODEL || "gpt-5.6-terra";
@@ -34,7 +36,7 @@ export const TEXT_TARIFFS: Record<string, [number,number]> = {
   "gpt-4o-mini":[.15,.6],"gpt-4.1-mini":[.4,1.6],
 };
 export const CONFIGURATION_ID = createHash("sha256").update(JSON.stringify({
-  tariffs:TARIFFS,hintModel:HINT_MODEL,seconds:MEETING_SECONDS,meetingCap:MEETING_CAP_MICRO,
+  tariffs:TARIFFS,hintModel:HINT_MODEL,hintEnabled:MEETING_HINT_ENABLED,seconds:MEETING_SECONDS,meetingCap:MEETING_CAP_MICRO,
   rehearsalCap:REHEARSAL_CAP_MICRO,maxAudio:MAX_AUDIO_SECONDS,maxOutput:MAX_OUTPUT_TOKENS,
   translationReserve:TRANSLATION_RESERVE_MICRO,languageReserve:LANGUAGE_RESERVE_CEIL,hintRate:TEXT_TARIFFS[HINT_MODEL]??null,
 })).digest("hex");
