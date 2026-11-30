@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+import {randomUUID} from "node:crypto";
+import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
+const html=readFileSync("server/meeting/public/index.html","utf8");
+const script=readFileSync("server/meeting/public/meeting.js","utf8").replace(/^import .+;\n/,"");
+const id="10000000-0000-4000-8000-000000000001",turnId="10000000-0000-4000-8000-000000000002";
+const $=(id:string)=>document.getElementById(id) as HTMLInputElement;
+const listeners:Array<[string,EventListenerOrEventListenerObject,any]>=[];
+const response=(obj:any)=>new Response(JSON.stringify(obj),{headers:{"Content-Type":"application/json"}});
+const ndjson=(events:any[])=>new Response(events.map(e=>JSON.stringify(e)).join("\n")+"\n");
+const ready={paidReady:false,paidApproved:false,hintTariffReady:false,hintModel:"unpriced-fixture",
+  translationReserveMicro:1275072,languageReserveMicro:3077,
+  tariffs:{realtime:{source:"https://example.invalid",model:"fixture"},transcription:{source:"https://example.invalid",model:"fixture"},
+    language:{source:"https://example.invalid",model:"fixture"}}};
+const meeting={id,config:{guestVoice:false,auto:true},created_at:new Date().toISOString()};
+async function flush(){for(let i=0;i<60;i++)await Promise.resolve();}
+function fixture(admitted=false){
+  const buffers:any[]=[],worklets:any[]=[];
+  const node=(ctx:any)=>({ctx,connect:vi.fn(function(this:any){return this;}),disconnect:vi.fn(),
+    gain:{value:1,setValueAtTime:vi.fn()},start:vi.fn(),stop:vi.fn(),buffer:null,onended:null});
+  function context(sink:string){
+    const c:any={sinkId:sink,state:"running",currentTime:1,sampleRate:48000,destination:{sink},
+      audioWorklet:{addModule:vi.fn(async()=>{})},
+      createGain:()=>node(c),
+      createBuffer:(_ch:number,length:number,rate:number)=>({length,sampleRate:rate,data:new Float32Array(length),
+        getChannelData(){return this.data;}}),
+      createBufferSource:()=>{const n=node(c);buffers.push(n);return n;}};
+    return c;
+  }
+  const buses:any={zoom:context("bh2"),headphones:context("ears"),ownerSource:node(null),guestStereo:node(null)};
+  const net=vi.fn(async(path:string,options?:any)=>{
+    if(path.endsWith("/status"))return response({...ready,paidReady:admitted});
+    if(path.endsWith("/sessions")&&options?.method==="POST")return response(meeting);
+    if(path.endsWith("/sessions"))return response({sessions:[]});
+    if(path.includes("/receipt")||path.endsWith("/end"))return response({saved:true});
+    if(path.endsWith("/turn"))return ndjson([{type:"done"}]);
+    return response({...meeting,status:"active",budget_limit_micro_usd:15000000,reserved_micro_usd:0,settled_micro_usd:0});
+  });
+  const browser:any={location:{assign:vi.fn()},addEventListener:vi.fn()};
+  const confirm=vi.fn(()=>true);
+  const scope={document,window:browser,Option,fetch:net,confirm,AudioWorkletNode:class{
+    port={onmessage:null};connect=vi.fn();disconnect=vi.fn();
+    constructor(){worklets.push(this);}
+  },audioBuses:()=>buses,crypto:{randomUUID},Float32Array,Int16Array,Uint8Array,
+  TextDecoder,AbortController,performance:{now:()=>1000},atob,btoa,setTimeout,clearTimeout};
+  const api=vm.runInNewContext(script+`\n;({play,turn,poll,capture,stopPlayers,startMeeting,endMeeting,
+    setMeeting(value){meeting=value;connectionHealthy=true;},setLatest(v){latestGuest=v;},
+    healthy(){return connectionHealthy;}})`,scope);
+  return {api,scope,buses,buffers,worklets,net,confirm,browser};
+}
+beforeEach(()=>{document.documentElement.innerHTML=html.replace(/<!doctype html>/i,"");});
+beforeEach(()=>{
+  const add=document.addEventListener.bind(document);
+  vi.spyOn(document,"addEventListener").mockImplementation(((type:string,listener:any,options:any)=>{
+    if(type.startsWith("meeting-"))listeners.push([type,listener,options]);
+    add(type,listener,options);
+  }) as any);
+});
+afterEach(()=>{
+  for(const [type,listener,options] of listeners.splice(0))document.removeEventListener(type,listener,options);
+  vi.useRealTimers();vi.restoreAllMocks();
+});
+describe("actual meeting UI script, offline only",()=>{
+  it("only reads readiness/history on load and cannot enable paid Start through a checkbox",async()=>{
+    const f=fixture();await flush();
+    $("meetingConsent").click();expect($("meetingStart").disabled).toBe(true);
+    expect(f.net.mock.calls.every(([,o])=>o?.method!=="POST")).toBe(true);
+    expect(f.worklets).toHaveLength(0);expect(f.confirm).not.toHaveBeenCalled();
+  });
+  it("freezes consent/config before delayed audio preparation",async()=>{
+    const f=fixture(true);await flush();$("meetingConsent").checked=true;
+    let resolve:any;const wait=new Promise(r=>{resolve=r;});
+    f.buses.zoom.audioWorklet.addModule.mockReturnValue(wait);
+    f.buses.headphones.audioWorklet.addModule.mockReturnValue(wait);
+    const start=f.api.startMeeting();await flush();
+    $("autoLanguage").checked=false;$("guestVoice").checked=true;
+    resolve(undefined);await start;await flush();
+    const create=f.net.mock.calls.find(([p,o])=>p.endsWith("/sessions")&&o?.method==="POST")!;
+    expect(JSON.parse(create[1].body)).toMatchObject({auto:true,guestVoice:false,consent:true});
+    expect(f.worklets).toHaveLength(2);
+    await f.api.endMeeting();
+  });
+  it("Stop during asynchronous audio prep prevents a later paid start",async()=>{
+    const f=fixture(true);await flush();$("meetingConsent").checked=true;
+    let resolve:any;const wait=new Promise(r=>{resolve=r;});
+    f.buses.zoom.audioWorklet.addModule.mockReturnValue(wait);
+    const start=f.api.startMeeting();await flush();await f.api.endMeeting();
+    resolve(undefined);await start;
+    expect(f.net.mock.calls.some(([p,o])=>p.endsWith("/sessions")&&o?.method==="POST")).toBe(false);
+    expect(f.worklets).toHaveLength(0);
+  });
+  it("never starts while the preflight output is paused",async()=>{
+    const f=fixture(true);await flush();f.buses.paused=true;$("meetingConsent").checked=true;
+    await f.api.startMeeting();
+    expect(f.confirm).not.toHaveBeenCalled();expect($("meetingNotice").textContent).toContain("снимите паузу");
+  });
+  it("routes guest TTS only to headphones and owner output only to BlackHole",async()=>{
+    const f=fixture();await flush();
+    const ui={delivery:document.createElement("small"),stop:document.createElement("button")};
+    f.api.play(new Float32Array([.1,.2]),f.buses.headphones,"guest",ui,turnId,500,id);
+    f.api.play(new Float32Array([.1,.2]),f.buses.zoom,"owner",ui,turnId,500,id);
+    expect(f.buffers.map(b=>b.ctx.sinkId)).toEqual(["ears","bh2"]);
+    f.api.stopPlayers("owner");
+    expect(f.buffers[1].stop).toHaveBeenCalled();
+    expect(f.buffers[0].stop).not.toHaveBeenCalled();
+    f.api.stopPlayers();
+  });
+  it("does not claim audio from silence was played or use missing latency as zero",async()=>{
+    const f=fixture();await flush();
+    expect(()=>f.api.play(new Float32Array(20),f.buses.zoom,"owner",{},turnId,500,id)).toThrow("тишина");
+    expect(f.net.mock.calls.some(([p])=>p.endsWith("/receipt"))).toBe(false);
+  });
+  it("keeps owner phrases out of the center and plays only approved buffered EN",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    $("guestText").textContent="Previous guest sentence";
+    f.net.mockImplementation(async(path:string,options?:any)=>{
+      if(path.endsWith("/turn"))return ndjson([
+        {type:"source",text:"This is my own sentence."},
+        {type:"translation",decision:"original",text:"ignored generated speech",audio:"AAE="},
+        {type:"done"},
+      ]);
+      return response({saved:true});
+    });
+    const original=new Float32Array([.125,.25]);
+    await f.api.turn("owner",original,500);
+    expect($("guestText").textContent).toBe("Previous guest sentence");
+    expect(f.buffers[0].buffer.data).toEqual(original);
+    expect(f.buffers[0].ctx.sinkId).toBe("bh2");f.api.stopPlayers();
+  });
+  it("unknown language never makes an output source",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"translation",decision:"repeat",text:"",audio:"AAE=",message:"Повторите"},
+      {type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    expect(f.buffers).toHaveLength(0);expect($("transcript").textContent).toContain("Повторите");
+  });
+  it("pause discards late output without replaying speech or cutting guest original",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let release:any;
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?new Promise(r=>{release=r;}):response({saved:true}));
+    const pending=f.api.turn("owner",new Float32Array([.1]),500);await flush();
+    document.dispatchEvent(new CustomEvent("meeting-pause",{detail:true}));
+    release(ndjson([{type:"translation",decision:"original",text:"English",audio:"AAE="},{type:"done"}]));
+    await pending;
+    expect(f.buffers).toHaveLength(0);
+    document.dispatchEvent(new CustomEvent("meeting-pause",{detail:false}));
+    expect(f.buffers).toHaveLength(0);
+    expect(f.buses.guestStereo.disconnect).not.toHaveBeenCalled();
+  });
+  it("missing final stream receipt is not silently reported as success",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([{type:"source",text:"fixture"}]):response({}));
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    expect(f.api.healthy()).toBe(false);
+    expect($("meetingNotice").textContent).toContain("до квитанции");
+  });
+  it("attempts only three read-only recoveries, never replays paid audio",async()=>{
+    vi.useFakeTimers();
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async()=>{throw Error("connection lost");});
+    await f.api.poll();await vi.advanceTimersByTimeAsync(8000);
+    expect(f.net.mock.calls.filter(([p])=>p.endsWith("/sessions/"+id))).toHaveLength(4);
+    expect(f.net.mock.calls.filter(([,o])=>o?.method==="POST")).toHaveLength(0);
+    expect($("meetingNotice").textContent).toContain("за три попытки");
+    await f.api.endMeeting();
+  });
+});

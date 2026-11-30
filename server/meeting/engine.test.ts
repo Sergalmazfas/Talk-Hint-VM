@@ -1,0 +1,122 @@
+import { describe,expect,it,vi } from "vitest";
+vi.mock("./config",async(original)=>({...await original<any>(),HINT_MODEL:"gpt-4o-mini"}));
+import { MeetingEngine,realtimeUpper,textUpper } from "./engine";
+import { decodeAudio,englishDecision,TRANSLATION_RESERVE_MICRO,LANGUAGE_RESERVE_CEIL } from "./config";
+
+const owner="fixture-owner",id="10000000-0000-4000-8000-000000000001";
+const turnId="10000000-0000-4000-8000-000000000002";
+const usage={input_token_details:{audio_tokens:100,text_tokens:200},output_token_details:{audio_tokens:20,text_tokens:0}};
+function setup(opts:{source?:string;auto?:boolean;hints?:boolean;classification?:any;mode?:string;status?:string;usage?:any;failReserve?:boolean}={}){
+  const events:any[]=[],sequence:string[]=[];
+  const store:any={
+    get:vi.fn(async()=>({id,config:{auto:opts.auto??true,hints:opts.hints??false,goal:"",guestVoice:false},
+      max_duration_seconds:3600,created_at:new Date()})),
+    reserve:vi.fn(async()=>{sequence.push("reserve");if(opts.failReserve)throw Error("MEETING_BUDGET_EXHAUSTED");}),
+    settle:vi.fn(async()=>{sequence.push("settle");}),event:vi.fn(async()=>{}),
+  };
+  let callback:any;
+  const session={sendAudio:vi.fn(),commitInput:vi.fn(()=>{
+    sequence.push("commit");
+    callback({type:"input_committed",itemId:"item"});
+    callback({type:"response_created",responseId:"response",sourceItemId:"item"});
+    if(opts.mode==="unattributed")callback({type:"translated_audio",base64:"AAE=",responseId:"other"});
+    callback({type:"source_transcript",text:opts.source||"This is what I mean.",itemId:"item"});
+    callback({type:"translated_audio",base64:"AAE=",responseId:"response"});
+    callback({type:"translated_transcript_done",text:"I would like to change the appointment.",responseId:"response"});
+    callback({type:"turn_completed",metrics:{responseId:"response",sourceItemId:"item",
+      responseStatus:opts.status||"completed",usage:opts.usage===undefined?usage:opts.usage}});
+  }),cancel:vi.fn(),stop:vi.fn(),onEvent:vi.fn((cb:any)=>{callback=cb;cb({type:"ready",model:"gpt-realtime"});})};
+  const provider:any={startSession:vi.fn(async()=>{sequence.push("provider");return session;})};
+  const chat=vi.fn(async(body:any)=>{
+    sequence.push("chat");
+    return {model:body.model,choices:[{finish_reason:"stop",message:{content:JSON.stringify(
+      body.max_tokens===128?opts.classification??{language:"en",confidence:.999}:
+        {suggestion:{en:"Could you clarify that?",translation:"Можете уточнить?"}})}}],
+      usage:{prompt_tokens:100,completion_tokens:40}};
+  });
+  const engine=new MeetingEngine(store,provider,chat);
+  const run=(speaker="owner",signal=new AbortController().signal)=>engine.turn(owner,id,
+    {turnId,speaker,audio:Buffer.alloc(4800,1).toString("base64")},e=>events.push(e),signal);
+  return {store,provider,session,chat,engine,events,sequence,run};
+}
+describe("meeting language and cost policy",()=>{
+  it.each([
+    ["This is what I mean.",{language:"en",confidence:.999},true,"original"],
+    ["Да, this is my address.",{language:"en",confidence:1},true,"repeat"],
+    ["Yes",{language:"en",confidence:1},true,"repeat"],
+    ["No idea",{language:"en",confidence:1},true,"repeat"],
+    ["Давайте завтра",{language:"ru",confidence:1},true,"translation"],
+    ["Hello, давайте tomorrow",{language:"mixed",confidence:1},true,"translation"],
+    ["This is what I mean.",{language:"en",confidence:.8},true,"repeat"],
+    ["This is what I mean.",{language:"en",confidence:NaN},true,"repeat"],
+    ["This is what I mean.",null,false,"translation"],
+    ["",null,false,"repeat"],
+  ])("gates %s without ever defaulting to raw bypass",(text,c,auto,result)=>{
+    expect(englishDecision(String(text),c,Boolean(auto))).toBe(result);
+  });
+  it("accounts missing usage as unknown, never zero",()=>{
+    expect(realtimeUpper(undefined)).toBeNull();expect(realtimeUpper({})).toBeNull();
+    expect(realtimeUpper({...usage,output_token_details:{audio_tokens:99999,text_tokens:0}})).toBeNull();
+    expect(realtimeUpper(usage)).toBe(100*32+200*4+20*64+120000);
+    expect(textUpper(undefined,.15,.6)).toBeNull();
+    expect(textUpper({prompt_tokens:100,completion_tokens:20},.15,.6)).toBe(27);
+  });
+  it("bounds audio by actual PCM and rejects malformed payloads",()=>{
+    expect(()=>decodeAudio("not audio")).toThrow();
+    expect(()=>decodeAudio(Buffer.alloc(800000).toString("base64"))).toThrow();
+    expect(()=>decodeAudio(Buffer.alloc(2401).toString("base64"))).toThrow();
+    expect(decodeAudio(Buffer.alloc(4800).toString("base64")).length).toBe(4800);
+  });
+});
+describe("bounded meeting engine, no real providers",()=>{
+  it("reserves before either provider; only releases original after complete source + language decision",async()=>{
+    const f=setup();await f.run();
+    expect(f.sequence.indexOf("reserve")).toBeLessThan(f.sequence.indexOf("provider"));
+    expect(f.store.reserve.mock.calls[0].at(-1)).toBe(TRANSLATION_RESERVE_MICRO);
+    expect(f.store.reserve.mock.calls[1].at(-1)).toBe(LANGUAGE_RESERVE_CEIL);
+    expect(f.events.find(e=>e.type==="translation").decision).toBe("original");
+    expect(f.store.settle.mock.calls.every(c=>c[3]!==null)).toBe(true);
+    expect(f.provider.startSession.mock.calls[0][0]).toMatchObject({manualTurn:true,maxOutputTokens:2048,outputLanguage:"en"});
+  });
+  it("auto OFF never bypasses even clear English and makes no classifier call",async()=>{
+    const f=setup({auto:false});await f.run();
+    expect(f.chat).not.toHaveBeenCalled();
+    expect(f.events.find(e=>e.type==="translation").decision).toBe("translation");
+  });
+  it("unknown language emits repeat, not a playback authorization",async()=>{
+    const f=setup({classification:{language:"unknown",confidence:1}});await f.run();
+    expect(f.events.find(e=>e.type==="translation").decision).toBe("repeat");
+  });
+  it("does not open any provider when budget reserve fails",async()=>{
+    const f=setup({failReserve:true});await expect(f.run()).rejects.toThrow("BUDGET");
+    expect(f.provider.startSession).not.toHaveBeenCalled();expect(f.chat).not.toHaveBeenCalled();
+  });
+  it.each(["cancelled","incomplete"])("never authorizes output of a %s response",async(status)=>{
+    const f=setup({status,auto:false});await expect(f.run()).rejects.toThrow("CORRELATION");
+    expect(f.events.some(e=>e.type==="translation")).toBe(false);
+    expect(f.store.settle.mock.calls.at(-1)?.[3]).toBeNull();
+    expect(f.session.cancel).toHaveBeenCalled();
+  });
+  it("missing provider usage retains reserve and blocks output",async()=>{
+    const f=setup({usage:null,auto:false});await expect(f.run()).rejects.toThrow("USAGE_UNKNOWN");
+    expect(f.events.some(e=>e.type==="translation")).toBe(false);
+    expect(f.store.settle.mock.calls.at(-1)?.[3]).toBeNull();
+  });
+  it("rejects foreign response audio",async()=>{
+    const f=setup({mode:"unattributed",auto:false});await expect(f.run()).rejects.toThrow("AUDIO_UNATTRIBUTED");
+    expect(f.events.some(e=>e.type==="translation")).toBe(false);
+  });
+  it("reuses actual shared Brain and produces only a real returned card",async()=>{
+    const f=setup({hints:true});await f.run("guest");
+    expect(f.events.find(e=>e.type==="hint").cards).toEqual([{en:"Could you clarify that?",ru:"Можете уточнить?"}]);
+    const body=f.chat.mock.calls[0][0];
+    expect(body.messages[0].content).toContain("never guess unknown facts");
+    expect(f.provider.startSession.mock.calls[0][0].outputMode).toBe("text");
+    expect(f.events.find(e=>e.type==="translation").speaker).toBe("guest");
+  });
+  it("already aborted request cannot leak a ready provider session",async()=>{
+    const f=setup();const controller=new AbortController();controller.abort();
+    await expect(f.run("owner",controller.signal)).rejects.toThrow("INTERRUPTED");
+    expect(f.provider.startSession).not.toHaveBeenCalled();
+  });
+});

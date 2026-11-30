@@ -3,3 +3,29 @@
 @media(max-width:1000px){.device-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.top{gap:10px;padding:17px}main{padding:18px 16px 180px}.columns{grid-template-columns:1fr 1.15fr}.bus{padding:14px}footer{padding:12px 16px}.locked{margin-left:0}}
 @media(max-width:700px){.columns{grid-template-columns:1fr}.device-grid{grid-template-columns:1fr 1fr}h1{font-size:22px}.badge{font-size:11px}#status{width:100%;order:5}#swap{font-size:12px;padding:8px}.panel{padding:16px}footer button{font-size:13px;padding:9px}.columns.swapped .translator{order:2}main{padding-bottom:215px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.meeting-controls{margin-top:20px}
+.meeting-controls>p{margin:12px 0;font-size:14px}
+.meeting-controls .check{display:flex;flex-direction:row;align-items:flex-start;font-weight:400}
+.meeting-controls>.check{margin:18px 0}
+.meeting-controls .actions{margin-top:18px}
+.goal-label{display:block;font-size:14px;margin-top:20px}
+textarea{display:block;width:100%;margin-top:8px;padding:12px;font:inherit;border:1px solid var(--line);border-radius:10px;resize:vertical}
+.tariffs{margin-top:15px;padding:14px;border-radius:10px;background:#f7f3ff}
+.tariffs p{font-size:13px;margin-top:12px;overflow-wrap:anywhere}
+#meetingNotice{color:#a04b26}
+.transcript{max-height:430px;overflow:auto;scroll-behavior:smooth}
+.transcript:not(:empty){margin-bottom:20px}
+.utterance{background:#f7f4ff;border:1px solid #e3dbf5;border-radius:12px;padding:15px;margin-bottom:12px;overflow-wrap:anywhere}
+.utterance.owner{background:#f0faf4;border-color:#cee8d7}
+.utterance small{font-size:12px;color:var(--muted)}
+.utterance p{font-size:17px;color:#252131;font-weight:600;margin:8px 0}
+.utterance .meaning{font-size:15px;font-weight:400;color:var(--muted)}
+.utterance button{display:block;margin-top:10px;font-size:13px;padding:5px 13px}
+.guest-live{padding:23px;border-radius:13px;background:#eee7fe;margin-bottom:16px}
+#guestText{font-size:30px;font-weight:750;line-height:1.22;color:#1c162e;margin:15px 0}
+#guestTranslation{font-size:18px}
+.hint-card{padding:20px;border:1px solid var(--line);border-radius:12px;margin-top:13px}
+.hint-card p{font-size:26px;line-height:1.2;font-weight:750;color:#211d31;margin-bottom:9px}
+.hint-card small{font-size:17px;color:var(--muted)}
+.dimmed #hintCards{opacity:.35}
+#hintStatus{font-size:14px;margin:12px 0}

@@ -38,6 +38,10 @@ export interface RealtimeTranslationConfig {
    * The empty-transcript gate remains active.
    */
   microturnMinAudioMs?: number;
+  /** Opt-in bounded meeting utterance. Other consumers retain server VAD. */
+  manualTurn?: boolean;
+  /** Opt-in provider-side output bound, used by meeting spend reservations. */
+  maxOutputTokens?: number;
   /** Optional model for isolated benchmark sessions; normal sessions use the provider default. */
   model?: string;
   /** Provider-specific output voice id. Optional; provider picks a default. */
@@ -149,6 +153,8 @@ export type TranslationEvent =
 export interface RealtimeTranslationSession {
   /** Streams raw input audio (config.inputFormat). Safe to call before ready. */
   sendAudio(chunk: Buffer): void;
+  /** Optional explicit commit for a buffered, manually bounded utterance. */
+  commitInput?(): void;
   /** Graceful stop: flush and close. */
   stop(): Promise<void>;
   /** Immediate teardown (no flush). */

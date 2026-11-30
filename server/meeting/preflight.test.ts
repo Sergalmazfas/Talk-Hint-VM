@@ -93,9 +93,9 @@ function fixture() {
       addEventListener:vi.fn()},
     navigator:{mediaDevices:media}, AudioContext:Context, Option, Float32Array,
     requestAnimationFrame:vi.fn(()=>1),cancelAnimationFrame:vi.fn(),setTimeout,clearTimeout,
-    fetch:net, WebSocket:net, ...pure,
+    fetch:net, WebSocket:net, CustomEvent, ...pure,
   };
-  vm.runInNewContext(script.replace(/^import .+;\n/, ""), scope);
+  vm.runInNewContext(script.replace(/^import .+;\n/, "").replace(/^export /gm, ""), scope);
   const ready = async () => {
     $("discover").click();
     await flush();

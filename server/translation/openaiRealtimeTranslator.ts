@@ -260,14 +260,14 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       });
       ws.on("error", (err: Error) => {
         clearTimeout(connectTimeout);
-        log(`[Translator] OpenAI WS error: ${err.message}`, "translator");
+        log(`[Translator] OpenAI WS error: ${this.config.manualTurn ? "meeting transport failure" : err.message}`, "translator");
         this.emit({ type: "error", message: err.message, fatal: !this.connected });
         if (!this.connected) reject(err);
       });
       ws.on("close", (code, reason) => {
         clearTimeout(connectTimeout);
         this.connected = false;
-        log(`[Translator] OpenAI WS closed (${code} ${reason?.toString?.() || ""})`, "translator");
+        log(`[Translator] OpenAI WS closed (${code} ${this.config.manualTurn ? "" : reason?.toString?.() || ""})`, "translator");
         this.emit({ type: "closed" });
       });
     });
@@ -280,7 +280,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       input: {
         format: { type: "audio/pcm", rate: this.config.inputFormat.sampleRateHz },
         transcription: { model: "gpt-4o-mini-transcribe" },
-        turn_detection: {
+        turn_detection: this.config.manualTurn ? null : {
           type: "server_vad",
           threshold: 0.5,
           prefix_padding_ms: 300,
@@ -300,6 +300,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         type: "realtime",
         output_modalities: [this.config.outputMode ?? "audio"],
         instructions: this.instructions,
+        ...(this.config.maxOutputTokens ? { max_output_tokens: this.config.maxOutputTokens } : {}),
         audio,
       },
     });
@@ -315,6 +316,14 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
     if (!this.connected) return;
     this.totalInBytes += chunk.length;
     this.sendJson({ type: "input_audio_buffer.append", audio: chunk.toString("base64") });
+  }
+
+  commitInput(): void {
+    if (!this.config.manualTurn || !this.connected) throw new Error("Manual turn is not ready");
+    this.speechEndTs = Date.now();
+    this.turnInBytes = this.totalInBytes;
+    this.sendJson({ type: "input_audio_buffer.commit" });
+    this.sendJson({ type: "response.create" });
   }
 
   // A cancelled/finished response must never keep producing output. If it
@@ -579,7 +588,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         if (responseId) this.suppressedResponseIds.delete(responseId);
         if (st && st !== "completed") {
           log(
-            `[Translator] response.done status=${st} details=${JSON.stringify(details)}`,
+            `[Translator] response.done status=${st} details=${this.config.manualTurn ? "[meeting details omitted]" : JSON.stringify(details)}`,
             "translator",
           );
           if (cancelled) {
@@ -664,11 +673,11 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         });
         break;
       case "error":
-        log(`[Translator] OpenAI error: ${JSON.stringify(msg.error)}`, "translator");
+        log(`[Translator] OpenAI error: ${this.config.manualTurn ? "[meeting details omitted]" : JSON.stringify(msg.error)}`, "translator");
         this.emit({ type: "error", message: JSON.stringify(msg.error || {}), fatal: false });
         break;
       default:
-        if (process.env.TRANSLATOR_SPIKE_DEBUG) {
+        if (process.env.TRANSLATOR_SPIKE_DEBUG && !this.config.manualTurn) {
           log(`[Translator] event ${t}: ${JSON.stringify(msg).slice(0, 300)}`, "translator");
         }
         break;

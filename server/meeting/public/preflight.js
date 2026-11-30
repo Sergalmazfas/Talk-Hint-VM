@@ -28,6 +28,7 @@ function release(r) {
   for (const ctx of r.contexts) void ctx.close().catch(() => {});
 }
 function stop(text = "Звук выключен") {
+  document.dispatchEvent(new CustomEvent("meeting-audio-off"));
   ++epoch;
   testCancel?.();
   if (active) release(active);
@@ -85,9 +86,9 @@ async function discover() {
     updateButtons();
   }
 }
-async function capture(r, id, token) {
+async function capture(r, id, token, physical = false) {
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { deviceId: { exact: id }, channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    audio: { deviceId: { exact: id }, channelCount: { ideal: 2 }, echoCancellation: physical, noiseSuppression: physical, autoGainControl: false },
   });
   r.streams.push(stream);
   ensureCurrent(token);
@@ -146,9 +147,10 @@ async function start() {
     r.headphones = headphones;
     r.zoom = zoom;
     r.config = config;
-    const owner = await capture(r, config.ownerMic, token);
+    const owner = await capture(r, config.ownerMic, token, true);
     const guest = await capture(r, config.zoomIn, token);
     const ownerSource = node(r, zoom.createMediaStreamSource(owner));
+    r.ownerSource = ownerSource;
     r.ownerMeter = node(r, zoom.createAnalyser());
     r.ownerMeter.fftSize = 2048;
     const closed = node(r, zoom.createGain());
@@ -158,6 +160,7 @@ async function start() {
     const guestSource = node(r, headphones.createMediaStreamSource(guest));
     const splitter = node(r, headphones.createChannelSplitter(16));
     const stereo = node(r, headphones.createChannelMerger(2));
+    r.guestStereo = stereo;
     guestSource.connect(splitter);
     splitter.connect(stereo, 0, 0);
     splitter.connect(stereo, 1, 1);
@@ -193,6 +196,8 @@ async function start() {
 function setPaused() {
   if (!active) return;
   paused = !paused;
+  active.paused = paused;
+  document.dispatchEvent(new CustomEvent("meeting-pause", {detail:paused}));
   if (paused) testCancel?.();
   $("paused").hidden = !paused;
   $("pause").textContent = paused ? "Продолжить проверку" : "Пауза (я молчу для звонка)";
@@ -296,3 +301,5 @@ navigator.mediaDevices?.addEventListener("devicechange", () => {
 });
 window.addEventListener("pagehide", () => stop());
 updateButtons();
+
+export function audioBuses() { return active; }

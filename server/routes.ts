@@ -47,6 +47,7 @@ import { registerTutorRoutes } from "./tutorRoutes";
 import { isBenchmarkAdmin } from "./benchmark/adminGate";
 import { registerAdminWebBoundary } from "./adminWeb";
 import { registerMeetingPreflight } from "./meeting/routes";
+import { registerMeetingApi } from "./meeting/api";
 import { registerProjectModel } from "./projectModel/routes";
 import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback } from "./translation/twilioBridge";
 import { getClone, getCartesiaClone } from "./voiceLab/store";
@@ -305,6 +306,7 @@ export async function registerRoutes(
 ): Promise<Server> {
   registerAdminWebBoundary(app);
   registerMeetingPreflight(app);
+  registerMeetingApi(app);
   registerProjectModel(app);
   registerDevProductCrew(app);
   registerProductionProductCrew(app);
