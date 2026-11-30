@@ -41,6 +41,15 @@ function setup(opts:{source?:string;auto?:boolean;hints?:boolean;classification?
   return {store,provider,session,chat,engine,events,sequence,run};
 }
 describe("meeting language and cost policy",()=>{
+  it.each(["owner","guest"])("keeps the approved Spike model and omits prompt overrides for %s",async(speaker)=>{
+    const f=setup({auto:false});await f.run(speaker);
+    const config=f.provider.startSession.mock.calls[0][0];
+    expect(config.model).toBe("gpt-realtime");
+    expect(config.outputLanguage).toBe(speaker==="guest"?"ru":"en");
+    expect(config.sourceLangHint).toBe(speaker==="guest"?"en":"auto");
+    expect(config).not.toHaveProperty("instructionsOverride");
+    expect(config.manualTurn).toBe(true);
+  });
   it.each([
     ["This is what I mean.",{language:"en",confidence:.999},true,"original"],
     ["Да, this is my address.",{language:"en",confidence:1},true,"repeat"],

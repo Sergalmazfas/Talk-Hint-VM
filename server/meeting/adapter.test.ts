@@ -1,10 +1,28 @@
 import {describe,expect,it,vi} from "vitest";
-import {OpenAIRealtimeTranslationSession} from "../translation/openaiRealtimeTranslator";
+import {OpenAIRealtimeTranslationSession,buildInterpreterInstructions} from "../translation/openaiRealtimeTranslator";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
 const config={languages:["ru","en"] as [string,string],inputFormat:{encoding:"pcm16" as const,sampleRateHz:24000},
   outputFormat:{encoding:"pcm16" as const,sampleRateHz:24000}};
 describe("opt-in meeting adapter contract, no network",()=>{
+  it.each([["auto","en"],["en","ru"]])(
+    "reuses the Spike prompt for %s → %s without replacing gpt-realtime", (input,output)=>{
+      const instructions:string[]=[];
+      for(const manualTurn of [false,true]){
+        const s=new OpenAIRealtimeTranslationSession({...config,model:"gpt-realtime",
+          sourceLangHint:input,outputLanguage:output,manualTurn,maxOutputTokens:manualTurn?2048:undefined});
+        const wire:any[]=[];
+        (s as any).ws={readyState:1,send:(m:string)=>wire.push(JSON.parse(m))};
+        (s as any).connected=true;
+        (s as any).sendSessionUpdate();
+        expect((s as any).model).toBe("gpt-realtime");
+        instructions.push(wire[0].session.instructions);
+      }
+      expect(instructions[0]).toBe(instructions[1]);
+      expect(instructions[1]).toBe(buildInterpreterInstructions(["ru","en"],{inputLang:input,outputLang:output}));
+      expect(instructions[1]).toContain("NEVER answer questions");
+      expect(instructions[1]).toContain("Produce EXACTLY ONE rendition");
+    });
   function mock(manual=false){
     const s=new OpenAIRealtimeTranslationSession({...config,...(manual?{manualTurn:true,maxOutputTokens:2048}:{})});
     const wire:any[]=[];(s as any).ws={readyState:1,send:(m:string)=>wire.push(JSON.parse(m))};
