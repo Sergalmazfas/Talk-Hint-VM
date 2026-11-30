@@ -208,7 +208,11 @@ final class ChatDeviceAgendaTests: XCTestCase {
             return (try JSONSerialization.data(withJSONObject: object),
                     HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }, tokenProvider: { "offline-fixture" })
-        let chat = ChatViewController(api: client, ownerId: "fixture", currentOwnerId: { "fixture" })
+        let suite = "ChatDeviceAgendaTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let chat = ChatViewController(api: client, ownerId: "fixture", currentOwnerId: { "fixture" },
+            draftStore: ChatOutbox(owner: "fixture", origin: "https://fixture.invalid", defaults: defaults))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)

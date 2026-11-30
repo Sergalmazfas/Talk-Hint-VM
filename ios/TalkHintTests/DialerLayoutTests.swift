@@ -40,7 +40,12 @@ final class DialerLayoutTests: XCTestCase {
         controller.loadViewIfNeeded()
         let indexPath = IndexPath(row: 2, section: 2)
         let cell = controller.tableView(controller.tableView, cellForRowAt: indexPath)
-        let control = cell.accessoryView as? UISegmentedControl
+        // The control lives in a full-width stack in contentView (not accessoryView).
+        func segmented(in view: UIView) -> UISegmentedControl? {
+            if let control = view as? UISegmentedControl { return control }
+            return view.subviews.lazy.compactMap(segmented(in:)).first
+        }
+        let control = segmented(in: cell.contentView)
         XCTAssertEqual(control?.accessibilityIdentifier, "segmented-voice-provider")
         XCTAssertEqual(control?.numberOfSegments, 2)
         XCTAssertEqual(control?.titleForSegment(at: 0), NSLocalizedString("settings.voice_provider.elevenlabs", comment: ""))
