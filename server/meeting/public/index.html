@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Встреча — проверка звука · TalkHint</title>
+  <link rel="stylesheet" href="/admin/meeting/style.css">
+  <script type="module" src="/admin/meeting/preflight.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/admin">TalkHint</a><span class="divider"></span>
+    <h1>Встреча</h1><span class="badge">Dev · preflight</span>
+    <span id="status" role="status" aria-live="polite">Звук выключен</span>
+    <button id="swap" class="subtle">⇄ Поменять местами</button>
+  </header>
+  <main>
+    <section class="notice">
+      <strong>Этап А — только проверка аудио, $0</strong>
+      <span>Без AI, перевода, подсказок, записи и отправки аудио на сервер.
+        Ваш микрофон не передаётся в видеозвонок.</span>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <div class="columns" id="columns">
+      <section class="panel translator">
+        <h2>Переводчик</h2>
+        <div class="bus">
+          <span class="eyebrow">ШИНА 1 · МОЯ РЕЧЬ → ВИДЕОЗВОНОК</span>
+          <h3>Мой микрофон <span>→ BlackHole 2ch</span></h3>
+          <p>Микрофон работает только на индикатор. Выход закрыт: исходная речь не проходит.</p>
+          <label for="ownerLevel">Мой микрофон</label>
+          <meter id="ownerLevel" min="0" max="1" value="0">0</meter>
+          <div class="route-status"><span class="dot muted"></span><span id="ownerGate">Выход в видеозвонок закрыт</span></div>
+        </div>
+        <div class="bus">
+          <span class="eyebrow">ШИНА 2 · СОБЕСЕДНИК → МОИ НАУШНИКИ</span>
+          <h3>BlackHole 16ch <span>→ Наушники</span></h3>
+          <p>Оригинальный звук собеседника, без AI. Взяты только первые два канала BlackHole 16ch.</p>
+          <label for="guestLevel">Звук из видеозвонка</label>
+          <meter id="guestLevel" min="0" max="1" value="0">0</meter>
+          <label class="check"><input id="monitor" type="checkbox" disabled> Слушать собеседника в наушниках</label>
+        </div>
+      </section>
+      <section class="panel hints">
+        <h2>Подсказки</h2>
+        <div class="empty">
+          <div class="mark" aria-hidden="true">···</div>
+          <h3>Сначала проверим соединение</h3>
+          <p>Здесь будет живая речь собеседника и подсказки EN / RU.<br>
+          На этапе А AI отключён. Примеров вместо реальных ответов нет.</p>
+        </div>
+        <section class="loop">
+          <h3>Тест цифровой петли</h3>
+          <p>Короткий тихий сигнал → BlackHole 2ch → временный вход BlackHole 2ch.
+          Проверяет локальный цифровой путь, не весь видеозвонок и не то, что слышит собеседник.</p>
+          <p><strong>Сигнал может попасть в звонок!</strong> Перед тестом отключите звонок или выключите микрофон в программе видеозвонка.</p>
+          <label class="check"><input id="testConsent" type="checkbox">
+            Звонок отключён или микрофон в нём выключен</label>
+          <button id="loop" disabled>Проверить BlackHole 2ch</button>
+          <p id="loopResult" role="status" aria-live="polite">Ещё не проверено</p>
+        </section>
+      </section>
+    </div>
+    <section class="panel devices">
+      <div class="section-heading"><h2>Четыре устройства</h2><button id="discover">Разрешить микрофон и найти устройства</button></div>
+      <p>Chrome на Mac, HTTPS. Выбор «По умолчанию» не используется. Сохраняются только выбранные устройства, не звук.</p>
+      <div class="device-grid">
+        <label>Мой микрофон<select id="ownerMic"><option value="">Выберите устройство</option></select><small>AirPods или отдельный физический микрофон</small></label>
+        <label>Наушники<select id="headphones"><option value="">Выберите устройство</option></select><small>Вывод только для вас, не BlackHole</small></label>
+        <label>Звук из видеозвонка<select id="zoomIn"><option value="">Выберите устройство</option></select><small>BlackHole 16ch · каналы 1–2</small></label>
+        <label>Выход в видеозвонок<select id="zoomOut"><option value="">Выберите устройство</option></select><small>BlackHole 2ch · не системный динамик</small></label>
+      </div>
+      <p id="deviceInfo" role="status">Микрофон ещё не запрашивался</p>
+    </section>
+    <details class="panel setup">
+      <summary>Настройка Mac и проверка за 5 минут</summary>
+      <ol>
+        <li>Установите BlackHole 2ch и 16ch по <a href="https://github.com/ExistentialAudio/BlackHole#installation-instructions" target="_blank" rel="noopener noreferrer">официальной инструкции</a>. При необходимости перезапустите Mac.</li>
+        <li>Подключите наушники. В Chrome разрешите микрофон, выберите четыре конкретных устройства выше.</li>
+        <li>В Zoom или другой программе: микрофон — <b>BlackHole 2ch</b>, динамик — <b>BlackHole 16ch</b>. Не выбирайте AirPods как динамик программы звонка: слушать будете через эту страницу.</li>
+        <li>Нажмите «Включить проверку». Скажите пару слов: должен двигаться только индикатор вашего микрофона. В звонок речь не идёт.</li>
+        <li>Выключите микрофон в программе звонка. Подтвердите это галочкой и запустите цифровой тест. Он проверяет BlackHole 2ch, но не собеседника.</li>
+        <li>Включите «Слушать собеседника», запустите тест динамика программы звонка: двигается второй индикатор, звук слышен в наушниках.</li>
+        <li>«Пауза» закрывает выход в звонок, но оставляет вход собеседника. «Выключить» освобождает все устройства.</li>
+      </ol>
+      <p>Не используйте колонки: микрофон может услышать звук акустически. Проверку на реальном Mac нельзя заменить картинкой или браузерным тестом в Dev.</p>
+    </details>
+  </main>
+  <footer>
+    <div class="actions"><button id="start" class="primary">Включить проверку · $0</button><button id="pause" disabled>Пауза (я молчу для звонка)</button><button id="stop" disabled>Выключить</button></div>
+    <span id="paused" hidden>Пауза · выход закрыт</span>
+    <span class="locked">Платный Start заблокирован · AI не подключён</span>
+  </footer>
+</body>
+</html>
