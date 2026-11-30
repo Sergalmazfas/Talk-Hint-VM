@@ -45,6 +45,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.talkhint
         PRODUCT_NAME: TalkHint
+        TARGETED_DEVICE_FAMILY: "1"
         TALKHINT_OAUTH_SCHEME: talkhint
         TALKHINT_DEV_ORIGIN: ""
         INFOPLIST_FILE: TalkHint/Info.plist
