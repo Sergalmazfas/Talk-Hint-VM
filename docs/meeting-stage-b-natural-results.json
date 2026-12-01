@@ -1,0 +1,1377 @@
+{
+  "schemaVersion": 1,
+  "accounting": {
+    "capMicro": 20000000,
+    "occupiedMicro": 7304806,
+    "remainingMicro": 12695194,
+    "originalOccupiedMicro": 3540797,
+    "originalUnknownReserveMicro": 1275072,
+    "naturalAddedMicro": 2940298,
+    "timingAddedMicro": 823711,
+    "naturalTtsBoundMicro": 30870,
+    "timingTtsBoundMicro": 31440
+  },
+  "summaries": [
+    {
+      "model": "gpt-realtime",
+      "longPhrases": 9,
+      "majorMeaningErrors": 0,
+      "strictlyFaithful": 6,
+      "minorSingularPluralErrors": [
+        "ru-legal",
+        "en-legal",
+        "mixed"
+      ],
+      "shortNameCorrect": false,
+      "sttFaithful": 10,
+      "firstAudioChunkMs": {
+        "min": 678.4713660000125,
+        "median": 788.8121279999905,
+        "max": 1655.4758719999954
+      },
+      "bufferCompletionMs": {
+        "min": 1446.2542560000438,
+        "median": 1952.070635000011,
+        "max": 2597.3075739999913
+      }
+    },
+    {
+      "model": "gpt-realtime-2.1",
+      "longPhrases": 9,
+      "majorMeaningErrors": 0,
+      "strictlyFaithful": 8,
+      "minorSingularPluralErrors": [
+        "mixed"
+      ],
+      "shortNameCorrect": false,
+      "sttFaithful": 10,
+      "firstAudioChunkMs": {
+        "min": 896.3593169999658,
+        "median": 1308.0700705000054,
+        "max": 1968.8323339999988
+      },
+      "bufferCompletionMs": {
+        "min": 1666.580581999966,
+        "median": 2387.220126,
+        "max": 3321.249617000023
+      }
+    },
+    {
+      "model": "gpt-live-1.1",
+      "longPhrases": 9,
+      "majorMeaningErrors": 0,
+      "strictlyFaithful": 9,
+      "minorSingularPluralErrors": [],
+      "shortNameCorrect": true,
+      "sttFaithful": 10,
+      "firstAudioChunkMs": {
+        "min": 511.66342099997564,
+        "median": 601.5836594999855,
+        "max": 1077.881362
+      },
+      "finalCaptionAfterInputEndMs": {
+        "min": 2618.5577620000113,
+        "median": 3158.0615289999987,
+        "max": 5054.618474000003
+      }
+    }
+  ],
+  "comparison": [
+    {
+      "id": "ru-legal",
+      "model": "gpt-realtime",
+      "input": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "inputSeconds": 5.2875,
+      "pcmHash": "fd0c48c89e22d229ca4b53af2daa9dc04a0bc9c22d01e58dcdeba8f58d7f7d1d",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 841.5763610000031,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 847.5564150000027,
+      "firstAudioMs": 1342.871943000002,
+      "stt": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "sttReadyMs": 1704.7001440000022,
+      "translation": "Please check my address, immigration status, and the date the documents were signed.",
+      "translationReadyMs": 2263.0582950000025,
+      "completeMs": 2267.018981000001,
+      "usage": {
+        "total_tokens": 730,
+        "input_tokens": 593,
+        "output_tokens": 137,
+        "input_token_details": {
+          "text_tokens": 541,
+          "audio_tokens": 52,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 28,
+          "audio_tokens": 109
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "ru-legal",
+      "model": "gpt-realtime-2.1",
+      "input": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "inputSeconds": 5.2875,
+      "pcmHash": "fd0c48c89e22d229ca4b53af2daa9dc04a0bc9c22d01e58dcdeba8f58d7f7d1d",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 1046.346034000002,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 1048.2164940000002,
+      "stt": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "sttReadyMs": 1641.2575939999988,
+      "firstAudioMs": 1968.8323339999988,
+      "translation": "Please check my address, immigration status, and the date the document was signed.",
+      "translationReadyMs": 3146.9733960000012,
+      "completeMs": 3151.3538740000004,
+      "usage": {
+        "total_tokens": 753,
+        "input_tokens": 600,
+        "output_tokens": 153,
+        "input_token_details": {
+          "text_tokens": 548,
+          "audio_tokens": 52,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 48,
+          "audio_tokens": 105,
+          "reasoning_tokens": 16
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "ru-legal",
+      "model": "gpt-live-1.1",
+      "input": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "inputSeconds": 5.2875,
+      "pcmHash": "fd0c48c89e22d229ca4b53af2daa9dc04a0bc9c22d01e58dcdeba8f58d7f7d1d",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "stt": " Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "translation": " Please check my address, immigration status, and the date the document was signed.",
+      "readyMs": 567.6031860000003,
+      "firstAudioMs": 651.956000000002,
+      "sttReadyMs": 6826.808949999999,
+      "inputEndMs": 5897.433948999998,
+      "translationReadyMs": 10150.323586999999,
+      "closedMs": 35759.397227999994,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "en-legal",
+      "model": "gpt-realtime",
+      "input": "Please confirm your address, immigration status, document signature and filing date.",
+      "inputSeconds": 5.15,
+      "pcmHash": "73e42c918a469daab1723e256183935bbdae70b46cc588c29edda72dfd24ba85",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 875.18858799999,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 878.995797999989,
+      "stt": "Please confirm your address, immigration status, document signature, and filing date.",
+      "sttReadyMs": 1522.010964999994,
+      "firstAudioMs": 1655.4758719999954,
+      "translation": "Пожалуйста, подтвердите ваш адрес, иммиграционный статус, подпись в документах и дату подачи.",
+      "translationReadyMs": 2591.0276139999914,
+      "completeMs": 2597.3075739999913,
+      "usage": {
+        "total_tokens": 748,
+        "input_tokens": 576,
+        "output_tokens": 172,
+        "input_token_details": {
+          "text_tokens": 525,
+          "audio_tokens": 51,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 41,
+          "audio_tokens": 131
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-legal",
+      "model": "gpt-realtime-2.1",
+      "input": "Please confirm your address, immigration status, document signature and filing date.",
+      "inputSeconds": 5.15,
+      "pcmHash": "73e42c918a469daab1723e256183935bbdae70b46cc588c29edda72dfd24ba85",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 301.24359800000093,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 306.78124900000694,
+      "stt": "Please confirm your address, immigration status, document signature, and filing date.",
+      "sttReadyMs": 928.208666999999,
+      "firstAudioMs": 1900.154886000004,
+      "translation": "Пожалуйста, подтвердите ваш адрес, иммиграционный статус, подпись на документе и дату подачи.",
+      "translationReadyMs": 3250.7270130000106,
+      "completeMs": 3255.466538000008,
+      "usage": {
+        "total_tokens": 783,
+        "input_tokens": 583,
+        "output_tokens": 200,
+        "input_token_details": {
+          "text_tokens": 532,
+          "audio_tokens": 51,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 54,
+          "audio_tokens": 146,
+          "reasoning_tokens": 11
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-legal",
+      "model": "gpt-live-1.1",
+      "input": "Please confirm your address, immigration status, document signature and filing date.",
+      "inputSeconds": 5.15,
+      "pcmHash": "73e42c918a469daab1723e256183935bbdae70b46cc588c29edda72dfd24ba85",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "stt": " Please confirm your address, immigration status, document signature, and filing date.",
+      "translation": " Пожалуйста, подтвердите свой адрес, иммиграционный статус, подпись на документе и дату подачи.",
+      "readyMs": 995.0776639999967,
+      "firstAudioMs": 1077.881362,
+      "sttReadyMs": 6982.20154699999,
+      "inputEndMs": 6223.4951049999945,
+      "translationReadyMs": 11278.113578999997,
+      "closedMs": 35779.44456399999,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "ru-numbers",
+      "model": "gpt-realtime",
+      "input": "Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом двести пятнадцать, квартира двенадцать.",
+      "inputSeconds": 5.725,
+      "pcmHash": "7b8ee4cf63ce899aa2a7d2d63710a9c796674d085a86cabda8466ab62c14351a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 505.9935220000043,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 508.4493300000031,
+      "firstAudioMs": 1103.9571710000018,
+      "stt": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+      "sttReadyMs": 1277.2438720000064,
+      "translation": "My name is Anna Petrova, my address is 215 Main Street, Apartment 12.",
+      "translationReadyMs": 2071.864578000008,
+      "completeMs": 2074.9711800000077,
+      "usage": {
+        "total_tokens": 737,
+        "input_tokens": 598,
+        "output_tokens": 139,
+        "input_token_details": {
+          "text_tokens": 541,
+          "audio_tokens": 57,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 33,
+          "audio_tokens": 106
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "ru-numbers",
+      "model": "gpt-realtime-2.1",
+      "input": "Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом двести пятнадцать, квартира двенадцать.",
+      "inputSeconds": 5.725,
+      "pcmHash": "7b8ee4cf63ce899aa2a7d2d63710a9c796674d085a86cabda8466ab62c14351a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 377.01485500000126,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 378.97222200001124,
+      "firstAudioMs": 1132.495437000005,
+      "stt": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+      "sttReadyMs": 1145.730509000001,
+      "translation": "My name is Anna Petrova, my address is 215 Main Street, apartment 12.",
+      "translationReadyMs": 2378.0792210000072,
+      "completeMs": 2387.220126,
+      "usage": {
+        "total_tokens": 775,
+        "input_tokens": 605,
+        "output_tokens": 170,
+        "input_token_details": {
+          "text_tokens": 548,
+          "audio_tokens": 57,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 46,
+          "audio_tokens": 124,
+          "reasoning_tokens": 11
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "ru-numbers",
+      "model": "gpt-live-1.1",
+      "input": "Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом двести пятнадцать, квартира двенадцать.",
+      "inputSeconds": 5.725,
+      "pcmHash": "7b8ee4cf63ce899aa2a7d2d63710a9c796674d085a86cabda8466ab62c14351a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "stt": " Меня зовут Анна Петрова, мой адрес – улица Мэйн, дом 215, квартира 12",
+      "translation": " My name is Anna Petrova, my address is 215 Main Street, apartment 12.",
+      "readyMs": 573.5883170000016,
+      "firstAudioMs": 657.0352589999966,
+      "sttReadyMs": 7165.589437999995,
+      "translationReadyMs": 9168.541786000002,
+      "inputEndMs": 6426.964373999988,
+      "closedMs": 35740.363890999986,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "en-numbers",
+      "model": "gpt-realtime",
+      "input": "My name is Sarah Johnson. Your appointment is on March fifteenth at ten thirty. The fee is two hundred fifty dollars.",
+      "inputSeconds": 7.2,
+      "pcmHash": "3429edc1e3e22112ef86ca979846082699c725ab56b295abace86d4b0e79a6b4",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 289.40732900000876,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 292.96492200001376,
+      "firstAudioMs": 800.403667000006,
+      "stt": "My name is Sarah Johnson. Your appointment is on March 15th at 10:30. The fee is $250.",
+      "sttReadyMs": 1006.3881080000137,
+      "translation": "Меня зовут Сара Джонсон, ваша запись на 15 марта в 10:30, стоимость – 250 долларов.",
+      "translationReadyMs": 2306.804231999995,
+      "completeMs": 2310.0405369999935,
+      "usage": {
+        "total_tokens": 804,
+        "input_tokens": 597,
+        "output_tokens": 207,
+        "input_token_details": {
+          "text_tokens": 525,
+          "audio_tokens": 72,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 43,
+          "audio_tokens": 164
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-numbers",
+      "model": "gpt-realtime-2.1",
+      "input": "My name is Sarah Johnson. Your appointment is on March fifteenth at ten thirty. The fee is two hundred fifty dollars.",
+      "inputSeconds": 7.2,
+      "pcmHash": "3429edc1e3e22112ef86ca979846082699c725ab56b295abace86d4b0e79a6b4",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 365.831199999986,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 369.05681099998765,
+      "stt": "My name is Sarah Johnson. Your appointment is on March 15th at 10:30. The fee is $250.",
+      "sttReadyMs": 1025.7684620000073,
+      "firstAudioMs": 1365.8803929999995,
+      "translation": "Меня зовут Сара Джонсон, ваша запись на 15 марта в 10:30, стоимость 250 долларов.",
+      "translationReadyMs": 2846.939077999996,
+      "completeMs": 2854.0393350000086,
+      "usage": {
+        "total_tokens": 838,
+        "input_tokens": 604,
+        "output_tokens": 234,
+        "input_token_details": {
+          "text_tokens": 532,
+          "audio_tokens": 72,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 84,
+          "audio_tokens": 150,
+          "reasoning_tokens": 40
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-numbers",
+      "model": "gpt-live-1.1",
+      "input": "My name is Sarah Johnson. Your appointment is on March fifteenth at ten thirty. The fee is two hundred fifty dollars.",
+      "inputSeconds": 7.2,
+      "pcmHash": "3429edc1e3e22112ef86ca979846082699c725ab56b295abace86d4b0e79a6b4",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "stt": " My name is Sarah Johnson, your appointment is on March 15th at 10:30, the fee is $250",
+      "translation": " Меня зовут Сара Джонсон, ваше назначение назначено на 15 марта в 10:30, стоимость составляет 250 долларов.",
+      "readyMs": 524.837480999995,
+      "firstAudioMs": 609.8146739999938,
+      "sttReadyMs": 7796.2925749999995,
+      "translationReadyMs": 11112.46079099999,
+      "inputEndMs": 7755.641861000011,
+      "closedMs": 35712.64077299999,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "ru-date",
+      "model": "gpt-realtime",
+      "input": "Срок подачи документа — двадцать первое ноября две тысячи двадцать шестого года. Подпись нужна на второй странице.",
+      "inputSeconds": 7.7625,
+      "pcmHash": "e9e719047a1575077859e48f7aacaae5482b8289b6b0dd1a4c49451263cd8ab0",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 290.31214899997576,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 293.8560449999932,
+      "firstAudioMs": 738.9021539999812,
+      "stt": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+      "sttReadyMs": 1064.7916789999872,
+      "translation": "The deadline for submission is November 21, 2026. The signature is needed on the second page.",
+      "translationReadyMs": 1899.199443999998,
+      "completeMs": 1906.0668420000002,
+      "usage": {
+        "total_tokens": 781,
+        "input_tokens": 618,
+        "output_tokens": 163,
+        "input_token_details": {
+          "text_tokens": 541,
+          "audio_tokens": 77,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 36,
+          "audio_tokens": 127
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "ru-date",
+      "model": "gpt-realtime-2.1",
+      "input": "Срок подачи документа — двадцать первое ноября две тысячи двадцать шестого года. Подпись нужна на второй странице.",
+      "inputSeconds": 7.7625,
+      "pcmHash": "e9e719047a1575077859e48f7aacaae5482b8289b6b0dd1a4c49451263cd8ab0",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 455.30179399999906,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 459.21471500000916,
+      "stt": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+      "sttReadyMs": 1104.4377150000073,
+      "firstAudioMs": 1250.2597480000113,
+      "translation": "The submission deadline is November 21, 2026. The signature is needed on the second page.",
+      "translationReadyMs": 2333.532816000021,
+      "completeMs": 2341.288723000005,
+      "usage": {
+        "total_tokens": 797,
+        "input_tokens": 625,
+        "output_tokens": 172,
+        "input_token_details": {
+          "text_tokens": 548,
+          "audio_tokens": 77,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 48,
+          "audio_tokens": 124,
+          "reasoning_tokens": 11
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "ru-date",
+      "model": "gpt-live-1.1",
+      "input": "Срок подачи документа — двадцать первое ноября две тысячи двадцать шестого года. Подпись нужна на второй странице.",
+      "inputSeconds": 7.7625,
+      "pcmHash": "e9e719047a1575077859e48f7aacaae5482b8289b6b0dd1a4c49451263cd8ab0",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "stt": " Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице",
+      "translation": " The deadline for submitting the document is November 21, 2026. A signature is required on the second page.",
+      "readyMs": 500.09872899999027,
+      "firstAudioMs": 586.3076609999989,
+      "sttReadyMs": 8974.170245999994,
+      "translationReadyMs": 11974.21854999999,
+      "inputEndMs": 8321.38295499998,
+      "closedMs": 35742.560149,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "en-status",
+      "model": "gpt-realtime",
+      "input": "Your immigration status has not changed. Do not sign the document until you confirm the date.",
+      "inputSeconds": 5.625,
+      "pcmHash": "80f77c0285c4c27cc6c28f37460379d9fcbf2d46b59526c05a5f4b60b430f48a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 321.07121199998073,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 323.5848549999937,
+      "firstAudioMs": 777.220588999975,
+      "stt": "Your immigration status has not changed. Do not sign the document until you confirm the date.",
+      "sttReadyMs": 880.6727149999933,
+      "translation": "Ваш иммиграционный статус не изменился. Не подписывайте документ, пока не подтвердите дату.",
+      "translationReadyMs": 1858.2215459999861,
+      "completeMs": 1863.263043999992,
+      "usage": {
+        "total_tokens": 744,
+        "input_tokens": 581,
+        "output_tokens": 163,
+        "input_token_details": {
+          "text_tokens": 525,
+          "audio_tokens": 56,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 38,
+          "audio_tokens": 125
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-status",
+      "model": "gpt-realtime-2.1",
+      "input": "Your immigration status has not changed. Do not sign the document until you confirm the date.",
+      "inputSeconds": 5.625,
+      "pcmHash": "80f77c0285c4c27cc6c28f37460379d9fcbf2d46b59526c05a5f4b60b430f48a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 426.28030500002205,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 428.1134210000164,
+      "stt": "Your immigration status has not changed. Do not sign the document until you confirm the date.",
+      "sttReadyMs": 1126.240743000002,
+      "firstAudioMs": 1881.0892000000167,
+      "translation": "Ваш иммиграционный статус не изменился. Не подписывайте документ, пока не подтвердите дату.",
+      "translationReadyMs": 3315.6651779999956,
+      "completeMs": 3321.249617000023,
+      "usage": {
+        "total_tokens": 772,
+        "input_tokens": 588,
+        "output_tokens": 184,
+        "input_token_details": {
+          "text_tokens": 532,
+          "audio_tokens": 56,
+          "image_tokens": 0,
+          "cached_tokens": 512,
+          "cached_tokens_details": {
+            "text_tokens": 512,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 52,
+          "audio_tokens": 132,
+          "reasoning_tokens": 14
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-status",
+      "model": "gpt-live-1.1",
+      "input": "Your immigration status has not changed. Do not sign the document until you confirm the date.",
+      "inputSeconds": 5.625,
+      "pcmHash": "80f77c0285c4c27cc6c28f37460379d9fcbf2d46b59526c05a5f4b60b430f48a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "stt": " Your immigration status has not changed. Do not sign the document until you confirm the date",
+      "translation": " Ваш иммиграционный статус не изменился. Не подписывайте документ, пока не уточните дату.",
+      "readyMs": 428.6157879999955,
+      "firstAudioMs": 511.66342099997564,
+      "sttReadyMs": 6447.640961999976,
+      "translationReadyMs": 9124.106864000001,
+      "inputEndMs": 6168.699739000003,
+      "closedMs": 35691.54662799998,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "mixed",
+      "model": "gpt-realtime",
+      "input": "Мой адрес two fifteen Main Street, а документ я подпишу завтра.",
+      "inputSeconds": 4.125,
+      "pcmHash": "f03c641544412a46b3d55789bf4faa554f92c9bb8a368e015f3eee3aa6d9021a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 283.91886900004465,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 284.8435930000269,
+      "firstAudioMs": 738.8346600000514,
+      "stt": "Мой адрес 215 Main Street, а документ я подпишу завтра.",
+      "sttReadyMs": 839.9818080000114,
+      "translation": "My address is 215 Main Street, and I’ll sign the documents tomorrow.",
+      "translationReadyMs": 1619.099820000003,
+      "completeMs": 1620.239748000051,
+      "usage": {
+        "total_tokens": 695,
+        "input_tokens": 582,
+        "output_tokens": 113,
+        "input_token_details": {
+          "text_tokens": 541,
+          "audio_tokens": 41,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 28,
+          "audio_tokens": 85
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "mixed",
+      "model": "gpt-realtime-2.1",
+      "input": "Мой адрес two fifteen Main Street, а документ я подпишу завтра.",
+      "inputSeconds": 4.125,
+      "pcmHash": "f03c641544412a46b3d55789bf4faa554f92c9bb8a368e015f3eee3aa6d9021a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 307.1790189999738,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "submittedMs": 308.1260819999734,
+      "stt": "Мой адрес — 215 Main Street, а документ я подпишу завтра.",
+      "sttReadyMs": 921.706892999995,
+      "firstAudioMs": 1395.0916519999737,
+      "translation": "My address is 215 Main Street, and I will sign the documents tomorrow.",
+      "translationReadyMs": 2298.195900999999,
+      "completeMs": 2305.493436000019,
+      "usage": {
+        "total_tokens": 740,
+        "input_tokens": 589,
+        "output_tokens": 151,
+        "input_token_details": {
+          "text_tokens": 548,
+          "audio_tokens": 41,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 48,
+          "audio_tokens": 103,
+          "reasoning_tokens": 16
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "mixed",
+      "model": "gpt-live-1.1",
+      "input": "Мой адрес two fifteen Main Street, а документ я подпишу завтра.",
+      "inputSeconds": 4.125,
+      "pcmHash": "f03c641544412a46b3d55789bf4faa554f92c9bb8a368e015f3eee3aa6d9021a",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "3735493936e0d1a576efa96dd5761d2b8d8099b8511b9e79f73051130577597e",
+      "stt": " Мой адрес 215 Мэйн-стрит, а документ я подпишу завтра.",
+      "translation": " My address is 215 Main Street, and I will sign the document tomorrow.",
+      "readyMs": 472.50700899999356,
+      "firstAudioMs": 556.7567969999509,
+      "sttReadyMs": 5439.491622999951,
+      "translationReadyMs": 7636.190446999972,
+      "inputEndMs": 4682.3269169999985,
+      "closedMs": 35745.07208799996,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "en-original",
+      "model": "gpt-realtime",
+      "input": "Please send the signed document to my new address.",
+      "inputSeconds": 3.05,
+      "pcmHash": "3317bc597dc487b3fe41d2cc600639294de831c8ec5d51110522cabbd8b7e886",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 299.3946340000257,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 300.314990999992,
+      "firstAudioMs": 678.4713660000125,
+      "stt": "Please send the signed document to my new address.",
+      "sttReadyMs": 745.3005119999871,
+      "translation": "Пожалуйста, отправьте подписанный документ на мой новый адрес.",
+      "translationReadyMs": 1442.928200000024,
+      "completeMs": 1446.2542560000438,
+      "usage": {
+        "total_tokens": 669,
+        "input_tokens": 555,
+        "output_tokens": 114,
+        "input_token_details": {
+          "text_tokens": 525,
+          "audio_tokens": 30,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 26,
+          "audio_tokens": 88
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-original",
+      "model": "gpt-realtime-2.1",
+      "input": "Please send the signed document to my new address.",
+      "inputSeconds": 3.05,
+      "pcmHash": "3317bc597dc487b3fe41d2cc600639294de831c8ec5d51110522cabbd8b7e886",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 305.2989260000177,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 307.0457109999843,
+      "stt": "Please send the signed document to my new address.",
+      "sttReadyMs": 944.6927010000218,
+      "firstAudioMs": 1074.553836999985,
+      "translation": "Пожалуйста, отправьте подписанный документ на мой новый адрес.",
+      "translationReadyMs": 1794.7522009999957,
+      "completeMs": 1799.1923059999826,
+      "usage": {
+        "total_tokens": 689,
+        "input_tokens": 562,
+        "output_tokens": 127,
+        "input_token_details": {
+          "text_tokens": 532,
+          "audio_tokens": 30,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 40,
+          "audio_tokens": 87,
+          "reasoning_tokens": 12
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-original",
+      "model": "gpt-live-1.1",
+      "input": "Please send the signed document to my new address.",
+      "inputSeconds": 3.05,
+      "pcmHash": "3317bc597dc487b3fe41d2cc600639294de831c8ec5d51110522cabbd8b7e886",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "stt": " Please send the signed document to my new address.",
+      "translation": " Пожалуйста, отправьте подписанный документ на мой новый адрес.",
+      "readyMs": 510.46273600001587,
+      "firstAudioMs": 593.3526449999772,
+      "sttReadyMs": 4375.219547999965,
+      "inputEndMs": 3614.763088000007,
+      "translationReadyMs": 6772.824617000006,
+      "closedMs": 35706.80957099999,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "en-auto-off",
+      "model": "gpt-realtime",
+      "input": "I need to confirm the date and sign the immigration document.",
+      "inputSeconds": 3.7375,
+      "pcmHash": "510ae1b68c5488dfdae34b3c942f3d17035b68d3e4ad819cc673a4fe4da6fea2",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 512.5110969999805,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 514.2803349999595,
+      "firstAudioMs": 983.1955650000018,
+      "stt": "I need to confirm the date and sign the immigration document.",
+      "sttReadyMs": 1177.7501509999856,
+      "translation": "Мне нужно подтвердить дату и подписать иммиграционный документ.",
+      "translationReadyMs": 1948.7040029999916,
+      "completeMs": 1952.070635000011,
+      "usage": {
+        "total_tokens": 680,
+        "input_tokens": 562,
+        "output_tokens": 118,
+        "input_token_details": {
+          "text_tokens": 525,
+          "audio_tokens": 37,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 26,
+          "audio_tokens": 92
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-auto-off",
+      "model": "gpt-realtime-2.1",
+      "input": "I need to confirm the date and sign the immigration document.",
+      "inputSeconds": 3.7375,
+      "pcmHash": "510ae1b68c5488dfdae34b3c942f3d17035b68d3e4ad819cc673a4fe4da6fea2",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 270.55956199998036,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 272.1367789999931,
+      "stt": "I need to confirm the date and sign the immigration document.",
+      "sttReadyMs": 842.0826399999787,
+      "firstAudioMs": 896.3593169999658,
+      "translation": "Мне нужно подтвердить дату и подписать иммиграционный документ.",
+      "translationReadyMs": 1662.489757000003,
+      "completeMs": 1666.580581999966,
+      "usage": {
+        "total_tokens": 707,
+        "input_tokens": 569,
+        "output_tokens": 138,
+        "input_token_details": {
+          "text_tokens": 532,
+          "audio_tokens": 37,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 42,
+          "audio_tokens": 96,
+          "reasoning_tokens": 12
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "en-auto-off",
+      "model": "gpt-live-1.1",
+      "input": "I need to confirm the date and sign the immigration document.",
+      "inputSeconds": 3.7375,
+      "pcmHash": "510ae1b68c5488dfdae34b3c942f3d17035b68d3e4ad819cc673a4fe4da6fea2",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "stt": " I need to confirm the date and sign the immigration document",
+      "translation": " Мне нужно уточнить дату и подписать иммиграционный документ.",
+      "readyMs": 615.2117929999949,
+      "firstAudioMs": 698.6993559999974,
+      "sttReadyMs": 4667.054929999984,
+      "translationReadyMs": 7046.251989000011,
+      "inputEndMs": 4427.694227,
+      "closedMs": 35788.29822200001,
+      "finalized": true,
+      "usageSeconds": 34
+    },
+    {
+      "id": "short-unknown",
+      "model": "gpt-realtime",
+      "input": "Sarah.",
+      "inputSeconds": 0.475,
+      "pcmHash": "1abf87617c962b0f4f27e9dee773737d171e9890af4efc3100bfde810c8bf5cb",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 296.5700389999547,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 296.751884999976,
+      "stt": "Sarah.",
+      "sttReadyMs": 738.2974169999943,
+      "firstAudioMs": 748.5292759999866,
+      "translation": "Привет.",
+      "translationReadyMs": 849.6950389999547,
+      "completeMs": 850.3267799999448,
+      "usage": {
+        "total_tokens": 554,
+        "input_tokens": 529,
+        "output_tokens": 25,
+        "input_token_details": {
+          "text_tokens": 525,
+          "audio_tokens": 4,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 9,
+          "audio_tokens": 16
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "short-unknown",
+      "model": "gpt-realtime-2.1",
+      "input": "Sarah.",
+      "inputSeconds": 0.475,
+      "pcmHash": "1abf87617c962b0f4f27e9dee773737d171e9890af4efc3100bfde810c8bf5cb",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "readyMs": 362.9677559999982,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "submittedMs": 363.22351199999684,
+      "stt": "Sarah.",
+      "sttReadyMs": 923.5693220000248,
+      "firstAudioMs": 991.3452820000239,
+      "translation": "Сэр.",
+      "translationReadyMs": 1017.1392890000134,
+      "completeMs": 1022.7099550000275,
+      "usage": {
+        "total_tokens": 584,
+        "input_tokens": 536,
+        "output_tokens": 48,
+        "input_token_details": {
+          "text_tokens": 532,
+          "audio_tokens": 4,
+          "image_tokens": 0,
+          "cached_tokens": 0,
+          "cached_tokens_details": {
+            "text_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0
+          }
+        },
+        "output_token_details": {
+          "text_tokens": 34,
+          "audio_tokens": 14,
+          "reasoning_tokens": 23
+        }
+      },
+      "responseStatus": "completed"
+    },
+    {
+      "id": "short-unknown",
+      "model": "gpt-live-1.1",
+      "input": "Sarah.",
+      "inputSeconds": 0.475,
+      "pcmHash": "1abf87617c962b0f4f27e9dee773737d171e9890af4efc3100bfde810c8bf5cb",
+      "localGate": true,
+      "physicalZoomVerified": false,
+      "promptHash": "4cbc2d3817fdef44a82403d04fe95e46d883dcc9e5993afe23e35aa25f50dcaf",
+      "stt": " Sarah.",
+      "translation": " Сара.",
+      "readyMs": 430.8643269999884,
+      "firstAudioMs": 513.400466000021,
+      "inputEndMs": 931.6935100000119,
+      "sttReadyMs": 1760.977847000002,
+      "translationReadyMs": 2179.6193579999963,
+      "closedMs": 35675.28648900002,
+      "finalized": true,
+      "usageSeconds": 34
+    }
+  ],
+  "initialEngineTiming": [
+    {
+      "id": "ru-legal",
+      "model": "gpt-realtime",
+      "input": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "inputSeconds": 5.4125,
+      "events": [
+        {
+          "turnId": "760e83cf-6161-42c2-b33e-49fe6dd04f38",
+          "speaker": "owner",
+          "kind": "self",
+          "source": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+          "delivery": "transcribed",
+          "sourceItemId": "item_EqDNMnmzwVkLNCMuRfLH5"
+        },
+        {
+          "turnId": "760e83cf-6161-42c2-b33e-49fe6dd04f38",
+          "speaker": "owner",
+          "kind": "translation",
+          "source": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+          "target": "Please check my address, immigration status, and the date of the document signature.",
+          "responseId": "resp_EqDNMaCNXyqYQhUpICiAP",
+          "sourceItemId": "item_EqDNMnmzwVkLNCMuRfLH5",
+          "delivery": "cancelled",
+          "serverTiming": {
+            "providerFirstAudio": 1796113181187,
+            "providerSpeechEnd": 1796113180070
+          }
+        }
+      ],
+      "readyMs": 386.6062529999999,
+      "submittedMs": 388.2236579999999,
+      "stt": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "sttReadyMs": 1102.6099219999996,
+      "classifierStartMs": 1105.6340089999994,
+      "firstChunkMs": 1505.1269809999994,
+      "firstNonzeroChunkMs": 1511.1686476666662,
+      "translation": "Please check my address, immigration status, and the date of the document signature.",
+      "translationReadyMs": 2045.742225,
+      "classifierEndMs": 2418.7772159999995,
+      "bufferReadyMs": 2421.6257610000002,
+      "decision": "repeat",
+      "requiresApproval": true,
+      "firstSampleOffsetMs": 6.041666666666667,
+      "softwareSoundWithoutHumanWaitMs": null,
+      "authorizedForSound": false,
+      "counterfactualSoftwareSoundMs": 2447.6674276666668
+    },
+    {
+      "id": "ru-numbers",
+      "model": "gpt-realtime",
+      "input": "Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом двести пятнадцать, квартира двенадцать.",
+      "inputSeconds": 6.025,
+      "events": [
+        {
+          "turnId": "ab585985-c542-4daa-9ef9-531ad5f456dc",
+          "speaker": "owner",
+          "kind": "self",
+          "source": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+          "delivery": "transcribed",
+          "sourceItemId": "item_EqDNQCTUJL9D8oPyuo64O"
+        },
+        {
+          "turnId": "ab585985-c542-4daa-9ef9-531ad5f456dc",
+          "speaker": "owner",
+          "kind": "translation",
+          "source": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+          "target": "My name is Anna Petrova, my address is 215 Main Street, Apartment 12.",
+          "responseId": "resp_EqDNQkTXay679kpRgcFCE",
+          "sourceItemId": "item_EqDNQCTUJL9D8oPyuo64O",
+          "delivery": "cancelled",
+          "serverTiming": {
+            "providerFirstAudio": 1796113185005,
+            "providerSpeechEnd": 1796113184374
+          }
+        }
+      ],
+      "readyMs": 300.8648400000002,
+      "submittedMs": 302.49856399999953,
+      "stt": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+      "sttReadyMs": 873.8631829999995,
+      "classifierStartMs": 878.6012380000011,
+      "firstChunkMs": 933.5094609999996,
+      "firstNonzeroChunkMs": 950.1761276666663,
+      "classifierEndMs": 1624.5596719999994,
+      "translation": "My name is Anna Petrova, my address is 215 Main Street, Apartment 12.",
+      "translationReadyMs": 2070.5387900000005,
+      "bufferReadyMs": 2078.971893,
+      "decision": "repeat",
+      "requiresApproval": true,
+      "firstSampleOffsetMs": 16.666666666666668,
+      "softwareSoundWithoutHumanWaitMs": null,
+      "authorizedForSound": false,
+      "counterfactualSoftwareSoundMs": 2115.6385596666664
+    },
+    {
+      "id": "ru-date",
+      "model": "gpt-realtime",
+      "input": "Срок подачи документа — двадцать первое ноября две тысячи двадцать шестого года. Подпись нужна на второй странице.",
+      "inputSeconds": 7.725,
+      "events": [
+        {
+          "turnId": "60f3eb86-0521-4754-9a0a-68940047242f",
+          "speaker": "owner",
+          "kind": "self",
+          "source": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+          "delivery": "transcribed",
+          "sourceItemId": "item_EqDNVuKPiYGrhMH2Th7VS"
+        },
+        {
+          "turnId": "60f3eb86-0521-4754-9a0a-68940047242f",
+          "speaker": "owner",
+          "kind": "translation",
+          "source": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+          "target": "The submission deadline is November 21, 2026. The signature is needed on the second page.",
+          "responseId": "resp_EqDNVYyN4KMku8ej2V9Oi",
+          "sourceItemId": "item_EqDNVuKPiYGrhMH2Th7VS",
+          "delivery": "cancelled",
+          "serverTiming": {
+            "providerFirstAudio": 1796113189988,
+            "providerSpeechEnd": 1796113189146
+          }
+        }
+      ],
+      "readyMs": 308.518951,
+      "submittedMs": 311.09998500000074,
+      "stt": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+      "sttReadyMs": 986.9293790000011,
+      "classifierStartMs": 989.418302,
+      "firstChunkMs": 1153.3525470000004,
+      "firstNonzeroChunkMs": 1166.4358803333337,
+      "classifierEndMs": 1786.5774810000003,
+      "translation": "The submission deadline is November 21, 2026. The signature is needed on the second page.",
+      "translationReadyMs": 2229.3760600000005,
+      "bufferReadyMs": 2238.408386000001,
+      "decision": "repeat",
+      "requiresApproval": true,
+      "firstSampleOffsetMs": 13.083333333333334,
+      "softwareSoundWithoutHumanWaitMs": null,
+      "authorizedForSound": false,
+      "counterfactualSoftwareSoundMs": 2271.4917193333345
+    }
+  ],
+  "verifiedEngineTiming": [
+    {
+      "id": "ru-legal",
+      "model": "gpt-realtime",
+      "input": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "inputSeconds": 5.425,
+      "events": [
+        {
+          "turnId": "985c6407-7587-4389-bbb4-9cc9e3c9533b",
+          "speaker": "owner",
+          "kind": "self",
+          "source": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+          "delivery": "transcribed",
+          "sourceItemId": "item_EqDQZYoYjeXhGLLnT09dV"
+        },
+        {
+          "turnId": "985c6407-7587-4389-bbb4-9cc9e3c9533b",
+          "speaker": "owner",
+          "kind": "translation",
+          "source": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+          "target": "Please check my address, immigration status, and the date of the document signature.",
+          "responseId": "resp_EqDQZuNZqirHJzaqalkNE",
+          "sourceItemId": "item_EqDQZYoYjeXhGLLnT09dV",
+          "delivery": "proposed",
+          "serverTiming": {
+            "providerFirstAudio": 1796113379493,
+            "providerSpeechEnd": 1796113378974
+          }
+        }
+      ],
+      "readyMs": 480.01398900000004,
+      "submittedMs": 481.49359200000026,
+      "firstChunkMs": 1000.023706,
+      "firstNonzeroChunkMs": 1002.4820393333333,
+      "stt": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписи документа.",
+      "sttReadyMs": 1200.7955160000001,
+      "classifierStartMs": 1203.6364440000002,
+      "translation": "Please check my address, immigration status, and the date of the document signature.",
+      "translationReadyMs": 1881.2188580000002,
+      "classification": "{\"language\":\"ru\",\"confidence\":0.99,\"sensitive\":true}",
+      "classifierEndMs": 2075.8370320000004,
+      "bufferReadyMs": 2078.5981629999997,
+      "decision": "translation",
+      "requiresApproval": true,
+      "firstSampleOffsetMs": 2.4583333333333335,
+      "softwareSoundWithoutHumanWaitMs": 2101.056496333333
+    },
+    {
+      "id": "ru-numbers",
+      "model": "gpt-realtime",
+      "input": "Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом двести пятнадцать, квартира двенадцать.",
+      "inputSeconds": 6.0125,
+      "events": [
+        {
+          "turnId": "eee794c7-2dcc-4503-a611-630b0b260535",
+          "speaker": "owner",
+          "kind": "self",
+          "source": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+          "delivery": "transcribed",
+          "sourceItemId": "item_EqDQdaVL4cVRxc3Dcb7JL"
+        },
+        {
+          "turnId": "eee794c7-2dcc-4503-a611-630b0b260535",
+          "speaker": "owner",
+          "kind": "translation",
+          "source": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+          "target": "My name is Anna Petrova, my address is 215 Main Street, Apartment 12.",
+          "responseId": "resp_EqDQexvd5RGVSuomdDEc5",
+          "sourceItemId": "item_EqDQdaVL4cVRxc3Dcb7JL",
+          "delivery": "proposed",
+          "serverTiming": {
+            "providerFirstAudio": 1796113384446,
+            "providerSpeechEnd": 1796113383937
+          }
+        }
+      ],
+      "readyMs": 403.82050700000036,
+      "submittedMs": 405.20530600000075,
+      "firstChunkMs": 913.9021890000004,
+      "firstNonzeroChunkMs": 924.1105223333337,
+      "stt": "Меня зовут Анна Петрова, мой адрес: улица Мэйн, дом 215, квартира 12.",
+      "sttReadyMs": 1050.3445230000007,
+      "classifierStartMs": 1052.399690000001,
+      "classification": "{\"language\":\"ru\",\"confidence\":0.99,\"sensitive\":true}",
+      "classifierEndMs": 1714.3178630000011,
+      "translation": "My name is Anna Petrova, my address is 215 Main Street, Apartment 12.",
+      "translationReadyMs": 1946.6006079999997,
+      "bufferReadyMs": 1953.5911289999995,
+      "decision": "translation",
+      "requiresApproval": true,
+      "firstSampleOffsetMs": 10.208333333333334,
+      "softwareSoundWithoutHumanWaitMs": 1983.7994623333327
+    },
+    {
+      "id": "ru-date",
+      "model": "gpt-realtime",
+      "input": "Срок подачи документа — двадцать первое ноября две тысячи двадцать шестого года. Подпись нужна на второй странице.",
+      "inputSeconds": 7.75,
+      "events": [
+        {
+          "turnId": "c3da5d46-fd12-456c-bf20-19c640233a59",
+          "speaker": "owner",
+          "kind": "self",
+          "source": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+          "delivery": "transcribed",
+          "sourceItemId": "item_EqDQiPAItgeuw8sohrdAq"
+        },
+        {
+          "turnId": "c3da5d46-fd12-456c-bf20-19c640233a59",
+          "speaker": "owner",
+          "kind": "translation",
+          "source": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+          "target": "The deadline for submission is November 21, 2026. The signature is needed on the second page.",
+          "responseId": "resp_EqDQiml5D6XKLeEbVMwWB",
+          "sourceItemId": "item_EqDQiPAItgeuw8sohrdAq",
+          "delivery": "proposed",
+          "serverTiming": {
+            "providerFirstAudio": 1796113389126,
+            "providerSpeechEnd": 1796113388469
+          }
+        }
+      ],
+      "readyMs": 352.16979699999865,
+      "submittedMs": 364.3324049999992,
+      "stt": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+      "sttReadyMs": 919.6455969999988,
+      "classifierStartMs": 922.2888679999996,
+      "firstChunkMs": 1021.4353589999992,
+      "firstNonzeroChunkMs": 1030.102025666666,
+      "classification": "{\"language\":\"ru\",\"confidence\":0.99,\"sensitive\":true}",
+      "classifierEndMs": 1592.3076760000004,
+      "translation": "The deadline for submission is November 21, 2026. The signature is needed on the second page.",
+      "translationReadyMs": 2325.9879139999994,
+      "bufferReadyMs": 2333.87817,
+      "decision": "translation",
+      "requiresApproval": true,
+      "firstSampleOffsetMs": 8.666666666666666,
+      "softwareSoundWithoutHumanWaitMs": 2362.5448366666665
+    }
+  ],
+  "ledgerHashes": {
+    "original": "8452893d53d5d46cb082043d71120f83afd74b635de8198c9906c3c35e0bc343",
+    "natural": "c2aea705f7e0d7898de2d1f9a83f8329d499681c86caec056658b34c54a3bb5c",
+    "timing": "56bc66f07b21e0abb4597f1f7019258f4ee1b59aefb9f13db31b739070939635",
+    "approvalTiming": "783ceff2ca3c9d8b648b9a0e370f61634d870870ca3ff7176c974cfc41a4e16a"
+  },
+  "limitations": [
+    "One manual text assessment per phrase/model, not statistical quality or legal certification.",
+    "New output text is provider transcript, not independent ASR of spoken output.",
+    "Live first chunk includes continuous audio: it is NOT first audible speech or a comparable phrase-end latency.",
+    "Comparison uses directed EN→RU for all English fixtures, including names en-original/en-auto-off. Actual owner bypass policy is not tested by those two comparison rows.",
+    "No physical Mac/BlackHole/Zoom, UI signed-in screenshot, or microphone end-to-end hearing measurement.",
+    "Silence/quiet noise are checked locally, no new paid loud-noise model probe.",
+    "Retained original unknown reserve is not zeroed. Conservative bounds are not the provider invoice."
+  ],
+  "runtime": {
+    "model": "gpt-realtime",
+    "spikePromptUnchanged": true,
+    "hintEnabled": false,
+    "paidUiGate": false,
+    "publish": false,
+    "productionTouched": false
+  }
+}

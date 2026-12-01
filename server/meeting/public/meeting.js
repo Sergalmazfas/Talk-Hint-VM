@@ -4,6 +4,26 @@ const money=n=>"$"+(Number(n)/1e6).toFixed(6);
 let readiness=null,meeting=null,pendingStart=false,startEpoch=0,runEpoch=0,paused=false;
 let captures=[],players=[],inflight=new Set(),pollTimer=null,deadlineTimer=null;
 let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false,routeEpoch=0;
+let approvals=new Set();
+// Missing/uncertain server entity classification is fail-closed. Local checks
+// backstop explicit digits and entities invented in the translated text.
+function needsApproval(source,target,classified){
+  const safe=/^(yes|no|thank you|thanks|yes thank you|no thank you|yes i understand|i understand|please repeat|please say that again|please speak slowly|could you repeat that|да|нет|спасибо|да спасибо|нет спасибо|я понимаю|да я понимаю|повторите пожалуйста|пожалуйста повторите|говорите медленнее)$/i;
+  const normalize=s=>String(s||"").trim().replace(/[.,!?]+$/g,"").replace(/\s+/g," ");
+  if(safe.test(normalize(source))&&safe.test(normalize(target)))return false;
+  const text=source+" "+target;
+  if(/\p{Number}/u.test(text))return true;
+  const sensitive=/\d|адрес|улиц|квартир|имя|зовут|срок|подпис|дат[аыуе]|завтра|вчера|недел|месяц|сегодня|год[ауе]?\b|час|минут|понедельник|вторник|сред[ау]|четверг|пятниц|суббот|воскресень|январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр|\b(address|street|avenue|road|apartment|name|deadline|due|until|before|after|tomorrow|yesterday|today|week|month|year|date|time|hour|minute|signature|sign|january|february|march|april|may|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand|million)\b|один|одна|два|две|три|четыр|пять|шест|семь|восем|девят|десят|двадцат|сот|тысяч/iu;
+  const ordinary=new Set("I We You He She They It This That The Please Yes No Thank Thanks Could Would Can Do Let My Your Our Hello Hi".split(" "));
+  const possibleName=(target.match(/\b[A-Z][a-z]+(?:[-'][A-Za-z]+)?\b/g)||[]).some(w=>!ordinary.has(w))||/\b[A-Z]{2,}\b/.test(target);
+  return classified!==false||sensitive.test(text)||possibleName;
+}
+function clearApprovals(){for(const a of [...approvals])a.cancel();}
+function afterPreviewPaint(fn){
+  if(typeof window.requestAnimationFrame==="function"){
+    window.requestAnimationFrame(()=>window.requestAnimationFrame(fn));
+  }else setTimeout(fn,0); // offline tests; real browser uses two paint frames
+}
 const controls=["meetingMode","autoLanguage","guestVoice","hintEnabled","meetingGoal","meetingConsent"];
 const freeTitle=$("modeTitle").textContent,freeDescription=$("modeDescription").textContent;
 const notice=t=>{$("meetingNotice").textContent=t;};
@@ -36,7 +56,7 @@ async function readinessCheck(){
       $("tariffs").append(p);
     }
     const calc=document.createElement("p");
-    calc.textContent=`На одну реплику: резерв ${money(readiness.translationReserveMicro)} = полный контекст Realtime 32 000 × $32/1M + максимум 2048 × $64/1M + верхняя граница STT $0.12. Для автоязыка ещё до ${money(readiness.languageReserveMicro)}. Это не средняя цена и не счёт провайдера. После ответа освобождается только доказанная часть; STT учитывается по верхней границе. Оба направления используют один бюджет.`;
+    calc.textContent=`На одну реплику: резерв ${money(readiness.translationReserveMicro)} = полный контекст Realtime 32 000 × $32/1M + максимум 2048 × $64/1M + верхняя граница STT $0.12. Для языка и проверки чисел, имён и сроков владельца ещё до ${money(readiness.languageReserveMicro)}, в том числе при выключенном «Авто». Это не средняя цена и не счёт провайдера. После ответа освобождается только доказанная часть; STT учитывается по верхней границе. Оба направления используют один бюджет.`;
     const warning=document.createElement("p");
     warning.textContent=`Провайдер пометил исходные модели deprecated; автоматической замены нет. Hint: ${readiness.hintModel}. ${!readiness.hintStageEnabled?"Этап В отложен владельцем: Hint выключен.":readiness.hintTariffReady?`За 1M токенов: вход $${readiness.hintTariff.textIn}, выход $${readiness.hintTariff.textOut}; резерв отдельно.`:"Тариф не подтверждён — Hint заблокирован, другую модель не подставляем."}`;
     $("tariffs").append(calc,warning);
@@ -64,10 +84,11 @@ function bubble(speaker){
   $("transcript").append(b);
   // Bounded DOM, full retained TEXT is in the server journal/export.
   while($("transcript").children.length>80)$("transcript").firstElementChild.remove();
-  $("transcript").scrollTop=$("transcript").scrollHeight;
+  if(!approvals.size)$("transcript").scrollTop=$("transcript").scrollHeight;
   return {b,source,target,delivery,stop};
 }
 function stopPlayers(speaker){
+  if(!speaker||speaker==="owner")clearApprovals();
   for(const p of [...players])if(!speaker||p.speaker===speaker)p.cancel();
 }
 async function receipt(id,turnId,speaker,delivery,speechEnd,outputStarted=null){
@@ -125,7 +146,7 @@ async function turn(speaker,samples,speechEnd){
   const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,ownerGeneration=startEpoch,routingGeneration=routeEpoch;
   if(speaker==="guest")latestGuest=turnId;
   inflight.add(speaker);
-  const ui=bubble(speaker);let discarded=false;
+  const ui=bubble(speaker);let discarded=false,sourceText="";
   ui.stop.onclick=()=>{discarded=true;stopPlayers("owner");ui.delivery.textContent="Отменено. Поздний ответ не будет озвучен.";};
   const controller=new AbortController();controllers.add(controller);
   const current=()=>meeting?.id===id&&epoch===runEpoch;
@@ -139,6 +160,7 @@ async function turn(speaker,samples,speechEnd){
     const event=ev=>{
       if(!current())return;
       if(ev.type==="source"){
+        sourceText=ev.text;
         ui.source.textContent=ev.text;
         if(speaker==="guest"&&latestGuest===turnId)$("guestText").textContent=ev.text;
       }else if(ev.type==="hint"&&latestGuest===turnId){
@@ -156,7 +178,40 @@ async function turn(speaker,samples,speechEnd){
         const buses=audioBuses();if(!buses)throw Error("Аудиоустройства выключены");
         if(speaker==="owner"){
           const sound=ev.decision==="original"?samples:decode(ev.audio);
-          play(sound,buses.zoom,speaker,ui,turnId,speechEnd,id);
+          const english=ev.decision==="original"?sourceText:ev.text;
+          ui.target.textContent=english;ui.target.classList.add("owner-preview");
+          // Paint the EN preview before even neutral speech can be scheduled.
+          const speak=()=>{
+            if(!outputAllowed()||!connectionHealthy){void receipt(id,turnId,speaker,"cancelled",speechEnd);return;}
+            try{play(sound,buses.zoom,speaker,ui,turnId,speechEnd,id);}
+            catch(e){connectionHealthy=false;ui.delivery.textContent="Вывод отменён";notice(e.message);
+              stopPlayers();void receipt(id,turnId,speaker,"cancelled",speechEnd);}
+          };
+          if(needsApproval(sourceText,english,ev.requiresApproval)){
+            clearApprovals();
+            const yes=elem("button","Enter — озвучить"),no=elem("button","Esc — отменить");
+            ui.b.append(yes,no);ui.delivery.textContent="Проверьте EN: числа, даты, сроки, имена и адреса. Жду Enter.";
+            let active=true;
+            const finish=()=>{
+              if(!active)return false;active=false;approvals.delete(approval);
+              document.removeEventListener("keydown",key);yes.remove();no.remove();return true;
+            };
+            const approval={cancel(){if(!finish())return;discarded=true;
+              ui.delivery.textContent="Отменено. Скажите заново.";void receipt(id,turnId,speaker,"cancelled",speechEnd);}};
+            const key=e=>{
+              if(e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+              if(e.key==="Escape"){e.preventDefault();approval.cancel();}
+              if(e.key==="Enter"){
+                if(e.target!==yes&&/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target?.tagName||""))return;
+                e.preventDefault();yes.click();
+              }
+            };
+            yes.onclick=()=>{if(finish())afterPreviewPaint(speak);};
+            no.onclick=()=>approval.cancel();
+            approvals.add(approval);document.addEventListener("keydown",key);
+            ui.b.scrollIntoView?.({block:"nearest"});yes.focus({preventScroll:true});
+            ui.stop.onclick=()=>approval.cancel();
+          }else afterPreviewPaint(speak);
         }else if(meeting.config.guestVoice){
           play(decode(ev.audio),buses.headphones,speaker,ui,turnId,speechEnd,id);
         }else{ui.delivery.textContent="Перевод текстом · не озвучивался";void receipt(id,turnId,speaker,"completed",speechEnd);}

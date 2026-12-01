@@ -41,6 +41,18 @@ function setup(opts:{source?:string;target?:string;auto?:boolean;hints?:boolean;
   return {store,provider,session,chat,engine,events,sequence,run};
 }
 describe("meeting language and cost policy",()=>{
+  it.each([true,false])("passes entity approval requirement even with Auto %s",async(auto)=>{
+    const f=setup({auto,classification:{language:"ru",confidence:1,sensitive:true}});
+    await f.run();
+    expect(f.events.find(e=>e.type==="translation").requiresApproval).toBe(true);
+    expect(f.chat.mock.calls[0][0].messages[0].content).toContain("sensitive");
+  });
+  it("allows classified neutral speech and treats missing entity status conservatively",async()=>{
+    const neutral=setup({classification:{language:"ru",confidence:1,sensitive:false}});
+    await neutral.run();expect(neutral.events.find(e=>e.type==="translation").requiresApproval).toBe(false);
+    const missing=setup();await missing.run();
+    expect(missing.events.find(e=>e.type==="translation").requiresApproval).toBe(true);
+  });
   it.each(["owner","guest"])("keeps the approved Spike model and omits prompt overrides for %s",async(speaker)=>{
     const f=setup({auto:false});await f.run(speaker);
     const config=f.provider.startSession.mock.calls[0][0];
@@ -105,9 +117,9 @@ describe("bounded meeting engine, no real providers",()=>{
     expect(f.store.settle.mock.calls.every(c=>c[3]!==null)).toBe(true);
     expect(f.provider.startSession.mock.calls[0][0]).toMatchObject({manualTurn:true,maxOutputTokens:2048,outputLanguage:"en"});
   });
-  it("auto OFF never bypasses even clear English and makes no classifier call",async()=>{
+  it("auto OFF never bypasses clear English; entity safety still requires classification",async()=>{
     const f=setup({auto:false});await f.run();
-    expect(f.chat).not.toHaveBeenCalled();
+    expect(f.chat).toHaveBeenCalledOnce();
     expect(f.events.find(e=>e.type==="translation").decision).toBe("translation");
   });
   it("unknown language emits repeat, not a playback authorization",async()=>{
@@ -121,13 +133,13 @@ describe("bounded meeting engine, no real providers",()=>{
   it.each(["cancelled","incomplete"])("never authorizes output of a %s response",async(status)=>{
     const f=setup({status,auto:false});await expect(f.run()).rejects.toThrow("CORRELATION");
     expect(f.events.some(e=>e.type==="translation")).toBe(false);
-    expect(f.store.settle.mock.calls.at(-1)?.[3]).toBeNull();
+    expect(f.store.settle.mock.calls.find(c=>c[2].endsWith(":translation"))?.[3]).toBeNull();
     expect(f.session.cancel).toHaveBeenCalled();
   });
   it("missing provider usage retains reserve and blocks output",async()=>{
     const f=setup({usage:null,auto:false});await expect(f.run()).rejects.toThrow("USAGE_UNKNOWN");
     expect(f.events.some(e=>e.type==="translation")).toBe(false);
-    expect(f.store.settle.mock.calls.at(-1)?.[3]).toBeNull();
+    expect(f.store.settle.mock.calls.find(c=>c[2].endsWith(":translation"))?.[3]).toBeNull();
   });
   it("rejects foreign response audio",async()=>{
     const f=setup({mode:"unattributed",auto:false});await expect(f.run()).rejects.toThrow("AUDIO_UNATTRIBUTED");

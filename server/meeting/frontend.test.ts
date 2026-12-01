@@ -54,7 +54,7 @@ beforeEach(()=>{document.documentElement.innerHTML=html.replace(/<!doctype html>
 beforeEach(()=>{
   const add=document.addEventListener.bind(document);
   vi.spyOn(document,"addEventListener").mockImplementation(((type:string,listener:any,options:any)=>{
-    if(type.startsWith("meeting-"))listeners.push([type,listener,options]);
+    if(type.startsWith("meeting-")||type==="keydown")listeners.push([type,listener,options]);
     add(type,listener,options);
   }) as any);
 });
@@ -63,6 +63,65 @@ afterEach(()=>{
   vi.useRealTimers();vi.restoreAllMocks();
 });
 describe("actual meeting UI script, offline only",()=>{
+  it.each([
+    ["Мой адрес 215 Main Street.","My address is 215 Main Street."],
+    ["Срок подачи завтра.","The filing deadline is tomorrow."],
+    ["Меня зовут Анна Петрова.","My name is Anna Petrova."],
+    ["Встреча в марте.","The appointment is in March."],
+    ["Она принесёт двенадцать документов.","She will bring twelve documents."],
+    ["Она поможет.","Anna will help."],
+    ["Номер записан.","The reference is ٢١٥."],
+  ])("holds sensitive speech until Enter even if classification says safe: %s",async(source,target)=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:source},{type:"translation",decision:"translation",text:target,audio:"AAE=",requiresApproval:false},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.8]),500);
+    expect(f.buffers).toHaveLength(0);
+    expect(document.querySelector(".owner-preview")?.textContent).toBe(target);
+    document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",repeat:true}));
+    expect(f.buffers).toHaveLength(0);
+    document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
+    await new Promise(r=>setTimeout(r,5));
+    expect(f.buffers).toHaveLength(1);f.api.stopPlayers();
+  });
+  it.each(["escape","pause","route","stop","end"])("invalidates pending approval on %s, without replay",async(action)=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:"Мой адрес 215."},
+      {type:"translation",decision:"translation",text:"My address is 215.",audio:"AAE=",requiresApproval:true},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.8]),500);
+    if(action==="escape")document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}));
+    if(action==="pause")document.dispatchEvent(new CustomEvent("meeting-pause",{detail:true}));
+    if(action==="route")document.dispatchEvent(new CustomEvent("meeting-audio-recheck"));
+    if(action==="stop")$("transcript").querySelector("button")!.click();
+    if(action==="end")await f.api.endMeeting();
+    document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
+    await new Promise(r=>setTimeout(r,5));
+    expect(f.buffers).toHaveLength(0);
+    expect([...$("transcript").querySelectorAll("button")].some(b=>b.textContent==="Enter — озвучить")).toBe(false);
+  });
+  it("speaks classified neutral text without Enter, after painting the EN preview",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:"Я понимаю, о чём вы говорите."},
+      {type:"translation",decision:"translation",text:"I understand what you mean.",audio:"AAE=",requiresApproval:false},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.8]),500);
+    expect(document.querySelector(".owner-preview")?.textContent).toBe("I understand what you mean.");
+    await new Promise(r=>setTimeout(r,5));expect(f.buffers).toHaveLength(1);f.api.stopPlayers();
+  });
+  it("never treats Enter in another input as approval",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:"Меня зовут Анна."},
+      {type:"translation",decision:"translation",text:"My name is Anna.",audio:"AAE=",requiresApproval:true},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.8]),500);
+    $("meetingGoal").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+    await new Promise(r=>setTimeout(r,5));expect(f.buffers).toHaveLength(0);f.api.stopPlayers();
+  });
   it("locks Hint for stage B independently of whether its tariff is known",async()=>{
     const f=fixture(true);await flush();
     $("hintEnabled").checked=true;$("meetingConsent").checked=true;
@@ -150,6 +209,9 @@ describe("actual meeting UI script, offline only",()=>{
     const original=new Float32Array([.125,.25]);
     await f.api.turn("owner",original,500);
     expect($("guestText").textContent).toBe("Previous guest sentence");
+    expect(f.buffers).toHaveLength(0);
+    document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
+    await new Promise(r=>setTimeout(r,5));
     expect(f.buffers[0].buffer.data).toEqual(original);
     expect(f.buffers[0].ctx.sinkId).toBe("bh2");f.api.stopPlayers();
   });
@@ -207,6 +269,9 @@ describe("actual meeting UI script, offline only",()=>{
       {type:"translation",decision:"translation",text:"Please check my address.",audio},{type:"done"},
     ]):response({saved:true}));
     await f.api.turn("owner",new Float32Array([.9,.8,.7]),500);
+    expect(f.buffers).toHaveLength(0);
+    [...$("transcript").querySelectorAll("button")].find(b=>b.textContent==="Enter — озвучить")!.click();
+    await new Promise(r=>setTimeout(r,5));
     expect(f.buffers).toHaveLength(1);expect(f.buffers[0].ctx.sinkId).toBe("bh2");
     expect(Array.from(f.buffers[0].buffer.data)).toEqual(Array.from(english,x=>Math.fround(x/32768)));
     f.api.stopPlayers();
