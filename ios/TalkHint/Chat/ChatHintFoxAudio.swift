@@ -1,0 +1,354 @@
+import AVFoundation
+import Foundation
+import os
+
+/// PCM helpers for HintFox: PCM16LE mono 24 kHz, 20 ms / 960-byte frames. Memory only.
+enum ChatHintFoxPCM {
+    static func int16(_ sample: Float) -> Int16 {
+        guard sample.isFinite else { return 0 }
+        return Int16((min(1, max(-1, sample)) * 32767).rounded())
+    }
+    static func data(_ samples: [Int16]) -> Data {
+        var bytes = Data(capacity: samples.count * 2)
+        for value in samples {
+            let le = UInt16(bitPattern: value).littleEndian
+            bytes.append(UInt8(le & 0xff)); bytes.append(UInt8(le >> 8))
+        }
+        return bytes
+    }
+    static func samples(_ data: Data) -> [Int16] {
+        var out = [Int16](); out.reserveCapacity(data.count / 2)
+        var index = data.startIndex
+        while index + 1 < data.endIndex {
+            out.append(Int16(bitPattern: UInt16(data[index]) | UInt16(data[index + 1]) << 8))
+            index += 2
+        }
+        return out
+    }
+    /// Server output chunk: base64, even, 2…960 bytes.
+    static func decodeDelta(_ base64: String) -> Data? {
+        guard base64.count <= 1_400, let data = Data(base64Encoded: base64),
+              data.count >= 2, data.count <= ChatHintFoxContract.frameBytes, data.count % 2 == 0 else { return nil }
+        return data
+    }
+    /// Normalized RMS 0…1.
+    static func rms(_ data: Data) -> Double {
+        let values = samples(data)
+        guard !values.isEmpty else { return 0 }
+        let sum = values.reduce(0.0) { $0 + Double($1) * Double($1) }
+        return min(1, (sum / Double(values.count)).squareRoot() / 32767)
+    }
+}
+
+/// Stateful linear resampler from the real device input rate to 24 kHz.
+struct ChatHintFoxResampler {
+    let inputRate: Double
+    private var position: Double = 0
+    private var last: Float?
+
+    init(inputRate: Double) { self.inputRate = inputRate }
+
+    mutating func process(_ input: [Float]) -> [Int16] {
+        guard inputRate.isFinite, inputRate > 0, !input.isEmpty else { return [] }
+        let x = (last.map { [$0] } ?? []) + input
+        let step = inputRate / Double(ChatHintFoxContract.sampleRate)
+        var out = [Int16]()
+        out.reserveCapacity(Int(Double(input.count) / step) + 2)
+        while position + 1 < Double(x.count) {
+            let i = Int(position)
+            let fraction = Float(position - Double(i))
+            let a = x[i].isFinite ? x[i] : 0, b = x[i + 1].isFinite ? x[i + 1] : 0
+            out.append(ChatHintFoxPCM.int16(a + (b - a) * fraction))
+            position += step
+        }
+        position -= Double(x.count - 1)
+        last = x.last
+        return out
+    }
+}
+
+/// Splits a continuous PCM16 stream into exact 960-byte frames.
+struct ChatHintFoxFramer {
+    private var pending = Data()
+    mutating func append(_ samples: [Int16]) -> [Data] {
+        pending.append(ChatHintFoxPCM.data(samples))
+        var frames: [Data] = []
+        while pending.count >= ChatHintFoxContract.frameBytes {
+            frames.append(Data(pending.prefix(ChatHintFoxContract.frameBytes)))
+            pending.removeFirst(ChatHintFoxContract.frameBytes)
+        }
+        return frames
+    }
+}
+
+/// Local energy VAD on the captured 24 kHz frames. Speech end = end of the last voiced frame.
+struct ChatHintFoxVAD {
+    enum Event: Equatable { case speechStarted, speechEnded(Int64) }
+    var threshold = 0.02
+    var hangoverMs: Int64 = 600
+    var minVoicedMs: Int64 = 100
+    private(set) var voicedRunMs: Int64 = 0
+    private(set) var inSpeech = false
+    private(set) var lastLevel = 0.0
+    private var lastVoicedEnd: Int64?
+
+    mutating func process(frame: Data, endMono: Int64) -> Event? {
+        let duration = Int64(frame.count / 2) * 1000 / Int64(ChatHintFoxContract.sampleRate)
+        lastLevel = ChatHintFoxPCM.rms(frame)
+        if lastLevel >= threshold {
+            voicedRunMs += duration
+            lastVoicedEnd = endMono
+            if !inSpeech, voicedRunMs >= minVoicedMs { inSpeech = true; return .speechStarted }
+            return nil
+        }
+        voicedRunMs = 0
+        if inSpeech, let end = lastVoicedEnd, endMono - end >= hangoverMs {
+            inSpeech = false
+            return .speechEnded(end)
+        }
+        return nil
+    }
+}
+
+/// Lock-protected flag read on the audio thread: capture frames leave the tap only
+/// while the session that issued the permit is alive and `ready`.
+final class ChatHintFoxCapturePermit: @unchecked Sendable {
+    private let lock = NSLock()
+    private var valid = true
+    var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
+    func revoke() { lock.lock(); valid = false; lock.unlock() }
+}
+
+/// Bounded (≤ 500 ms) playback queue pulled by the real render callback.
+/// Records the first non-zero rendered sample after `arm()` on the monotonic clock.
+final class ChatHintFoxPlaybackBuffer: @unchecked Sendable {
+    let capacity: Int
+    private let lock = NSLock()
+    private var ring: [Int16]
+    private var head = 0
+    private var count = 0
+    private var armed = false
+    private var firstRender: Int64?
+    private var lastNonZero: Int64?
+    private var level: Float = 0
+
+    init(capacitySamples: Int = ChatHintFoxContract.playbackLimitBytes / 2) {
+        capacity = capacitySamples
+        ring = [Int16](repeating: 0, count: capacitySamples)
+    }
+
+    /// false = overflow; nothing is silently dropped, the caller must stop visibly.
+    func enqueue(_ data: Data) -> Bool {
+        let samples = ChatHintFoxPCM.samples(data)
+        lock.lock(); defer { lock.unlock() }
+        guard count + samples.count <= capacity else { return false }
+        for value in samples {
+            ring[(head + count) % capacity] = value
+            count += 1
+        }
+        return true
+    }
+    func flush() { lock.lock(); head = 0; count = 0; level = 0; lock.unlock() }
+    var queuedSamples: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func arm() { lock.lock(); armed = true; firstRender = nil; lock.unlock() }
+    func takeFirstRender() -> Int64? {
+        lock.lock(); defer { lock.unlock() }
+        let value = firstRender
+        if value != nil { firstRender = nil }
+        return value
+    }
+    var lastNonZeroRenderMs: Int64? { lock.lock(); defer { lock.unlock() }; return lastNonZero }
+    var outputLevel: Double { lock.lock(); defer { lock.unlock() }; return Double(level) }
+
+    /// Render callback body: `frames` samples at 24 kHz starting at `startMono`.
+    func render(into out: UnsafeMutablePointer<Float>, frames: Int, startMono: Int64) {
+        lock.lock(); defer { lock.unlock() }
+        var peak: Float = 0
+        var firstNonZero: Int?
+        var lastIndex: Int?
+        for i in 0..<frames {
+            if count > 0 {
+                let value = ring[head]
+                head = (head + 1) % capacity; count -= 1
+                let sample = Float(value) / 32767
+                out[i] = sample
+                if value != 0 {
+                    if firstNonZero == nil { firstNonZero = i }
+                    lastIndex = i
+                    peak = max(peak, abs(sample))
+                }
+            } else {
+                out[i] = 0
+            }
+        }
+        level = peak
+        let rate = Int64(ChatHintFoxContract.sampleRate)
+        if let firstNonZero {
+            let at = startMono + Int64(firstNonZero) * 1000 / rate
+            if armed { firstRender = at; armed = false }
+        }
+        if let lastIndex { lastNonZero = startMono + Int64(lastIndex) * 1000 / rate }
+    }
+}
+
+/// Independent audio layer for HintFox (no CallKit, no WebRTC, no Agata settings).
+@MainActor
+protocol ChatHintFoxAudioIO: AnyObject {
+    /// One 960-byte PCM16LE 24 kHz frame and the monotonic ms at its end.
+    var onFrame: ((Data, Int64) -> Void)? { get set }
+    var onFailure: ((String) -> Void)? { get set }
+    func start(permit: ChatHintFoxCapturePermit) throws
+    func enqueue(_ pcm: Data) -> Bool
+    func flush()
+    func stop()
+    func armFirstRender()
+    func takeFirstRender() -> Int64?
+    var lastNonZeroRenderMs: Int64? { get }
+    var queuedMs: Int { get }
+    var outputLevel: Double { get }
+    var outputLatencyMs: Double { get }
+    var route: String { get }
+}
+
+/// AVAudioEngine with voice processing (echo cancellation) on the input, a tap that
+/// resamples the actual device rate to 24 kHz, and an AVAudioSourceNode render callback
+/// for playback. Nothing is written to disk.
+@MainActor
+final class ChatHintFoxAudioEngine: ChatHintFoxAudioIO {
+    var onFrame: ((Data, Int64) -> Void)?
+    var onFailure: ((String) -> Void)?
+    private var engine: AVAudioEngine?
+    private var source: AVAudioSourceNode?
+    private let buffer = ChatHintFoxPlaybackBuffer()
+    private var permit: ChatHintFoxCapturePermit?
+    private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
+    private var observers: [NSObjectProtocol] = []
+    private var activated = false
+
+    func start(permit: ChatHintFoxCapturePermit) throws {
+        guard permit.isValid, engine == nil, !CallManager.shared.hasPhoneAudioSession else {
+            throw ChatHintFoxError.audio("AUDIO_START_REFUSED")
+        }
+        self.permit = permit
+        let session = AVAudioSession.sharedInstance()
+        previous = (session.category, session.mode, session.categoryOptions)
+        do {
+            var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker]
+            if #available(iOS 26.0, *) { options.insert(.allowBluetoothHFP) } else { options.insert(.allowBluetooth) }
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+            try session.setActive(true)
+            activated = true
+            let audio = AVAudioEngine()
+            try audio.inputNode.setVoiceProcessingEnabled(true) // fail closed: no echo protection, no voice
+            let output = AVAudioFormat(standardFormatWithSampleRate: Double(ChatHintFoxContract.sampleRate), channels: 1)!
+            let node = Self.sourceNode(buffer: buffer, format: output)
+            audio.attach(node)
+            audio.connect(node, to: audio.mainMixerNode, format: output)
+            let input = audio.inputNode.outputFormat(forBus: 0)
+            guard input.sampleRate.isFinite, input.sampleRate > 0, input.channelCount > 0 else {
+                throw ChatHintFoxError.audio("AUDIO_INPUT_INVALID")
+            }
+            let deliver: @Sendable ([Data], Int64) -> Void = { [weak self] frames, endMs in
+                DispatchQueue.main.async {
+                    guard permit.isValid else { return }
+                    MainActor.assumeIsolated {
+                        for (index, frame) in frames.enumerated() {
+                            self?.onFrame?(frame, endMs - Int64(frames.count - 1 - index) * 20)
+                        }
+                    }
+                }
+            }
+            Self.installTap(on: audio.inputNode, format: input, permit: permit, deliver: deliver)
+            observers.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                object: audio, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.onFailure?("AUDIO_ROUTE_CHANGED") }
+            })
+            engine = audio; source = node
+            audio.prepare()
+            try audio.start()
+        } catch {
+            stop()
+            throw (error as? ChatHintFoxError) ?? ChatHintFoxError.audio("AUDIO_START_FAILED")
+        }
+    }
+
+    /// Built outside the main actor: the block runs on the real-time render thread.
+    nonisolated private static func sourceNode(buffer: ChatHintFoxPlaybackBuffer, format: AVAudioFormat) -> AVAudioSourceNode {
+        AVAudioSourceNode(format: format) { _, timestamp, frames, list in
+            let buffers = UnsafeMutableAudioBufferListPointer(list)
+            guard let first = buffers.first, let data = first.mData else { return noErr }
+            let start: Int64 = timestamp.pointee.mFlags.contains(.hostTimeValid)
+                ? Int64(AVAudioTime.seconds(forHostTime: timestamp.pointee.mHostTime) * 1000)
+                : ChatVoiceMonoClock.nowMs()
+            buffer.render(into: data.assumingMemoryBound(to: Float.self), frames: Int(frames), startMono: start)
+            for extra in buffers.dropFirst() {
+                if let target = extra.mData { memcpy(target, data, Int(min(extra.mDataByteSize, first.mDataByteSize))) }
+            }
+            return noErr
+        }
+    }
+
+    nonisolated private static func installTap(on node: AVAudioInputNode, format: AVAudioFormat,
+                                               permit: ChatHintFoxCapturePermit,
+                                               deliver: @escaping @Sendable ([Data], Int64) -> Void) {
+        let capture = CaptureState(rate: format.sampleRate)
+        let rate = format.sampleRate
+        node.installTap(onBus: 0, bufferSize: 960, format: format) { pcm, when in
+            guard permit.isValid, let channel = pcm.floatChannelData?[0] else { return }
+            let count = Int(pcm.frameLength)
+            let startMs = when.isHostTimeValid ? Int64(AVAudioTime.seconds(forHostTime: when.hostTime) * 1000)
+                : ChatVoiceMonoClock.nowMs()
+            let frames = capture.process(Array(UnsafeBufferPointer(start: channel, count: count)))
+            guard !frames.isEmpty else { return }
+            deliver(frames, startMs + Int64(Double(count) / rate * 1000))
+        }
+    }
+
+    /// Single-threaded tap state (the tap callback is serial).
+    private final class CaptureState: @unchecked Sendable {
+        var resampler: ChatHintFoxResampler
+        var framer = ChatHintFoxFramer()
+        init(rate: Double) { resampler = ChatHintFoxResampler(inputRate: rate) }
+        func process(_ samples: [Float]) -> [Data] { framer.append(resampler.process(samples)) }
+    }
+
+    func enqueue(_ pcm: Data) -> Bool { engine != nil && buffer.enqueue(pcm) }
+    func flush() { buffer.flush() }
+    func armFirstRender() { buffer.arm() }
+    func takeFirstRender() -> Int64? { buffer.takeFirstRender() }
+    var lastNonZeroRenderMs: Int64? { buffer.lastNonZeroRenderMs }
+    var queuedMs: Int { buffer.queuedSamples * 1000 / ChatHintFoxContract.sampleRate }
+    var outputLevel: Double { buffer.outputLevel }
+    var outputLatencyMs: Double { AVAudioSession.sharedInstance().outputLatency * 1000 }
+    var route: String {
+        switch AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType {
+        case .builtInSpeaker?: return "speaker"
+        case .builtInReceiver?: return "receiver"
+        case .headphones?, .usbAudio?, .lineOut?: return "headphones"
+        case .bluetoothA2DP?, .bluetoothHFP?, .bluetoothLE?: return "bluetooth"
+        default: return "unknown"
+        }
+    }
+
+    /// Local stop first: microphone and speaker end here, before any network cleanup.
+    func stop() {
+        permit?.revoke(); permit = nil
+        onFrame = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        buffer.flush()
+        if let engine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            if let source { engine.detach(source) }
+        }
+        engine = nil; source = nil
+        let session = AVAudioSession.sharedInstance()
+        // A phone call owns the session: never deactivate or reconfigure under CallKit.
+        if activated, !CallManager.shared.hasPhoneAudioSession {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            if let previous { try? session.setCategory(previous.0, mode: previous.1, options: previous.2) }
+        }
+        activated = false; previous = nil
+    }
+}

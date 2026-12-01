@@ -5,18 +5,32 @@ import UIKit
 @MainActor
 final class ChatAudioOwnership {
     static let shared = ChatAudioOwnership()
-    enum Owner: Equatable { case phone, agata, readAloud, dictation }
+    enum Owner: Equatable { case phone, agata, readAloud, dictation, hintFox }
     private var agataLease: UUID?
     private var dictationLease: UUID?
+    private var hintFoxLease: UUID?
     private var playback: (() -> Void)?
     var owner: Owner? {
         if CallManager.shared.hasPhoneAudioSession { return .phone }
         if agataLease != nil { return .agata }
+        if hintFoxLease != nil { return .hintFox }
         if dictationLease != nil { return .dictation }
         return playback == nil ? nil : .readAloud
     }
+    /// HintFox is a second, independent voice: never alongside Agata, dictation or a call.
+    func beginHintFox() -> UUID? {
+        guard !CallManager.shared.hasPhoneAudioSession, agataLease == nil, dictationLease == nil,
+              hintFoxLease == nil else { return nil }
+        playback?()
+        let lease = UUID(); hintFoxLease = lease
+        return lease
+    }
+    func endHintFox(_ lease: UUID?) {
+        if let lease, hintFoxLease == lease { hintFoxLease = nil }
+    }
     func beginAgata() -> UUID? {
-        guard !CallManager.shared.hasPhoneAudioSession, agataLease == nil, dictationLease == nil else { return nil }
+        guard !CallManager.shared.hasPhoneAudioSession, agataLease == nil, dictationLease == nil,
+              hintFoxLease == nil else { return nil }
         playback?()
         let lease = UUID(); agataLease = lease
         return lease
@@ -25,7 +39,8 @@ final class ChatAudioOwnership {
         if let lease, agataLease == lease { agataLease = nil }
     }
     func beginDictation() -> UUID? {
-        guard !CallManager.shared.hasPhoneAudioSession, agataLease == nil, dictationLease == nil else { return nil }
+        guard !CallManager.shared.hasPhoneAudioSession, agataLease == nil, dictationLease == nil,
+              hintFoxLease == nil else { return nil }
         playback?()
         let lease = UUID(); dictationLease = lease
         return lease

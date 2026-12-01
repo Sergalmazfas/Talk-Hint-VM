@@ -86,6 +86,10 @@ final class APIClient {
         self.tokenProvider = tokenProvider
     }
 
+    /// The same owner-scoped app session token, read at request time for HintFox's
+    /// separate no-redirect client. RAM only; never logged or persisted by callers.
+    func currentBearerToken() -> String? { tokenProvider() }
+
     /// Read-only preview; no goal activation, TTL extension or call reservation.
     func preparedHintPlans() async throws -> PreparedHintPlansResponse {
         let data = try await request("/api/prepare/hint-plans", method: "GET", json: nil, authenticated: true,

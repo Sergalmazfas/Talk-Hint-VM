@@ -47,6 +47,9 @@ final class ChatAgataSession {
     var onError: (() -> Void)?
     var onEnded: ((Bool) -> Void)?
 
+    /// Read-only, for the shared latency record (008). Not a token.
+    var sessionId: String? { ticket?.sessionId }
+
     init(api: APIClient, conversationId: String, validOwner: @escaping () -> Bool) {
         self.api = api; self.conversationId = conversationId; self.validOwner = validOwner
     }

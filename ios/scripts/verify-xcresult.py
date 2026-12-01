@@ -273,6 +273,35 @@ REQUIRED_TESTS = {
         "testNeverSwapsDuringActiveOrDisconnectingCalls",
         "testNextOrdinaryCallDoesNotInheritCopilotDevice",
     ),
+    # 008: HintFox second voice, fixtures only (no paid network).
+    "ChatHintFoxVoiceTests": (
+        "testCapabilityRequiresExactV1DevContract",
+        "testUnsupportedCapabilityTapMakesNoRequestsCaptureOrPermissionPrompt",
+        "testAgataPersonaKeepsItsOwnPathAndNeverTouchesHintFox",
+        "testFixtureSessionPrepareSocketStartReadyThenPCM",
+        "testReadyValidationAndSessionIdentity",
+        "testResamplerProducesFinite24kFramesFromDeviceRates",
+        "testStopOrPersonaChangeAtEachAwaitPreventsLaterWork",
+        "testLostPrepareIsNotRetriedAndOwnSessionIsFoundThroughBudget",
+        "testNoDoubleTapAndNoParallelAudioSession",
+        "testBudgetAndServerRefusalsAreExplainedWithoutHiddenRetry",
+        "testStreamingSilenceAndBoundedPlaybackOverflowIsVisible",
+        "testQueuedOnlyInterruptKeepsConnectionAndResetChangesEpoch",
+        "testActiveTailInterruptEndsHonestlyWithoutPaidReconnect",
+        "testStopBackgroundAndInterruptionReleaseAudioBeforeNetwork",
+        "testPartialSavedAndHistoryRefreshDoNotDuplicateOrUseNormalSend",
+        "testStorageErrorNeverClaimsSaved",
+        "testHintFoxLatencyIsSignalEstimateAndAmbiguityIsNeverZero",
+        "testAgataLatencyHasNoRenderHookAndStaysNull",
+        "testSameOriginRequestsRejectRedirectsAndArbitraryURLs",
+        "testLightDarkLargeTextChatStaysVisibleDuringFixtureConversation",
+        "testInstallOverKeepsChatsSettingsAndSelectionReadable",
+    ),
+    "ChatHintFoxTests": (
+        "testHintFoxIsTheFoxAndAgataIsTheOrb",
+        "testReduceMotionDisablesAnimation",
+        "testStatesMapToPictures",
+    ),
 }
 
 

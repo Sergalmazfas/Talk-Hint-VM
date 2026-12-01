@@ -29,17 +29,43 @@ struct ChatCapabilities: Decodable {
     var answerRetry: AnswerRetry? = nil
     /// Server-announced HintFox (GPT Live) chat voice. Absent on current servers:
     /// until it is `available`, the HintFox orb stays inactive (no network, no microphone).
+    /// 008: a voice session also needs the exact v1 contract fields (see `supportsV1`).
     struct HintFoxVoice: Decodable {
         let available: Bool
+        var reason: String? = nil
+        var contractVersion: Int? = nil
+        var transport: String? = nil
+        var model: String? = nil
+        var voice: String? = nil
+        var maxSeconds: Int? = nil
+        var idleTimeoutSeconds: Int? = nil
+        var environment: String? = nil
+        var budgetScope: String? = nil
+        var clientRevisionRequired: Int? = nil
         init(available: Bool) { self.available = available }
         init(from decoder: Decoder) throws {
             if let flag = try? decoder.singleValueContainer().decode(Bool.self) {
                 available = flag
-            } else {
-                available = try decoder.container(keyedBy: Keys.self).decode(Bool.self, forKey: .available)
+                return
             }
+            let c = try decoder.container(keyedBy: Keys.self)
+            available = try c.decode(Bool.self, forKey: .available)
+            // Optional, type-tolerant: a malformed field only makes the contract unsupported.
+            reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+            contractVersion = try? c.decodeIfPresent(Int.self, forKey: .contractVersion)
+            transport = try? c.decodeIfPresent(String.self, forKey: .transport)
+            model = try? c.decodeIfPresent(String.self, forKey: .model)
+            voice = try? c.decodeIfPresent(String.self, forKey: .voice)
+            maxSeconds = try? c.decodeIfPresent(Int.self, forKey: .maxSeconds)
+            idleTimeoutSeconds = try? c.decodeIfPresent(Int.self, forKey: .idleTimeoutSeconds)
+            environment = try? c.decodeIfPresent(String.self, forKey: .environment)
+            budgetScope = try? c.decodeIfPresent(String.self, forKey: .budgetScope)
+            clientRevisionRequired = try? c.decodeIfPresent(Int.self, forKey: .clientRevisionRequired)
         }
-        private enum Keys: String, CodingKey { case available }
+        private enum Keys: String, CodingKey {
+            case available, reason, contractVersion, transport, model, voice, maxSeconds,
+                 idleTimeoutSeconds, environment, budgetScope, clientRevisionRequired
+        }
     }
     var hintFoxVoice: HintFoxVoice? = nil
 }
@@ -143,6 +169,15 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var memoryAction: ChatMemoryAction? = nil
     var event: Event? = nil
     var presentation: ChatMessagePresentation? = nil
+    /// Server-saved HintFox voice line (008). Uncertain caption, not proof of heard audio.
+    struct VoiceSource: Codable, Equatable {
+        let persona: String?
+        let sessionId: String?
+        let segmentId: String?
+        let completeness: String?
+        let playback: String?
+    }
+    var voiceSource: VoiceSource? = nil
 
     init(id: String, conversationId: String, sequence: Int, role: String, text: String, status: String,
          clientRequestId: String?, attachmentIds: [String], createdAt: String, errorCode: String?,

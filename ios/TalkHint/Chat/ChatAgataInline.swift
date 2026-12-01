@@ -23,6 +23,9 @@ final class ChatAgataInlineVoice {
     var onTranscript: (() -> Void)?
     /// The previous session's end is unconfirmed; offer the explicit check.
     var onRecoveryOffer: (() -> Void)?
+    /// Shared latency record (always null delay for Agata: no_render_hook).
+    var onLatency: ((ChatVoiceLatencyReport) -> Void)?
+    private var latencyProbe = ChatAgataLatencyProbe()
 
     var isRunning: Bool { session != nil }
 
@@ -52,9 +55,17 @@ final class ChatAgataInlineVoice {
         session = voice
         self.conversationId = conversationId
         lastText = nil
+        latencyProbe = ChatAgataLatencyProbe()
         voice.onState = { [weak self] phase, level in
             guard let self, self.session === voice else { return }
             self.onPhase?(phase, level)
+            // Agata has no safe render hook: the shared record is sent with a null delay.
+            if let report = self.latencyProbe.sample(phase: phase, level: level, now: ChatVoiceMonoClock.nowMs(),
+                                                     sessionId: voice.sessionId) {
+                self.onLatency?(report)
+                let api = self.api
+                Task { try? await api.postVoiceLatency(report) }
+            }
             let key = phase == .speaking ? "speaking" : phase == .thinking ? "thinking" : "listening"
             self.onStatus?(NSLocalizedString("chat.voiceMode." + key, comment: ""))
         }
@@ -145,5 +156,36 @@ final class ChatAgataInlineVoice {
                 self.onRecoveryOffer?()
             }
         }
+    }
+}
+
+/// Agata turn marker for the shared latency record. Speech end comes from the existing
+/// microphone level the session already reports; there is NO render hook, so the delay,
+/// first render and output latency are null (reason no_render_hook). Never uses
+/// received RTC energy as "heard sound" and never touches WebRTC, routing or transport.
+struct ChatAgataLatencyProbe {
+    static let voicedLevel = 0.12
+    static let maxReports = 50
+    private var lastVoiced: Int64?
+    private var previous: ChatVoiceOrbView.Phase = .listening
+    private(set) var sent = 0
+
+    mutating func sample(phase: ChatVoiceOrbView.Phase, level: Double, now: Int64,
+                         sessionId: String?) -> ChatVoiceLatencyReport? {
+        defer { previous = phase }
+        if phase == .listening, level.isFinite, level >= Self.voicedLevel { lastVoiced = now }
+        guard phase == .speaking, previous != .speaking, let end = lastVoiced,
+              let sessionId, sent < Self.maxReports else { return nil }
+        lastVoiced = nil
+        sent += 1
+        return .agataNoRenderHook(sessionId: sessionId, speechEndMonoMs: end)
+    }
+}
+
+extension APIClient {
+    /// Shared two-voice latency endpoint. Numbers and codes only.
+    func postVoiceLatency(_ report: ChatVoiceLatencyReport) async throws {
+        _ = try await request("/api/chat-v1/voice-sessions/latency", method: "POST", json: report.json,
+                              authenticated: true)
     }
 }
