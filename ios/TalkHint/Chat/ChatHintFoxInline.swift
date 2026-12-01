@@ -42,8 +42,15 @@ final class ChatHintFoxInlineVoice {
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
+    /// 009: contract frozen for the current tap → budget → consent → session chain.
+    /// Cleared on stop / end; a refreshed capability never changes it mid-flight.
+    private(set) var contract: ChatHintFoxSessionContract?
+
     /// Explicit tap only. Second tap stops (or cancels the check). Never automatic.
-    func tap(conversationId: String, maxSeconds: Int, valid: @escaping () -> Bool) {
+    /// `contract` is the version verified from the capability by the caller; it is frozen
+    /// here, before the first await, and every later step uses this snapshot.
+    func tap(conversationId: String, contract: ChatHintFoxSessionContract = .development, maxSeconds: Int,
+             valid: @escaping () -> Bool) {
         if session != nil || isChecking { stop(reason: "user"); return }
         guard valid() else { return }
         guard !deps.phoneBusy() else { onStatus?(ChatHintFoxText.get("audioBusy")); return }
@@ -54,6 +61,7 @@ final class ChatHintFoxInlineVoice {
         let gen = generation
         isChecking = true
         self.conversationId = conversationId
+        self.contract = contract
         onActive?(true)
         onStatus?(ChatHintFoxText.get("checkingBudget"))
         let http = deps.http
@@ -63,19 +71,21 @@ final class ChatHintFoxInlineVoice {
             guard let self, self.generation == gen, self.isChecking else { return }
             self.isChecking = false
             self.onActive?(false)
-            guard valid() else { self.conversationId = nil; self.onStatus?(nil); return }
+            guard valid() else { self.conversationId = nil; self.contract = nil; self.onStatus?(nil); return }
             switch result {
             case .failure:
                 self.conversationId = nil
+                self.contract = nil
                 self.onStatus?(ChatHintFoxText.get("budgetUnavailable"))
             case .success(let budget):
-                self.review(budget, gen: gen, conversationId: conversationId, maxSeconds: maxSeconds, valid: valid)
+                self.review(budget, gen: gen, conversationId: conversationId, contract: contract,
+                            maxSeconds: maxSeconds, valid: valid)
             }
         }
     }
 
-    private func review(_ budget: ChatHintFoxBudget, gen: Int, conversationId: String, maxSeconds: Int,
-                        valid: @escaping () -> Bool) {
+    private func review(_ budget: ChatHintFoxBudget, gen: Int, conversationId: String,
+                        contract: ChatHintFoxSessionContract, maxSeconds: Int, valid: @escaping () -> Bool) {
         if let active = budget.activeSession {
             self.conversationId = nil
             if active.persona == .hintfox {
@@ -90,18 +100,21 @@ final class ChatHintFoxInlineVoice {
         if budget.remainingMicroUsd <= 0 { self.conversationId = nil; onStatus?(ChatHintFoxText.get("budgetReached")); return }
         onStatus?(ChatHintFoxText.budgetSummary(budget))
         onConsentRequest?(budget, maxSeconds) { [weak self] in
-            self?.accept(budget, gen: gen, conversationId: conversationId, valid: valid)
+            self?.accept(budget, gen: gen, conversationId: conversationId, contract: contract, valid: valid)
         }
     }
 
-    /// The consent snapshot (persona, chat, budget revision, request id) is taken here,
-    /// synchronously, before the first await of the session.
-    private func accept(_ budget: ChatHintFoxBudget, gen: Int, conversationId: String, valid: @escaping () -> Bool) {
-        guard gen == generation, session == nil, !isChecking, valid() else { return }
+    /// The consent snapshot (persona, chat, budget revision, request id, contract) is taken
+    /// here, synchronously, before the first await of the session. `contract` is the value
+    /// frozen at tap time; a capability refreshed in between cannot swap versions (the
+    /// caller's `valid()` refuses when the current capability no longer equals it).
+    private func accept(_ budget: ChatHintFoxBudget, gen: Int, conversationId: String,
+                        contract: ChatHintFoxSessionContract, valid: @escaping () -> Bool) {
+        guard gen == generation, session == nil, !isChecking, self.contract == contract, valid() else { return }
         let consent = ChatHintFoxConsent(persona: .hintFox, conversationId: conversationId,
             budgetScope: budget.scope, budgetRevision: budget.revision,
             language: ChatHintFoxContract.language(Bundle.main.preferredLocalizations.first ?? "en"),
-            clientRequestId: UUID(), generation: gen)
+            clientRequestId: UUID(), generation: gen, contract: contract)
         let voice = ChatHintFoxSession(consent: consent, deps: deps, isCurrent: { [weak self] in
             guard let self else { return false }
             return self.generation == gen && valid()
@@ -144,6 +157,7 @@ final class ChatHintFoxInlineVoice {
         case .ended(let error):
             session = nil
             conversationId = nil
+            contract = nil
             onActive?(false)
             onStatus?(ChatHintFoxText.get(error?.messageKey ?? "ended"))
             onEnded?(error)
@@ -154,12 +168,17 @@ final class ChatHintFoxInlineVoice {
     /// Second tap, persona change, leaving the chat, background, interruption.
     /// Local capture/playback stop first (inside the session), network cleanup after.
     func stop(reason: String) {
-        guard session != nil || isChecking else { return }
+        guard session != nil || isChecking else {
+            // A pending consent alert belongs to the old snapshot: invalidate it too.
+            if contract != nil { generation += 1; contract = nil }
+            return
+        }
         generation += 1
         let voice = session
         session = nil
         isChecking = false
         conversationId = nil
+        contract = nil
         voice?.stop(reason: reason)
         onActive?(false)
         onStatus?(ChatHintFoxText.get("ended"))

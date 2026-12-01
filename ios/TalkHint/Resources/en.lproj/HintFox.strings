@@ -20,6 +20,7 @@
 "tokenExpired" = "The single-use connection pass expired or was used. A new session needs a new tap.";
 "upgradeRequired" = "A newer app version is required for HintFox voice.";
 "disabled" = "HintFox voice is not available right now.";
+"accessRevoked" = "The voice pilot is turned off. The transcript is kept.";
 "historyUnavailable" = "Chat history is unavailable: HintFox stopped, the latest lines were not saved.";
 "interruptedRestart" = "Interrupting during the answer ended the session: the turn boundary couldn't be separated safely. Tap again to start a new one.";
 "prepareLost" = "The server response was lost. Tap again: I'll first check for an unfinished session.";

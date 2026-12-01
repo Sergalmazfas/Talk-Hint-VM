@@ -46,6 +46,29 @@ enum HintFoxFixture {
          "inputSampleRateHz": 24000, "outputSampleRateHz": 24000, "contextTruncated": false]
     }
 
+    // MARK: 009 production owner pilot (v2)
+
+    static func productionCapability() -> [String: Any] {
+        var object = capability(environment: "production", contractVersion: 2)
+        object["clientRevisionRequired"] = 9
+        object["ownerPilot"] = true
+        return object
+    }
+    static func productionPrepared(session: String = session) -> [String: Any] {
+        var object = prepared(session: session)
+        object["contractVersion"] = 2
+        object["environment"] = "production"
+        object["ownerPilot"] = true
+        return object
+    }
+    static func productionReady(session: String = session) -> [String: Any] {
+        var object = ready(session: session)
+        object["contractVersion"] = 2
+        object["environment"] = "production"
+        object["ownerPilot"] = true
+        return object
+    }
+
     static func pcm(_ value: Int16, samples: Int = 480) -> Data {
         ChatHintFoxPCM.data([Int16](repeating: value, count: samples))
     }

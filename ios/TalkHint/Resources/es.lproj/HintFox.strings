@@ -20,6 +20,7 @@
 "tokenExpired" = "El pase de conexión de un solo uso caducó o ya se usó. Una sesión nueva requiere tocar de nuevo.";
 "upgradeRequired" = "Se necesita una versión más reciente de la app para la voz de HintFox.";
 "disabled" = "La voz de HintFox no está disponible ahora.";
+"accessRevoked" = "El piloto de voz está desactivado. La transcripción se conserva.";
 "historyUnavailable" = "El historial no está disponible: HintFox se detuvo y las últimas frases no se guardaron.";
 "interruptedRestart" = "Interrumpir durante la respuesta terminó la sesión: no se pudo separar el turno con seguridad. Toca de nuevo para empezar otra.";
 "prepareLost" = "Se perdió la respuesta del servidor. Toca de nuevo: primero comprobaré si quedó una sesión sin terminar.";
