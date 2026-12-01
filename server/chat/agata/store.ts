@@ -18,6 +18,7 @@ export class AgataStore {
   async own(user: string, id: string) {
     const row = (await this.pool.query("SELECT * FROM chat_agata_sessions WHERE user_id=$1 AND id=$2", [user, id])).rows[0];
     if (!row) throw new ChatError("NOT_FOUND", 404);
+    if (row.agent_id === "hintfox-live-v1") throw new ChatError("NOT_FOUND", 404);
     return row;
   }
   async unresolved(user: string) {

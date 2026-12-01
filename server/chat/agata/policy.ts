@@ -17,7 +17,10 @@ export type Turn = z.infer<typeof transcriptSchema>[number];
 export function dailyLimit(env: NodeJS.ProcessEnv = process.env) {
   // Owner explicitly approved $5/user/day on 16.11. An explicit zero disables admission.
   const n = Number(env.CHAT_AGATA_DAILY_USD ?? "5");
-  return Number.isFinite(n) && n > 0 && n <= 100 ? Math.floor(n * 1e6) : 0;
+  // HintFox + Agata share the owner's approved $5 Dev ceiling. Do not alter
+  // published configuration or the separately budgeted laboratory.
+  return Number.isFinite(n) && n > 0 && n <= 100
+    ? Math.floor(Math.min(n, env.NODE_ENV === "development" ? 5 : 100) * 1e6) : 0;
 }
 export function agataConfiguration(origin: string) {
   if (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin)) throw Error("AGATA_ORIGIN_INVALID");

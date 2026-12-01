@@ -851,6 +851,11 @@ export function setupWebSocket(server: Server) {
   server.on("upgrade", (request, socket, head) => {
     const parsedUrl = new URL(request.url || "", `http://${request.headers.host}`);
     const pathname = parsedUrl.pathname;
+    if (pathname === "/chat-hintfox-stream") {
+      void import("./chat/hintfox/upgrade").then(({ upgradeHintFox }) => upgradeHintFox(request, socket, head))
+        .catch(() => socket.destroy());
+      return;
+    }
     if (pathname.startsWith("/agata-voice-lab-engine/")) {
       if (process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1") { socket.destroy(); return; }
       void import("./agataVoiceLab/liveRoutes").then(({ upgradeVoiceLive }) => upgradeVoiceLive(request, socket, head))

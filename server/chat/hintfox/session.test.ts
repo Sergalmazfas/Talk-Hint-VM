@@ -1,0 +1,148 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HintFoxSession } from "./session";
+
+class Socket extends EventEmitter {
+  readyState = 1; bufferedAmount = 0; sent: any[] = [];
+  send(raw: string) { this.sent.push(JSON.parse(raw)); }
+  close() { this.readyState = 3; this.emit("close"); }
+  event(e: object) { this.emit("message", Buffer.from(JSON.stringify(e)), false); }
+}
+const drain = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
+function setup(options: { pending?: boolean; known?: boolean; writeFails?: boolean } = {}) {
+  const ws = new Socket(), row: any = { id: randomUUID(), user_id: "owner", conversation_id: randomUUID(),
+    state: "admitting", evidence: { language: "ru", phase: "attached", providerAttempted: false } };
+  const store = {
+    context: vi.fn(async () => ({ history: [], historyMayBeTruncated: false })),
+    markAttempt: vi.fn(async () => { row.evidence.providerAttempted = true; }),
+    active: vi.fn(async () => { row.state = "active"; }),
+    own: vi.fn(async () => row),
+    finish: vi.fn(async (_u, _i, _r, seconds) => {
+      row.state = seconds !== null || !row.evidence.providerAttempted ? "ended" : "unknown";
+      row.evidence.providerSeconds = seconds;
+    }),
+    saveMessage: vi.fn(async () => { if (options.writeFails) throw Error("DB"); return { id: randomUUID(), sequence: 1 }; }),
+  };
+  let event!: (e: any) => void, connected!: () => void;
+  const peer = { connect: vi.fn(() => options.pending ? new Promise<void>(r => { connected = r; }) : Promise.resolve()),
+    send: vi.fn(), close: vi.fn(async () => { if (options.known !== false) event({ type: "session.closed", usage: { seconds: 10 } });
+      return options.known !== false; }) };
+  const factory = vi.fn((_c, cb) => { event = cb; return peer; });
+  const session = new HintFoxSession(row, ws as any, store as any, factory);
+  session.attach();
+  return { ws, row, store, peer, factory, session, event: (e: any) => event(e),
+    resolve: () => connected(), start: async () => { ws.event({ type: "start", contractVersion: 1, sessionId: row.id }); await drain(); } };
+}
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+describe("HintFox full duplex server, synthetic sockets only", () => {
+  it("does not open provider until explicit start; validates ready before audio", async () => {
+    const f = setup();
+    expect(f.factory).not.toHaveBeenCalled();
+    await f.start();
+    expect(f.factory).toHaveBeenCalledOnce();
+    expect(f.ws.sent.find(e => e.type === "ready")).toMatchObject({ model: "gpt-live-1.1", voice: "marin" });
+    expect(f.ws.sent.find(e => e.type === "ready")).not.toHaveProperty("context");
+    f.ws.event({ type: "audio.append", seq: 0, audio: Buffer.alloc(960).toString("base64") });
+    expect(f.peer.send).toHaveBeenCalledWith({ type: "session.input_audio.append", audio: Buffer.alloc(960).toString("base64") });
+    await f.session.stop("test");
+  });
+  it("rejects audio before ready without provider connect", async () => {
+    const f = setup(); f.ws.event({ type: "audio.append", seq: 0, audio: "AAA=" }); await drain();
+    expect(f.factory).not.toHaveBeenCalled();
+    expect(f.ws.sent).toContainEqual(expect.objectContaining({ code: "LIVE_NOT_READY" }));
+  });
+  it("expires no-start without calling OpenAI or claiming unknown spend", async () => {
+    const f = setup(); await vi.advanceTimersByTimeAsync(5001);
+    expect(f.factory).not.toHaveBeenCalled(); expect(f.row.state).toBe("ended");
+  });
+  it("does not enable late-ready microphone after stop during handshake", async () => {
+    const f = setup({ pending: true }); await f.start();
+    await f.session.stop("user"); f.resolve(); await drain();
+    expect(f.store.active).not.toHaveBeenCalled();
+    expect(f.ws.sent.some(e => e.type === "ready")).toBe(false);
+    expect(f.factory).toHaveBeenCalledOnce();
+  });
+  it.each(["stop", "disconnect"])("closes provider after %s, single-use stop", async how => {
+    const f = setup(); await f.start();
+    if (how === "stop") f.ws.event({ type: "stop", reason: "user" }); else f.ws.emit("close");
+    await drain(); await f.session.stop("again");
+    expect(f.peer.close).toHaveBeenCalledOnce(); expect(f.store.finish).toHaveBeenCalledOnce();
+  });
+  it("keeps full reserve after lost terminal usage; no reconnect", async () => {
+    const f = setup({ known: false }); await f.start(); await f.session.stop("lost");
+    expect(f.store.finish).toHaveBeenCalledWith("owner", f.row.id, "lost", null, expect.any(Object));
+    expect(f.row.state).toBe("unknown"); expect(f.factory).toHaveBeenCalledOnce();
+  });
+  it("splits output PCM into bounded frames and preserves sequencing", async () => {
+    const f = setup(); await f.start();
+    f.event({ type: "session.output_audio.delta", delta: Buffer.alloc(2400).toString("base64") });
+    const frames = f.ws.sent.filter(e => e.type === "audio.delta");
+    expect(frames.map(e => e.seq)).toEqual([0, 1, 2]);
+    expect(frames.map(e => Buffer.from(e.audio, "base64").length)).toEqual([960, 960, 480]);
+    await f.session.stop("test");
+  });
+  it("rejects accelerated, repeated, malformed and oversized input", async () => {
+    for (const frame of [{ type: "audio.append", seq: 1, audio: "AAA=" },
+      { type: "audio.append", seq: 0, audio: "bad" },
+      { type: "audio.append", seq: 0, audio: Buffer.alloc(962).toString("base64") }]) {
+      const f = setup(); await f.start(); f.ws.event(frame); await drain();
+      expect(f.ws.sent.some(e => e.type === "error")).toBe(true);
+      expect(f.peer.send).not.toHaveBeenCalled();
+    }
+  });
+  it("stops with backpressure instead of silently discarding source audio", async () => {
+    const f = setup(); await f.start(); f.ws.bufferedAmount = 32001;
+    f.event({ type: "session.output_audio.delta", delta: "AAA=" }); await drain();
+    expect(f.ws.sent).toContainEqual(expect.objectContaining({ code: "LIVE_BACKPRESSURE" }));
+  });
+  it("preserves connection when interruption can safely clear only queued output", async () => {
+    const f = setup(); await f.start();
+    f.ws.event({ type: "interrupt" }); await drain();
+    expect(f.ws.sent).toContainEqual({ type: "playback.reset", epoch: 1 });
+    expect(f.peer.close).not.toHaveBeenCalled();
+    expect(f.factory).toHaveBeenCalledOnce(); await f.session.stop("test");
+  });
+  it("does not mislabel active old speech as the next answer", async () => {
+    const f = setup(); await f.start();
+    const audio = Buffer.alloc(960); for (let i = 0; i < 960; i += 2) audio.writeInt16LE(2000, i);
+    f.event({ type: "session.output_audio.delta", delta: audio.toString("base64") });
+    f.ws.event({ type: "interrupt" }); await drain();
+    expect(f.ws.sent).toContainEqual(expect.objectContaining({ code: "INTERRUPTED_RESTART_REQUIRED" }));
+    expect(f.factory).toHaveBeenCalledOnce();
+  });
+  it("persists captions once, without a second text model request", async () => {
+    const f = setup(); await f.start();
+    f.event({ type: "session.input_transcript.delta", delta: "Hi", start_ms: 0, end_ms: 200 });
+    f.event({ type: "session.input_transcript.delta", delta: " there", start_ms: 200, end_ms: 400 });
+    f.event({ type: "session.output_transcript.delta", delta: "Hello.", start_ms: 0, end_ms: 600 });
+    await vi.advanceTimersByTimeAsync(701); await f.session.stop("test");
+    expect(f.store.saveMessage).toHaveBeenCalledTimes(2);
+    expect(f.ws.sent.filter(e => e.type === "message.saved").map(e => e.text)).toEqual(["Hi there", "Hello."]);
+    expect(f.peer.send).not.toHaveBeenCalled();
+  });
+  it("terminates on history failure, never claims a saved message", async () => {
+    const f = setup({ writeFails: true }); await f.start();
+    f.event({ type: "session.input_transcript.delta", delta: "Hi" });
+    await vi.advanceTimersByTimeAsync(701); await drain();
+    expect(f.ws.sent.some(e => e.type === "message.saved")).toBe(false);
+    expect(f.ws.sent).toContainEqual(expect.objectContaining({ code: "HISTORY_UNAVAILABLE" }));
+  });
+  it("rejects huge captions without recursion/hidden truncation", async () => {
+    const f = setup(); await f.start();
+    f.event({ type: "session.input_transcript.delta", delta: "x".repeat(6001) }); await drain();
+    expect(f.ws.sent).toContainEqual(expect.objectContaining({ code: "LIVE_INVALID_TRANSCRIPT" }));
+  });
+  it.each(["session.delegation.requested", "error", "transport_error"])("stops %s; no tools or fallback", async type => {
+    const f = setup(); await f.start(); f.event({ type }); await drain();
+    expect(f.peer.close).toHaveBeenCalledOnce(); expect(f.factory).toHaveBeenCalledOnce();
+  });
+  it("enforces idle limit even when silence PCM keeps arriving", async () => {
+    const f = setup(); await f.start();
+    await vi.advanceTimersByTimeAsync(29_000);
+    f.ws.event({ type: "audio.append", seq: 0, audio: Buffer.alloc(960).toString("base64") });
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(f.store.finish).toHaveBeenCalledWith("owner", f.row.id, "silence_limit", 10, expect.any(Object));
+  });
+});

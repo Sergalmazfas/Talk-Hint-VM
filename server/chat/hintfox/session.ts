@@ -1,0 +1,195 @@
+import { randomUUID } from "node:crypto";
+import type WebSocket from "ws";
+import { z } from "zod";
+import { LiveTransport, type LiveConfig } from "../../voice/liveTransport";
+import { ChatError } from "../contracts";
+import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced } from "./policy";
+import type { HintFoxStore } from "./store";
+
+export type LivePeer = Pick<LiveTransport, "connect" | "send" | "close">;
+export type LiveFactory = (config: LiveConfig, receive: (event: any) => void) => LivePeer;
+type Segment = { id: string; role: "user" | "assistant"; text: string; startMs: number | null;
+  endMs: number | null; timer?: ReturnType<typeof setTimeout>; interrupted?: boolean };
+const frame = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("start"), contractVersion: z.literal(1), sessionId: z.string().uuid() }).strict(),
+  z.object({ type: z.literal("audio.append"), seq: z.number().int().min(0), audio: z.string().max(1280) }).strict(),
+  z.object({ type: z.literal("stop"), reason: z.enum(["user", "background", "audio_interruption", "persona_changed"]) }).strict(),
+  z.object({ type: z.literal("interrupt") }).strict(),
+  z.object({ type: z.literal("ping"), id: z.string().uuid() }).strict(),
+]);
+
+/** One full-duplex Live session, no Retell, tool dispatch or paid reconnect. */
+export class HintFoxSession {
+  private ai?: LivePeer;
+  private starting = false;
+  private ready = false;
+  private closing?: Promise<void>;
+  private inputSeq = 0;
+  private outputSeq = 0;
+  private seconds: number | null = null;
+  private lastVoice = Date.now();
+  private lastOutputVoice = 0;
+  private epoch = 0;
+  private begun = Date.now();
+  private segments: Partial<Record<"user" | "assistant", Segment>> = {};
+  private writes = Promise.resolve();
+  private timers: Array<ReturnType<typeof setTimeout>> = [];
+  private stageTimes: Record<string, number> = {};
+  private historyFailed = false;
+  constructor(readonly row: any, private ws: WebSocket, private store: HintFoxStore,
+    private factory: LiveFactory = (c, receive) => new LiveTransport(c, receive)) {}
+  private send(e: object) {
+    if (this.ws.readyState === 1) this.ws.send(JSON.stringify(e));
+  }
+  private stage(name: string) { this.stageTimes[name] ??= Math.round(performance.now()); }
+  attach() {
+    const timeout = setTimeout(() => void this.fail("START_TIMEOUT"), 5000);
+    this.timers.push(timeout); timeout.unref?.();
+    this.ws.on("message", (raw, binary) => {
+      if (this.closing) return;
+      try {
+        if (binary || raw.toString().length > 65536) throw new ChatError("INVALID_REQUEST", 400);
+        this.receive(frame.parse(JSON.parse(raw.toString())));
+      } catch (e) { void this.fail(e instanceof ChatError ? e.code : "INVALID_REQUEST"); }
+    });
+    this.ws.on("close", () => void this.stop("transport_closed"));
+    this.ws.on("error", () => void this.stop("transport_error"));
+  }
+  private receive(e: z.infer<typeof frame>) {
+    if (e.type === "stop") { void this.stop(e.reason); return; }
+    if (e.type === "ping") { this.send({ type: "pong", id: e.id }); return; }
+    if (e.type === "start") {
+      if (this.starting || e.sessionId !== this.row.id) throw new ChatError("INVALID_REQUEST", 400);
+      this.starting = true;
+      for (const t of this.timers) clearTimeout(t);
+      void this.start().catch(() => this.fail("LIVE_START_UNKNOWN"));
+      return;
+    }
+    if (!this.ready) throw new ChatError("LIVE_NOT_READY", 409);
+    if (e.type === "interrupt") {
+      // Flush queued audio without reopening the connection where there is no
+      // active voiced output. Live currently exposes no verified response IDs /
+      // cancel acknowledgement: an overlapping old tail cannot be safely relabelled.
+      if (this.segments.assistant) this.segments.assistant.interrupted = true;
+      this.send({ type: "playback.reset", epoch: ++this.epoch });
+      if (Date.now() - this.lastOutputVoice < 250) void this.fail("INTERRUPTED_RESTART_REQUIRED");
+      else this.send({ type: "state", state: "listening" });
+      return;
+    }
+    if (e.seq !== this.inputSeq++) throw new ChatError("INVALID_SEQUENCE", 400);
+    const bytes = pcm(e.audio);
+    // Prevent accelerated audio uploads from escaping the reserved wall duration.
+    if (this.inputSeq * 20 > Date.now() - this.begun + 1000) throw new ChatError("INPUT_TOO_FAST", 400);
+    if (voiced(bytes)) this.lastVoice = Date.now();
+    this.stage("input_received");
+    this.ai!.send({ type: "session.input_audio.append", audio: e.audio });
+  }
+  private async start() {
+    const context = await this.store.context(this.row.user_id, this.row.conversation_id);
+    if (this.closing) return;
+    await this.store.markAttempt(this.row.user_id, this.row.id);
+    if (this.closing) return;
+    this.ai = this.factory(liveConfig(this.row.evidence.language, context), e => this.provider(e));
+    this.stage("connect_start");
+    const watchdog = setTimeout(() => void this.stop("duration_limit"), (MAX_SECONDS - 5) * 1000);
+    this.timers.push(watchdog); watchdog.unref?.();
+    await this.ai.connect();
+    if (this.closing) return;
+    await this.store.active(this.row.user_id, this.row.id);
+    if (this.closing) return;
+    this.ready = true; this.begun = Date.now(); this.lastVoice = Date.now(); this.stage("ready");
+    this.send({ type: "ready", sessionId: this.row.id, model: MODEL, voice: VOICE,
+      inputSampleRateHz: 24000, outputSampleRateHz: 24000,
+      contextTruncated: context.historyMayBeTruncated || context.profileMayBeTruncated });
+    const check = () => {
+      if (this.closing) return;
+      if (Date.now() - this.lastVoice >= IDLE_MS) { void this.stop("silence_limit"); return; }
+      const t = setTimeout(check, 1000); this.timers.push(t); t.unref?.();
+    };
+    check();
+  }
+  private provider(e: any) {
+    if (e.type === "session.closed") {
+      this.stage("usage");
+      if (typeof e.usage?.seconds === "number" && Number.isFinite(e.usage.seconds) && e.usage.seconds >= 0 &&
+          e.usage.seconds <= MAX_SECONDS + 20) this.seconds = e.usage.seconds;
+      if (!this.closing) void this.stop("provider_ended");
+      return;
+    }
+    if (this.closing) return;
+    try {
+      if (e.type === "session.output_audio.delta") {
+        const bytes = pcm(e.delta, 65536);
+        if (this.ws.bufferedAmount + Math.ceil(bytes.length * 4 / 3) > 32000) throw new ChatError("LIVE_BACKPRESSURE", 503);
+        if (voiced(bytes)) { this.lastOutputVoice = Date.now(); this.stage("first_nonzero_output"); }
+        for (let i = 0; i < bytes.length; i += 960)
+          this.send({ type: "audio.delta", seq: this.outputSeq++, epoch: this.epoch,
+            audio: bytes.subarray(i, i + 960).toString("base64") });
+      } else if (e.type === "session.input_transcript.delta" || e.type === "session.output_transcript.delta") {
+        if (typeof e.delta !== "string") throw new ChatError("LIVE_INVALID_TRANSCRIPT", 502);
+        this.caption(e.type === "session.input_transcript.delta" ? "user" : "assistant", e);
+      } else if (["delegation.requested", "session.delegation.requested"].includes(e.type)) {
+        void this.fail("LIVE_TOOLS_DISABLED");
+      } else if (["error", "transport_error", "transport_closed"].includes(e.type)) {
+        void this.fail("LIVE_TRANSPORT_CLOSED");
+      }
+    } catch (error) { void this.fail(error instanceof ChatError ? error.code : "LIVE_PROTOCOL_ERROR"); }
+  }
+  private caption(role: "user" | "assistant", e: any) {
+    if (e.delta.length > 6000) throw new ChatError("LIVE_INVALID_TRANSCRIPT", 502);
+    let s = this.segments[role];
+    if (s && Number.isFinite(e.start_ms) && s.endMs !== null && e.start_ms - s.endMs > 1200) {
+      this.flush(role); s = undefined;
+    }
+    s ??= this.segments[role] = { id: randomUUID(), role, text: "", startMs: Number.isFinite(e.start_ms) ? e.start_ms : null, endMs: null };
+    if (s.text.length + e.delta.length > 6000) { this.flush(role); this.caption(role, e); return; }
+    s.text += e.delta;
+    s.endMs = Number.isFinite(e.end_ms) ? e.end_ms : null;
+    clearTimeout(s.timer);
+    this.send({ type: "transcript.partial", segmentId: s.id, role, text: s.text, startMs: s.startMs, endMs: s.endMs });
+    s.timer = setTimeout(() => this.flush(role), 700); s.timer.unref?.();
+  }
+  private flush(role: "user" | "assistant") {
+    const s = this.segments[role]; delete this.segments[role];
+    if (!s) return;
+    clearTimeout(s.timer);
+    if (!s.text.trim()) return;
+    this.writes = this.writes.then(async () => {
+      const saved = await this.store.saveMessage(this.row, s);
+      this.send({ type: "message.saved", segmentId: s.id, messageId: saved.id, sequence: saved.sequence,
+        role, text: s.text, source: "hintfox_voice", completeness: "uncertain",
+        playback: s.interrupted ? "interrupted" : "unverified" });
+    }).catch(() => {
+      this.historyFailed = true;
+      this.send({ type: "error", code: "HISTORY_UNAVAILABLE", fatal: true, retryable: false, sessionId: this.row.id });
+      void this.stop("HISTORY_UNAVAILABLE");
+    });
+  }
+  private fail(code: string) {
+    if (!this.closing) this.send({ type: "error", code, fatal: true, retryable: false, sessionId: this.row.id });
+    return this.stop(code);
+  }
+  stop(reason: string): Promise<void> {
+    if (this.closing) return this.closing;
+    // Set synchronously before provider.close callbacks / late ready continuations.
+    let resolve!: () => void;
+    this.closing = new Promise<void>(r => { resolve = r; });
+    void this.finish(reason).catch(() => {
+      this.send({ type: "error", code: "SETTLEMENT_UNAVAILABLE", fatal: true, retryable: false, sessionId: this.row.id });
+    }).finally(() => { if (this.ws.readyState === 1) this.ws.close(1000, "Ended"); resolve(); });
+    return this.closing;
+  }
+  private async finish(reason: string) {
+    for (const t of this.timers) clearTimeout(t);
+    this.ready = false;
+    const final = this.ai ? await this.ai.close() : false;
+    this.flush("user"); this.flush("assistant"); await this.writes;
+    if (this.historyFailed) reason = "HISTORY_UNAVAILABLE";
+    this.stage("close");
+    await this.store.finish(this.row.user_id, this.row.id, reason, final ? this.seconds : null, this.stageTimes);
+    const row = await this.store.own(this.row.user_id, this.row.id);
+    this.send({ type: "ended", sessionId: this.row.id, reason, state: row.state,
+      usage: { providerSeconds: row.evidence.providerSeconds ?? null, costMicroUsd: row.evidence.costMicroUsd ?? null,
+        kind: "estimate_not_invoice" }, stages: this.stageTimes });
+  }
+}

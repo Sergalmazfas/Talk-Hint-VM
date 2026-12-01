@@ -10,6 +10,9 @@ import { explicitVoiceApproval } from "./voicePlan";
 import { AgataRuntime, configureAgataLoader } from "./agata/runtime";
 import { batchInput, documentControlInput, selectTypeInput } from "../documents/contracts";
 import { mountTableRoutes } from "../tables/routes";
+import { HintFoxRuntime } from "./hintfox/runtime";
+import { configureHintFox } from "./hintfox/upgrade";
+import { requireDev as requireHintFoxDev } from "./hintfox/policy";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -49,11 +52,40 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
       }
     };
   mountTableRoutes(r, handle);
-  r.get("/capabilities", handle(async (req, svc, _user, res) =>
-    res.json(await svc.capabilities(isChatVoiceOwner((req.user as any)?.email)))));
+  r.get("/capabilities", handle(async (req, svc, user, res) => {
+    const ownsVoice = isChatVoiceOwner((req.user as any)?.email);
+    res.json({ ...await svc.capabilities(ownsVoice),
+      hintFoxVoice: svc.hintfox ? await svc.hintfox.capability(ownsVoice, user) : { available: false, contractVersion: 1 } });
+  }));
   const voiceOwner = (req: Request) => {
     requireChatVoiceOwner(isChatVoiceOwner((req.user as any)?.email));
   };
+  const hintFox = (req: Request, svc: ChatService) => {
+    requireHintFoxDev();
+    if (!isChatVoiceOwner((req.user as any)?.email)) throw new ChatError("OWNER_ONLY", 403);
+    if (!svc.hintfox) throw new ChatError("HINTFOX_DISABLED", 503);
+    return svc.hintfox;
+  };
+  r.get("/voice-sessions/budget", handle(async (req, svc, user, res) => {
+    res.json(await hintFox(req, svc).store.refreshBudget(user));
+  }));
+  r.post("/voice-sessions/latency", handle(async (req, svc, user, res) => {
+    res.json(await hintFox(req, svc).store.latency(user, req.body));
+  }));
+  r.post("/conversations/:id/hintfox/sessions", handle(async (req, svc, user, res) => {
+    const runtime = hintFox(req, svc);
+    if (req.get("x-talkhint-voice-revision") !== "8") throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
+    await runtime.requireAvailable(true);
+    res.status(201).json(await runtime.create(user, requestId.parse(req.params.id), req.body));
+  }));
+  r.get("/hintfox/sessions/:id", handle(async (req, svc, user, res) => {
+    res.json(await hintFox(req, svc).status(user, requestId.parse(req.params.id)));
+  }));
+  for (const operation of ["stop", "reconcile"] as const)
+    r.post(`/hintfox/sessions/:id/${operation}`, handle(async (req, svc, user, res) => {
+      z.object({}).strict().parse(req.body);
+      res.json(await hintFox(req, svc)[operation](user, requestId.parse(req.params.id)));
+    }));
   r.post("/agata/setup", handle(async (req, svc, _user, res) => {
     voiceOwner(req);
     if (!isBenchmarkAdmin((req.user as any)?.email) || process.env.NODE_ENV !== "development")
@@ -259,6 +291,7 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     service.results = new ChatResults(pool);
     service.speech = new ChatSpeech(pool);
     service.agata = new AgataRuntime(pool, service);
+    service.hintfox = new HintFoxRuntime(pool);
     const { documentRuntime } = await import("../documents/runtime");
     service.documents = documentRuntime(pool);
     const { tableRuntime } = await import("../tables/service");
@@ -267,6 +300,14 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
   };
   const get = () => runtime ??= load().catch(e => { runtime = undefined; throw e; });
   configureAgataLoader(async () => (await get()).agata!);
+  configureHintFox(async () => (await get()).hintfox!, async token => {
+    const { getSessionUserId } = await import("../auth");
+    const { storage } = await import("../storage");
+    const id = await getSessionUserId(token);
+    if (!id) return undefined;
+    const user = await storage.getUser(id);
+    return user ? { id, owner: isChatVoiceOwner(user.email) } : undefined;
+  });
   app.use("/api/chat-v1", chatRouter(auth, get));
   // Only retention housekeeping, no model calls or DDL. Serialized and idempotent.
   let cleaning = false;

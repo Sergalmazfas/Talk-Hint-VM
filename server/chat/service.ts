@@ -13,6 +13,7 @@ import type { ChatSpeech } from "./speech";
 import { chatVoiceAvailable, requireChatVoiceOwner } from "./voiceAccess";
 import { voicePlanReadback } from "./voicePlan";
 import type { AgataRuntime } from "./agata/runtime";
+import type { HintFoxRuntime } from "./hintfox/runtime";
 import type { ChatRoundMeter } from "./roundMeter";
 import { ChatModelResponseError, modelFailure, recoverableVoiceFailure, voiceFailureNotice, type ModelFailure } from "./modelFailure";
 import { memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
@@ -28,6 +29,7 @@ import { documentRemindersEnabled } from "./documentReminders";
 import { VehicleSearch } from "./vehicles";
 
 export class ChatService {
+  hintfox?: HintFoxRuntime;
   vehicles = new VehicleSearch(async id => (await import("../storage")).storage.getUser(id));
   results?: ChatResults;
   speech?: ChatSpeech;

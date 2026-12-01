@@ -39,6 +39,8 @@ export type Message = {
   memoryAction?: MemoryAction;
   event?: ChatEvent;
   context?: PhoneContext;
+  voiceSource?: { persona: "hintfox"; sessionId: string; segmentId: string;
+    completeness: "uncertain"; playback: "unverified" | "interrupted" };
 };
 export type Attachment = {
   id: string; name: string; mimeType: string; size: number; status: string;

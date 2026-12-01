@@ -23,6 +23,9 @@ function publicMessage(row: any): Message {
   if (usage?.documentHidden) return { ...camel(visible), text: "Документ скрыт.",
     attachmentIds: [], action: null, status: "complete" };
   return { ...camel(visible), ...(usage?.event ? { event: usage.event } : {}),
+    ...(usage?.source === "hintfox_voice" ? { voiceSource: { persona: "hintfox" as const,
+      sessionId: usage.sessionId, segmentId: usage.segmentId, completeness: "uncertain" as const,
+      playback: usage.playback === "interrupted" ? "interrupted" as const : "unverified" as const } } : {}),
     ...(readableAnswersEnabled() && row.role === "assistant" && row.status === "complete"
       && !usage?.documentHidden && !usage?.agataSuperseded && usage?.visibility !== "admin"
       ? { presentation: answerPresentation(visible.text ?? "", usage?.documentIds) } : {}),
