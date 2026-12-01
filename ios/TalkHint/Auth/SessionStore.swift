@@ -10,6 +10,15 @@ enum TranslatorPlaybackPreference: String {
     case text
 }
 
+/// Which voice the chat header orb represents. Stored locally only; Agata is the default.
+enum ChatVoicePersona: String, CaseIterable {
+    case agata
+    case hintFox
+
+    /// Caption under the header orb (a name, not translated).
+    var displayName: String { self == .agata ? "Agata" : "HintFox" }
+}
+
 enum VoiceProviderPreference: String, Codable {
     case elevenlabs
     case cartesia
@@ -83,6 +92,7 @@ final class SessionStore {
     private let translatorPlaybackKey = "talkhint.translator.playback"
     private let voiceProviderKey = "talkhint.voice.provider"
     private let secretaryVoiceProviderKey = "talkhint.secretary.voice.provider.v2"
+    private let chatVoicePersonaKey = "talkhint.chat.voice.persona"
 
     /// Built-in assistant modes mirrored from the backend (`BUILTIN_MODES` in
     /// server/websocket.ts). Selecting one sends `set_mode` over the /ui socket.
@@ -263,6 +273,16 @@ final class SessionStore {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: translatorVoiceKey) }
     }
 
+    /// Chat header voice. Invalid or missing values fall back to Agata.
+    var chatVoicePersona: ChatVoicePersona {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: chatVoicePersonaKey),
+                  let value = ChatVoicePersona(rawValue: raw) else { return .agata }
+            return value
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: chatVoicePersonaKey) }
+    }
+
     /// How Guest translations are delivered to the Owner. Invalid or missing
     /// persisted values preserve the existing voice playback behavior.
     var translatorPlayback: TranslatorPlaybackPreference {
@@ -379,5 +399,6 @@ final class SessionStore {
         UserDefaults.standard.removeObject(forKey: translatorPlaybackKey)
         UserDefaults.standard.removeObject(forKey: voiceProviderKey)
         UserDefaults.standard.removeObject(forKey: secretaryVoiceProviderKey)
+        UserDefaults.standard.removeObject(forKey: chatVoicePersonaKey)
     }
 }

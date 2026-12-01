@@ -110,7 +110,7 @@ final class SettingsViewController: UITableViewController {
         case .language: return SessionStore.availableLanguages.count
         case .features: return FeatureRow.allCases.count
         case .translator: return TranslatorRow.allCases.count
-        case .secretary: return 2
+        case .secretary: return 3
         case .phone: return 3
         case .account: return 1
         }
@@ -204,6 +204,7 @@ final class SettingsViewController: UITableViewController {
             return cell
 
         case .secretary:
+            if indexPath.row == 2 { return chatVoiceCell() }
             let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
             if indexPath.row == 1 {
                 cell.textLabel?.text = NSLocalizedString("secretary.personality.title", comment: "")
@@ -278,6 +279,7 @@ final class SettingsViewController: UITableViewController {
         case .translator:
             break // handled by the segmented control
         case .secretary:
+            if indexPath.row == 2 { break } // handled by the segmented control
             if indexPath.row == 1 {
                 navigationController?.pushViewController(SecretaryPersonalityViewController(api: api), animated: true)
             } else {
@@ -392,6 +394,27 @@ final class SettingsViewController: UITableViewController {
 
     @objc private func translatorPlaybackChanged(_ sender: UISegmentedControl) {
         SessionStore.shared.translatorPlayback = sender.selectedSegmentIndex == 0 ? .voice : .text
+    }
+
+    /// "Chat voice: Agata / HintFox" — local only; the chat header orb follows it.
+    private func chatVoiceCell() -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        cell.textLabel?.text = NSLocalizedString("settings.chat_voice.title", comment: "")
+        let control = UISegmentedControl(items: [
+            NSLocalizedString("chat.agata", comment: ""),
+            ChatVoicePersona.hintFox.displayName,
+        ])
+        control.selectedSegmentIndex = SessionStore.shared.chatVoicePersona == .agata ? 0 : 1
+        control.accessibilityIdentifier = "segmented-chat-voice-persona"
+        control.addTarget(self, action: #selector(chatVoiceChanged(_:)), for: .valueChanged)
+        layoutSegmentedControl(control, in: cell)
+        cell.accessibilityIdentifier = "cell-chat-voice-persona"
+        return cell
+    }
+
+    @objc private func chatVoiceChanged(_ sender: UISegmentedControl) {
+        SessionStore.shared.chatVoicePersona = sender.selectedSegmentIndex == 1 ? .hintFox : .agata
     }
 
     @objc private func voiceProviderChanged(_ sender: UISegmentedControl) {

@@ -27,6 +27,21 @@ struct ChatCapabilities: Decodable {
     var tables: Tables? = nil
     struct AnswerRetry: Decodable { let revision: Int; let responseOnly: Bool }
     var answerRetry: AnswerRetry? = nil
+    /// Server-announced HintFox (GPT Live) chat voice. Absent on current servers:
+    /// until it is `available`, the HintFox orb stays inactive (no network, no microphone).
+    struct HintFoxVoice: Decodable {
+        let available: Bool
+        init(available: Bool) { self.available = available }
+        init(from decoder: Decoder) throws {
+            if let flag = try? decoder.singleValueContainer().decode(Bool.self) {
+                available = flag
+            } else {
+                available = try decoder.container(keyedBy: Keys.self).decode(Bool.self, forKey: .available)
+            }
+        }
+        private enum Keys: String, CodingKey { case available }
+    }
+    var hintFoxVoice: HintFoxVoice? = nil
 }
 
 struct ChatConversation: Codable, Identifiable, Equatable {

@@ -731,6 +731,7 @@
 "settings.secretary.openai.detail" = "Застарілий GPT-Live 1 · Marin · gpt-6.1-sol. Персона Retell, спільні картки та налаштування вихідної лінії до цього варіанта не застосовуються; голос і runtime визначає сервіс.";
 "settings.secretary.clone.detail" = "Вибрано для нових дзвінків · Ваш налаштований клон голосу";
 "settings.secretary.choose" = "Модель і голос Secretary";
+"settings.chat_voice.title" = "Голос у чаті";
 "settings.secretary.footer" = "Для Secretary доступні лише OpenAI та Retell. ElevenLabs і Cartesia не підтримуються для Secretary. Retell використовує збережені вихідні налаштування обраної лінії власника; налаштування голосу Translator і Copilot окремі.";
 "settings.voice_provider.elevenlabs" = "ElevenLabs";
 "settings.voice_provider.cartesia" = "Cartesia";

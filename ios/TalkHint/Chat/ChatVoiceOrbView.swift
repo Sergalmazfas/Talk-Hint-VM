@@ -7,8 +7,12 @@ struct ChatVoiceOrbView: View {
         case idle, listening, thinking, speaking, unavailable
     }
 
+    /// Colour family only; behaviour is identical. HintFox is the cold-blue variant.
+    enum Tint: Equatable { case agata, hintFox }
+
     let phase: Phase
     var level: Double = 0
+    var tint: Tint = .agata
     // Allows the native tests and previews to exercise iOS 15's renderer on a newer OS.
     var forceFallback = false
     // Render-fixture override: nil preserves the system accessibility setting in the app.
@@ -56,7 +60,7 @@ struct ChatVoiceOrbView: View {
            active, phase != .idle, phase != .unavailable {
             OrbView(configuration: OrbConfiguration(
                 backgroundColors: colors,
-                glowColor: .blue,
+                glowColor: tint == .hintFox ? .cyan : .blue,
                 coreGlowIntensity: phase == .speaking ? 1.1 : 0.7,
                 // Avoid rebuilding SpriteKit particle scenes for each audio-level sample.
                 showParticles: false,
@@ -73,12 +77,26 @@ struct ChatVoiceOrbView: View {
         }
     }
 
-    private var colors: [Color] {
+    var colors: [Color] {
+        if tint == .hintFox { return Self.hintFoxColors(phase) }
         switch phase {
         case .idle, .unavailable: return [.black, .gray]
         case .listening: return [.indigo, .blue]
         case .thinking: return [.indigo, .purple]
         case .speaking: return [.blue, .cyan]
+        }
+    }
+
+    /// Cold steel/ice blues, no indigo or purple, so HintFox never reads as Agata.
+    private static func hintFoxColors(_ phase: Phase) -> [Color] {
+        let ice = Color(red: 0.55, green: 0.82, blue: 0.96)
+        let steel = Color(red: 0.11, green: 0.36, blue: 0.62)
+        let deep = Color(red: 0.05, green: 0.17, blue: 0.33)
+        switch phase {
+        case .idle, .unavailable: return [deep, steel]
+        case .listening: return [steel, ice]
+        case .thinking: return [deep, ice]
+        case .speaking: return [ice, .cyan]
         }
     }
 }

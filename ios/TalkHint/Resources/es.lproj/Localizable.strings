@@ -731,6 +731,7 @@
 "settings.secretary.openai.detail" = "GPT-Live 1 heredado · Marin · gpt-6.1-sol. La personalidad Retell, las tarjetas compartidas y la línea de salida no se aplican; el servicio gestiona la voz y el runtime.";
 "settings.secretary.clone.detail" = "Seleccionado para nuevas llamadas · Su voz clonada configurada";
 "settings.secretary.choose" = "Modelo y voz de Secretary";
+"settings.chat_voice.title" = "Voz en el chat";
 "settings.secretary.footer" = "Solo OpenAI y Retell están disponibles para Secretary. ElevenLabs y Cartesia no son compatibles con Secretary. Retell usa la configuración saliente guardada para la línea del propietario; Translator y Copilot tienen voces independientes.";
 "settings.voice_provider.elevenlabs" = "ElevenLabs";
 "settings.voice_provider.cartesia" = "Cartesia";

@@ -1,0 +1,99 @@
+import UIKit
+import SwiftUI
+
+/// Chat header voice orb: the existing ChatVoiceOrbView at 80 pt with the selected
+/// voice's name under it. The orb itself shows the state (idle / listening / thinking /
+/// speaking / unavailable); there is no separate pulse ring. Visual only: it never
+/// starts audio or network work — the chat decides what a tap does.
+@MainActor
+final class ChatAgataHeaderControl: UIControl {
+    static let orbSize: CGFloat = 80
+    let caption = UILabel()
+    let orbHost = UIHostingController(rootView: ChatVoiceOrbView(phase: .unavailable, screenActive: false))
+    private(set) var persona: ChatVoicePersona = .agata
+    /// The selected voice is starting or connected.
+    private(set) var isActive = false
+    private var sessionPhase: ChatVoiceOrbView.Phase = .thinking
+    private(set) var level: Double = 0
+
+    /// What the orb renders now.
+    var displayedPhase: ChatVoiceOrbView.Phase {
+        guard isEnabled else { return .unavailable }
+        return isActive ? sessionPhase : .idle
+    }
+    var orbView: ChatVoiceOrbView { orbHost.rootView }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        accessibilityIdentifier = "chat-agata-header"
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        let orb = orbHost.view!
+        orb.backgroundColor = .clear
+        orb.isUserInteractionEnabled = false
+        orb.accessibilityIdentifier = "chat-voice-header-orb"
+        orb.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(orb)
+        caption.font = UIFontMetrics(forTextStyle: .caption1)
+            .scaledFont(for: .systemFont(ofSize: 12, weight: .semibold), maximumPointSize: 15)
+        caption.adjustsFontForContentSizeCategory = true
+        caption.textColor = .label
+        caption.textAlignment = .center
+        caption.isUserInteractionEnabled = false
+        caption.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(caption)
+        NSLayoutConstraint.activate([
+            orb.topAnchor.constraint(equalTo: topAnchor),
+            orb.centerXAnchor.constraint(equalTo: centerXAnchor),
+            orb.widthAnchor.constraint(equalToConstant: Self.orbSize),
+            orb.heightAnchor.constraint(equalToConstant: Self.orbSize),
+            caption.topAnchor.constraint(equalTo: orb.bottomAnchor, constant: 2),
+            caption.centerXAnchor.constraint(equalTo: centerXAnchor),
+            caption.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
+            caption.bottomAnchor.constraint(equalTo: bottomAnchor),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: Self.orbSize),
+        ])
+        for name in [UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(render), name: name, object: nil)
+        }
+        setPersona(.agata)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isEnabled: Bool { didSet { render() } }
+    override var isHighlighted: Bool { didSet { orbHost.view.alpha = isHighlighted ? 0.7 : 1 } }
+
+    func setPersona(_ value: ChatVoicePersona) {
+        persona = value
+        caption.text = value.displayName
+        accessibilityLabel = value.displayName
+        render()
+    }
+    /// The voice turned on (orb starts in "thinking" while connecting) or off (back to idle).
+    func setActive(_ on: Bool) {
+        isActive = on
+        sessionPhase = .thinking
+        level = 0
+        render()
+    }
+    /// Real phase and normalized audio level reported by the running session.
+    func setVoiceState(_ phase: ChatVoiceOrbView.Phase, level: Double) {
+        guard isActive else { return }
+        let bounded = ChatVoiceOrbView.boundedLevel(level)
+        guard phase != sessionPhase || abs(bounded - self.level) > 0.01 else { return }
+        sessionPhase = phase
+        self.level = bounded
+        render()
+    }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        render()
+    }
+    @objc private func render() {
+        alpha = isEnabled ? 1 : 0.45
+        accessibilityValue = isActive ? NSLocalizedString("stop", tableName: "Agata", comment: "") : nil
+        orbHost.rootView = ChatVoiceOrbView(phase: displayedPhase, level: level,
+            tint: persona == .hintFox ? .hintFox : .agata,
+            screenActive: window != nil && UIApplication.shared.applicationState == .active)
+    }
+}

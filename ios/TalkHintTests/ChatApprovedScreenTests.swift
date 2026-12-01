@@ -234,6 +234,20 @@ final class ChatApprovedScreenTests: XCTestCase {
         XCTAssertEqual(center, chat.view.bounds.midX, accuracy: 1)
         XCTAssertLessThan(menu.convert(menu.bounds, to: chat.view).midX, center)
         XCTAssertLessThan(center, exit.convert(exit.bounds, to: chat.view).midX)
+        // 007: the header is the 80 pt ChatVoiceOrbView with the caption; menu and close centered on it.
+        let orb = agata.orbHost.view!
+        XCTAssertEqual(orb.bounds.width, ChatAgataHeaderControl.orbSize, accuracy: 0.5)
+        XCTAssertEqual(orb.bounds.height, ChatAgataHeaderControl.orbSize, accuracy: 0.5)
+        XCTAssertEqual(agata.orbView.phase, .unavailable)
+        XCTAssertGreaterThan(agata.caption.convert(agata.caption.bounds, to: chat.view).minY,
+                             orb.convert(orb.bounds, to: chat.view).maxY - 0.5)
+        let agataMidY = agata.convert(agata.bounds, to: chat.view).midY
+        XCTAssertEqual(menu.convert(menu.bounds, to: chat.view).midY, agataMidY, accuracy: 1)
+        XCTAssertEqual(exit.convert(exit.bounds, to: chat.view).midY, agataMidY, accuracy: 1)
+        let messages = try XCTUnwrap(all(chat.view, UIScrollView.self).first { $0.accessibilityIdentifier == "chat-messages" })
+        XCTAssertGreaterThanOrEqual(messages.convert(messages.bounds, to: chat.view).minY,
+                                    agata.convert(agata.bounds, to: chat.view).maxY)
+        XCTAssertFalse(all(chat.view, UIView.self).contains { $0.accessibilityIdentifier == "chat-voice-heading" })
         XCTAssertTrue(menu.isEnabled)
         XCTAssertFalse(menu.allTargets.isEmpty)
         XCTAssertTrue(menu is ChatMenuButton)

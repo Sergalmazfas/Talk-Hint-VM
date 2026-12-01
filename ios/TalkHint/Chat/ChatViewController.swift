@@ -210,6 +210,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        updateHeaderVoice() // Settings may have switched Agata / HintFox.
         guard isCurrentOwner else { return }
         cancelReadingRestore()
         pendingScrollRestore = savedScrollPosition
@@ -274,10 +275,11 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             button.widthAnchor.constraint(equalToConstant: 44).isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
         }
-        // Owner's drawing: a small Agata circle centered in the header, "Agata" under it.
-        // Tap toggles the voice over this open chat; there is no separate voice screen.
+        // Header center: the voice orb (80 pt) with the selected voice's name under it.
+        // Agata: tap toggles the voice over this open chat; there is no separate voice screen.
+        agataHeader.setPersona(SessionStore.shared.chatVoicePersona)
         agataHeader.isEnabled = false // server must confirm the sole owner's access first
-        agataHeader.addTarget(self, action: #selector(toggleAgataVoice), for: .touchUpInside)
+        agataHeader.addTarget(self, action: #selector(headerVoiceTapped), for: .touchUpInside)
         let agataCenter = UIView()
         agataHeader.translatesAutoresizingMaskIntoConstraints = false
         agataCenter.addSubview(agataHeader)
@@ -505,7 +507,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             async let recent = api.chatConversations()
             capabilities = try await caps
             orbButton.isEnabled = Self.voiceClientEnabled && capabilities?.voiceMode?.available == true
-            agataHeader.isEnabled = orbButton.isEnabled
+            updateHeaderVoice()
             guard isCurrentOwner else { return }
             fileButton.isEnabled = (capabilities?.attachments.available ?? false)
             voiceButton.isEnabled = capabilities?.voice.available ?? true
@@ -702,13 +704,38 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 return self.isCurrentOwner && self.currentConversation?.id == id
             })
     }
-    /// The header circle (and the composer orb): first tap turns Agata on, the next one off.
+    /// The header orb (Agata) and the composer orb: first tap turns Agata on, the next one off.
     @objc private func toggleAgataVoice() {
         if agataVoice.isRunning { agataVoice.stop() } else { openVoiceMode() }
     }
+    /// HintFox (GPT Live) has no client session yet: its orb never reaches the network
+    /// or the microphone and never falls back to Agata.
+    @objc private func headerVoiceTapped() {
+        guard agataHeader.persona == .agata else { return }
+        toggleAgataVoice()
+    }
+    /// Header orb follows the locally chosen voice. Agata keeps the existing voice gates;
+    /// HintFox stays inactive until the server announces hintFoxVoice.
+    func updateHeaderVoice() {
+        let persona = SessionStore.shared.chatVoicePersona
+        if persona != agataHeader.persona {
+            agataHeader.setActive(persona == .agata && agataVoice.isRunning)
+            agataHeader.setPersona(persona)
+        }
+        agataHeader.isEnabled = persona == .agata
+            ? orbButton.isEnabled
+            : Self.voiceClientEnabled && capabilities?.hintFoxVoice?.available == true
+    }
     private func makeAgataVoice() -> ChatAgataInlineVoice {
         let voice = ChatAgataInlineVoice(api: api)
-        voice.onActive = { [weak self] active in self?.agataHeader.setPulsing(active) }
+        voice.onActive = { [weak self] active in
+            guard let self, self.agataHeader.persona == .agata else { return }
+            self.agataHeader.setActive(active)
+        }
+        voice.onPhase = { [weak self] phase, level in
+            guard let self, self.agataHeader.persona == .agata else { return }
+            self.agataHeader.setVoiceState(phase, level: level)
+        }
         voice.onStatus = { [weak self] text in
             guard let self else { return }
             let fallback = self.appearance.isApprovedReference ? nil : NSLocalizedString("chat.disclaimer", comment: "")

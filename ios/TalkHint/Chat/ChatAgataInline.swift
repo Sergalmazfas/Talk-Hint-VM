@@ -1,114 +1,6 @@
 import UIKit
 import AVFoundation
 
-/// Small Agata circle in the chat header with the "Agata" caption below it.
-/// Tap toggles the voice; the circle pulses while the voice is on. Visual only.
-@MainActor
-final class ChatAgataHeaderControl: UIControl {
-    static let circleSize: CGFloat = 30
-    private let halo = UIView()
-    private let circle = UIView()
-    private let icon = UIImageView()
-    let caption = UILabel()
-    private(set) var isPulsing = false
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        accessibilityIdentifier = "chat-agata-header"
-        isAccessibilityElement = true
-        accessibilityTraits = .button
-        accessibilityLabel = "Agata"
-        for v in [halo, circle] {
-            v.isUserInteractionEnabled = false
-            v.layer.cornerRadius = Self.circleSize / 2
-            v.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(v)
-        }
-        halo.backgroundColor = UIColor(red: 0.23, green: 0.55, blue: 0.38, alpha: 1)
-        halo.alpha = 0
-        circle.backgroundColor = .black
-        circle.layer.borderWidth = 1
-        circle.layer.borderColor = UIColor.gray.cgColor
-        icon.image = UIImage(systemName: "waveform",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
-        icon.tintColor = .white
-        icon.contentMode = .scaleAspectFit
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        circle.addSubview(icon)
-        caption.text = "Agata"
-        caption.font = UIFontMetrics(forTextStyle: .caption2)
-            .scaledFont(for: .systemFont(ofSize: 11, weight: .semibold), maximumPointSize: 14)
-        caption.adjustsFontForContentSizeCategory = true
-        caption.textColor = .label
-        caption.textAlignment = .center
-        caption.isUserInteractionEnabled = false
-        caption.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(caption)
-        NSLayoutConstraint.activate([
-            circle.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            circle.centerXAnchor.constraint(equalTo: centerXAnchor),
-            circle.widthAnchor.constraint(equalToConstant: Self.circleSize),
-            circle.heightAnchor.constraint(equalToConstant: Self.circleSize),
-            halo.centerXAnchor.constraint(equalTo: circle.centerXAnchor),
-            halo.centerYAnchor.constraint(equalTo: circle.centerYAnchor),
-            halo.widthAnchor.constraint(equalTo: circle.widthAnchor),
-            halo.heightAnchor.constraint(equalTo: circle.heightAnchor),
-            icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor),
-            icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor),
-            caption.topAnchor.constraint(equalTo: circle.bottomAnchor, constant: 1),
-            caption.centerXAnchor.constraint(equalTo: centerXAnchor),
-            caption.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
-            caption.bottomAnchor.constraint(equalTo: bottomAnchor),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-        ])
-        updateLook()
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override var isEnabled: Bool { didSet { updateLook() } }
-    override var isHighlighted: Bool { didSet { circle.alpha = isHighlighted ? 0.7 : 1 } }
-
-    func setPulsing(_ on: Bool) {
-        guard on != isPulsing else { return }
-        isPulsing = on
-        updateLook()
-    }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { updateLook() } // Core Animation drops animations off-window.
-    }
-    private func updateLook() {
-        circle.layer.borderColor = (isPulsing
-            ? UIColor(red: 0.23, green: 0.55, blue: 0.38, alpha: 1) : UIColor.gray).cgColor
-        circle.layer.borderWidth = isPulsing ? 2 : 1
-        alpha = isEnabled ? 1 : 0.45
-        accessibilityValue = isPulsing ? NSLocalizedString("stop", tableName: "Agata", comment: "") : nil
-        circle.layer.removeAnimation(forKey: "pulse")
-        halo.layer.removeAllAnimations()
-        halo.alpha = 0
-        guard isPulsing, !UIAccessibility.isReduceMotionEnabled else {
-            halo.alpha = isPulsing ? 0.25 : 0
-            return
-        }
-        let beat = CABasicAnimation(keyPath: "transform.scale")
-        beat.fromValue = 1; beat.toValue = 1.1
-        beat.duration = 0.7; beat.autoreverses = true; beat.repeatCount = .infinity
-        beat.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        circle.layer.add(beat, forKey: "pulse")
-        let ringScale = CABasicAnimation(keyPath: "transform.scale")
-        ringScale.fromValue = 1; ringScale.toValue = 1.6
-        let ringFade = CABasicAnimation(keyPath: "opacity")
-        ringFade.fromValue = 0.45; ringFade.toValue = 0
-        let ring = CAAnimationGroup()
-        ring.animations = [ringScale, ringFade]
-        ring.duration = 1.4; ring.repeatCount = .infinity
-        halo.alpha = 1
-        halo.layer.opacity = 0
-        halo.layer.add(ring, forKey: "pulse")
-    }
-}
-
 /// Agata voice over the open chat (no separate screen). Owns one single-use
 /// ChatAgataSession at a time; the chat keeps showing and receiving the turns.
 @MainActor
@@ -123,8 +15,10 @@ final class ChatAgataInlineVoice {
     private(set) var isRecovering = false
     /// Localized status for the chat's status line; nil restores the chat default.
     var onStatus: ((String?) -> Void)?
-    /// true while a session is starting or connected (the circle pulses).
+    /// true while a session is starting or connected (the header orb is live).
     var onActive: ((Bool) -> Void)?
+    /// Real session phase and audio level for the header orb.
+    var onPhase: ((ChatVoiceOrbView.Phase, Double) -> Void)?
     /// A new Agata or owner line reached the conversation; refresh the chat.
     var onTranscript: (() -> Void)?
     /// The previous session's end is unconfirmed; offer the explicit check.
@@ -158,8 +52,9 @@ final class ChatAgataInlineVoice {
         session = voice
         self.conversationId = conversationId
         lastText = nil
-        voice.onState = { [weak self] phase, _ in
+        voice.onState = { [weak self] phase, level in
             guard let self, self.session === voice else { return }
+            self.onPhase?(phase, level)
             let key = phase == .speaking ? "speaking" : phase == .thinking ? "thinking" : "listening"
             self.onStatus?(NSLocalizedString("chat.voiceMode." + key, comment: ""))
         }

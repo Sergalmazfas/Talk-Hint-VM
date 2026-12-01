@@ -170,17 +170,54 @@ final class ChatAgataTests: XCTestCase {
         XCTAssertEqual(s.sample(input: 10, output: -1, now: 2, thinking: false).level, 1)
     }
     @MainActor
-    func testHeaderCircleShowsAgataCaptionAndPulsesOnlyWhileOn() {
+    func testHeaderOrbShowsAgataCaptionAndStateComesFromTheSession() {
         let control = ChatAgataHeaderControl()
         XCTAssertEqual(control.caption.text, "Agata")
         XCTAssertEqual(control.accessibilityIdentifier, "chat-agata-header")
-        XCTAssertFalse(control.isPulsing)
-        control.setPulsing(true)
-        XCTAssertTrue(control.isPulsing)
-        control.setPulsing(false)
-        XCTAssertFalse(control.isPulsing)
-        control.layoutIfNeeded()
-        XCTAssertGreaterThanOrEqual(control.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height, 44)
+        XCTAssertEqual(control.orbView.tint, .agata)
+        control.isEnabled = false
+        XCTAssertEqual(control.displayedPhase, .unavailable)
+        XCTAssertEqual(control.alpha, 0.45, accuracy: 0.001)
+        control.isEnabled = true
+        XCTAssertEqual(control.displayedPhase, .idle)
+        control.setVoiceState(.speaking, level: 1) // Off: session samples are ignored.
+        XCTAssertEqual(control.displayedPhase, .idle)
+        control.setActive(true)
+        XCTAssertEqual(control.displayedPhase, .thinking) // Connecting.
+        for phase in [ChatVoiceOrbView.Phase.listening, .thinking, .speaking] {
+            control.setVoiceState(phase, level: 0.6)
+            XCTAssertEqual(control.displayedPhase, phase)
+            XCTAssertEqual(control.orbView.phase, phase)
+            XCTAssertEqual(control.orbView.level, 0.6, accuracy: 0.001)
+        }
+        control.setVoiceState(.listening, level: 9)
+        XCTAssertEqual(control.orbView.level, 1, accuracy: 0.001)
+        XCTAssertNotNil(control.accessibilityValue)
+        control.setActive(false)
+        XCTAssertEqual(control.displayedPhase, .idle)
+        XCTAssertEqual(control.orbView.level, 0)
+        XCTAssertNil(control.accessibilityValue)
+        // No 005 pulse ring: only the orb and its caption.
+        XCTAssertEqual(control.subviews.count, 2)
+        XCTAssertTrue(control.subviews.allSatisfy { $0 === control.orbHost.view || $0 === control.caption })
+        XCTAssertTrue(control.layer.animationKeys()?.isEmpty ?? true)
+        let size = control.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        XCTAssertGreaterThan(size.height, ChatAgataHeaderControl.orbSize)
+        XCTAssertGreaterThanOrEqual(size.width, ChatAgataHeaderControl.orbSize)
+    }
+    @MainActor
+    func testInlineVoiceReportsNoSessionPhaseWithoutOwner() async {
+        let client = APIClient(transport: { _ in
+            XCTFail("An invalid owner must not create a paid session"); throw APIError.decoding
+        }, tokenProvider: { nil })
+        let voice = ChatAgataInlineVoice(api: client)
+        var phases: [ChatVoiceOrbView.Phase] = []
+        let ended = expectation(description: "ended")
+        voice.onPhase = { phase, _ in phases.append(phase) }
+        voice.onActive = { if !$0 { ended.fulfill() } }
+        voice.start(conversationId: conversation, validOwner: { false })
+        await fulfillment(of: [ended], timeout: 2)
+        XCTAssertTrue(phases.isEmpty)
     }
     @MainActor
     func testInlineVoiceWithoutOwnerEndsWithoutNetworkMicrophoneOrSeparateScreen() async {
