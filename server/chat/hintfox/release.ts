@@ -16,7 +16,9 @@ export async function releaseReady(read = (p: string) => readFile(p, "utf8")) {
   try {
     requireDev();
     const native = await read("tasks/ios/008.result.md");
-    if (!native.includes("HINTFOX_008_VALIDATION=PASS") || !native.includes("validate-native.sh: PASS")) return false;
+    // Mentions in a negative sentence/code quote are NOT a watcher result.
+    if (!/^HINTFOX_008_VALIDATION=PASS\r?$/m.test(native) ||
+        !/^validate-native\.sh: PASS\r?$/m.test(native)) return false;
     const r = receipt.parse(JSON.parse(await read("generated-artifacts/hintfox/release.json")));
     return r.iosResultSha256 === digest(native) && r.smoke.iosResultSha256 === r.iosResultSha256;
   } catch { return false; }

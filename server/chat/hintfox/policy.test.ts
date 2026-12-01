@@ -91,6 +91,12 @@ describe("Release waits for green 008 AND one reconciled smoke", () => {
     dev(); expect(await releaseReady(async () => { throw Error("ENOENT"); })).toBe(false);
     expect(await releaseReady(reader(manifest(), "Not run"))).toBe(false);
   });
+  it("does not mistake quoted or negated marker names for a watcher pass", async () => {
+    dev();
+    const text = "No `HINTFOX_008_VALIDATION=PASS` or `validate-native.sh: PASS` markers yet.";
+    const m = manifest(); m.iosResultSha256 = m.smoke.iosResultSha256 = digest(text);
+    expect(await releaseReady(reader(m, text))).toBe(false);
+  });
   it("allows only exact green native result and known <=$3 smoke", async () => {
     dev(); expect(await releaseReady(reader())).toBe(true);
     const m = manifest(); m.smoke.totalBoundMicroUsd = 3_000_001;
