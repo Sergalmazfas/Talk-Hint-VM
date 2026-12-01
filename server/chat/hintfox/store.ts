@@ -52,7 +52,7 @@ export class HintFoxStore {
   async refreshBudget(user: string) {
     return this.transaction(user, async db => { await this.expire(db, user); return this.budget(user, db); });
   }
-  async prepare(user: string, conversation: string, input: { clientRequestId: string; language: string;
+  async prepare(user: string, conversation: string, input: { clientRequestId: string; language: string; contractVersion?: 1 | 2;
     consent: { budgetRevision: string } }) {
     return this.transaction(user, async db => {
       await this.expire(db, user);
@@ -72,6 +72,7 @@ export class HintFoxStore {
         VALUES($1,$2,$3,$4,$5,$6,'admitting',$7,$8,$9,$10::jsonb)`,
       [id, user, conversation, input.clientRequestId, digest(token), budget.day, LEDGER_AGENT,
         MAX_SECONDS, heldCost(MAX_SECONDS), JSON.stringify({ persona: "hintfox", phase: "prepared", language: input.language,
+          contractVersion: input.contractVersion ?? 1,
           expiresAt, providerAttempted: false, modelBudgetRevision: 2, modelRounds: {},
           tariff: { rateMicroPerMinute: 50000, closeGraceSeconds: 20, kind: "estimate_not_invoice" } })]);
       return { id, token, expiresAt, budget: { ...budget, occupiedMicroUsd: budget.occupiedMicroUsd + heldCost(MAX_SECONDS),

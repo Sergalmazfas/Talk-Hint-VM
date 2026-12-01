@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { ChatError } from "../contracts";
 import type { HintFoxRuntime } from "./runtime";
-import { requireDev } from "./policy";
+import { requireHintFoxAccess } from "./policy";
 
 type Identity = { id: string; owner: boolean };
 let load: (() => Promise<HintFoxRuntime>) | undefined;
@@ -13,7 +13,7 @@ export function configureHintFox(loader: () => Promise<HintFoxRuntime>,
 const server = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 export async function upgradeHintFox(req: IncomingMessage, socket: Duplex, head: Buffer) {
   try {
-    requireDev();
+    requireHintFoxAccess();
     if (req.url !== "/chat-hintfox-stream" || req.headers.origin) throw new ChatError("INVALID_REQUEST", 400);
     const token = /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? "")?.[1];
     if (!token || !identify || !load) throw new ChatError("UNAUTHORIZED", 401);
@@ -24,6 +24,7 @@ export async function upgradeHintFox(req: IncomingMessage, socket: Duplex, head:
     const ticket = req.headers["x-talkhint-voice-token"];
     if (typeof ticket !== "string") throw new ChatError("TOKEN_EXPIRED_OR_USED", 410);
     const row = await runtime.store.consume(identity.id, ticket);
+    runtime.validateSessionContract(row);
     if (socket.destroyed) { await runtime.store.finish(identity.id, row.id, "upgrade_cancelled", null); return; }
     server.handleUpgrade(req, socket, head, ws => runtime.attach(ws, row));
   } catch (e) {

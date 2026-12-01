@@ -9,10 +9,11 @@ function fixture(identity: any = { id: "owner", owner: true }) {
   const consume = vi.fn(async () => ({})), requireAvailable = vi.fn(async (owner: boolean) => {
     if (!owner) throw new ChatError("OWNER_ONLY", 403);
   }), attach = vi.fn(), identify = vi.fn(async () => identity);
-  const runtime = { store: { consume }, requireAvailable, attach };
+  const validateSessionContract = vi.fn();
+  const runtime = { store: { consume }, requireAvailable, attach, validateSessionContract };
   configureHintFox(async () => runtime as any, identify);
   const socket = new PassThrough(); let text = ""; socket.on("data", b => { text += b.toString(); });
-  return { consume, requireAvailable, attach, identify, socket, text: () => text };
+  return { consume, requireAvailable, attach, identify, socket, validateSessionContract, text: () => text };
 }
 describe("HintFox WebSocket authorization before upgrade", () => {
   it.each(["/chat-hintfox-stream?token=secret", "/chat-hintfox-stream/extra"])("rejects URL capabilities %s", async url => {

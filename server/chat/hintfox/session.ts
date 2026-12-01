@@ -11,7 +11,8 @@ export type LiveFactory = (config: LiveConfig, receive: (event: any) => void) =>
 type Segment = { id: string; role: "user" | "assistant"; text: string; startMs: number | null;
   endMs: number | null; timer?: ReturnType<typeof setTimeout>; interrupted?: boolean };
 const frame = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("start"), contractVersion: z.literal(1), sessionId: z.string().uuid() }).strict(),
+  z.object({ type: z.literal("start"), contractVersion: z.union([z.literal(1), z.literal(2)]),
+    sessionId: z.string().uuid() }).strict(),
   z.object({ type: z.literal("audio.append"), seq: z.number().int().min(0), audio: z.string().max(1280) }).strict(),
   z.object({ type: z.literal("stop"), reason: z.enum(["user", "background", "audio_interruption", "persona_changed"]) }).strict(),
   z.object({ type: z.literal("interrupt") }).strict(),
@@ -37,7 +38,8 @@ export class HintFoxSession {
   private stageTimes: Record<string, number> = {};
   private historyFailed = false;
   constructor(readonly row: any, private ws: WebSocket, private store: HintFoxStore,
-    private factory: LiveFactory = (c, receive) => new LiveTransport(c, receive)) {}
+    private factory: LiveFactory = (c, receive) => new LiveTransport(c, receive),
+    private authorize: () => Promise<void> = async () => {}) {}
   private send(e: object) {
     if (this.ws.readyState === 1) this.ws.send(JSON.stringify(e));
   }
@@ -60,6 +62,8 @@ export class HintFoxSession {
     if (e.type === "ping") { this.send({ type: "pong", id: e.id }); return; }
     if (e.type === "start") {
       if (this.starting || e.sessionId !== this.row.id) throw new ChatError("INVALID_REQUEST", 400);
+      if (e.contractVersion !== (this.row.evidence.contractVersion ?? 1))
+        throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
       this.starting = true;
       for (const t of this.timers) clearTimeout(t);
       void this.start().catch(() => this.fail("LIVE_START_UNKNOWN"));
@@ -85,6 +89,8 @@ export class HintFoxSession {
     this.ai!.send({ type: "session.input_audio.append", audio: e.audio });
   }
   private async start() {
+    await this.authorize();
+    if (this.closing) return;
     const context = await this.store.context(this.row.user_id, this.row.conversation_id);
     if (this.closing) return;
     await this.store.markAttempt(this.row.user_id, this.row.id);
@@ -95,18 +101,26 @@ export class HintFoxSession {
     this.timers.push(watchdog); watchdog.unref?.();
     await this.ai.connect();
     if (this.closing) return;
+    await this.authorize();
+    if (this.closing) return;
     await this.store.active(this.row.user_id, this.row.id);
     if (this.closing) return;
     this.ready = true; this.begun = Date.now(); this.lastVoice = Date.now(); this.stage("ready");
+    const contractVersion = this.row.evidence.contractVersion ?? 1;
     this.send({ type: "ready", sessionId: this.row.id, model: MODEL, voice: VOICE,
+      contractVersion, environment: contractVersion === 2 ? "production" : "development",
+      ownerPilot: contractVersion === 2,
       inputSampleRateHz: 24000, outputSampleRateHz: 24000,
       contextTruncated: context.historyMayBeTruncated || context.profileMayBeTruncated });
-    const check = () => {
+    const check = async () => {
+      if (this.closing) return;
+      try { await this.authorize(); }
+      catch { await this.fail("HINTFOX_ACCESS_REVOKED"); return; }
       if (this.closing) return;
       if (Date.now() - this.lastVoice >= IDLE_MS) { void this.stop("silence_limit"); return; }
-      const t = setTimeout(check, 1000); this.timers.push(t); t.unref?.();
+      const t = setTimeout(() => void check(), 1000); this.timers.push(t); t.unref?.();
     };
-    check();
+    void check();
   }
   private provider(e: any) {
     if (e.type === "session.closed") {

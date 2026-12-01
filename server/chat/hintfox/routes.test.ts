@@ -23,6 +23,7 @@ function body() { return { clientRequestId: randomUUID(), contractVersion: 1, la
 const path = () => `/api/chat-v1/conversations/${randomUUID()}/hintfox/sessions`;
 beforeEach(() => {
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "0");
+  vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT", "false"); vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED", "false");
   vi.stubEnv("BENCHMARK_ADMIN_EMAILS", OWNER); vi.stubEnv("OPENAI_API_KEY", "offline-fixture-not-a-real-key");
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -34,11 +35,12 @@ describe("HintFox REST access gates", () => {
       available: true, contractVersion: 1, clientRevisionRequired: 8, voice: "marin", transport: "talkhint-live-ws" } });
     expect(f.create).not.toHaveBeenCalled();
   });
-  it.each(["production", "test"])("never advertises availability in %s", async env => {
+  it.each(["production", "test"])("never advertises availability with default flags in %s", async env => {
     vi.stubEnv("NODE_ENV", env); const f = app();
     expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
-    const r = await request(f.a).post(path()).set("Authorization", "Bearer app").set("X-TalkHint-Voice-Revision", "8").send(body());
-    expect(r.status).toBe(403); expect(f.create).not.toHaveBeenCalled();
+    const r = await request(f.a).post(path()).set("Authorization", "Bearer app")
+      .set("X-TalkHint-Voice-Revision", env === "production" ? "9" : "8").send(body());
+    expect(r.status).toBe(env === "production" ? 503 : 403); expect(f.create).not.toHaveBeenCalled();
   });
   it("rejects deployment even if NODE_ENV says development", async () => {
     vi.stubEnv("REPLIT_DEPLOYMENT", "1"); const f = app();
@@ -80,5 +82,70 @@ describe("HintFox REST access gates", () => {
     vi.stubEnv("OPENAI_API_KEY", ""); const f = app();
     const r = await request(f.a).post(path()).set("Authorization", "Bearer app").set("X-TalkHint-Voice-Revision", "8").send(body());
     expect(r.status).toBe(503); expect(r.body.error).toBe("NOT_CONFIGURED");
+  });
+});
+
+describe("HintFox production owner pilot v2", () => {
+  function production(pilot = "true", verified = "true") {
+    vi.stubEnv("NODE_ENV", "production"); vi.stubEnv("REPLIT_DEPLOYMENT", "1");
+    vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT", pilot);
+    vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED", verified);
+  }
+  it.each([["false", "false"], ["true", "false"], ["false", "true"], ["TRUE", "true"], ["true", "1"]])(
+    "rejects pilot=%s verified=%s independently of injected release/capability", async (p, v) => {
+      production(p, v); const f = app();
+      const cap = (await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice;
+      expect(cap).toMatchObject({ available: false, environment: "production", contractVersion: 2, ownerPilot: false });
+      expect((await request(f.a).post(path()).set("Authorization", "Bearer app")
+        .set("X-TalkHint-Voice-Revision", "9").send({ ...body(), contractVersion: 2 })).status).toBe(503);
+      expect(f.create).not.toHaveBeenCalled();
+    });
+  it("advertises exact v2/revision9 for the sole owner only", async () => {
+    production(); const f = app();
+    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice).toMatchObject({
+      available: true, environment: "production", contractVersion: 2, clientRevisionRequired: 9, ownerPilot: true,
+    });
+    const b = { ...body(), contractVersion: 2 }, url = path();
+    expect((await request(f.a).post(url).set("Authorization", "Bearer app")
+      .set("X-TalkHint-Voice-Revision", "9").send(b)).status).toBe(201);
+    expect(f.create).toHaveBeenCalledWith("owner", url.split("/")[4], b);
+    const other = app(OTHER);
+    expect((await request(other.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice)
+      .toMatchObject({ available: false, ownerPilot: false });
+    expect((await request(other.a).post(path()).set("Authorization", "Bearer app")
+      .set("X-TalkHint-Voice-Revision", "9").send(b)).status).toBe(403);
+    vi.stubEnv("BENCHMARK_ADMIN_EMAILS", `${OWNER},${OTHER}`);
+    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+  });
+  it("rejects iOS008 header and v1 body even if flags/capability are forged", async () => {
+    production(); const f = app();
+    expect((await request(f.a).post(path()).set("Authorization", "Bearer app")
+      .set("X-TalkHint-Voice-Revision", "8").send(body())).status).toBe(426);
+    expect(f.create).not.toHaveBeenCalled();
+    f.create.mockRestore();
+    const prepare = vi.spyOn(f.runtime.store, "prepare");
+    expect((await request(f.a).post(path()).set("Authorization", "Bearer app")
+      .set("X-TalkHint-Voice-Revision", "9").send(body())).status).toBe(426);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it("keeps recovery and budget readable when either flag is OFF", async () => {
+    production("false", "true"); const f = app();
+    const stop = vi.spyOn(f.runtime, "stop").mockResolvedValue({ state: "ended" } as any);
+    expect((await request(f.a).get("/api/chat-v1/voice-sessions/budget")).status).toBe(200);
+    expect((await request(f.a).post(`/api/chat-v1/hintfox/sessions/${randomUUID()}/stop`)
+      .set("Authorization", "Bearer app").send({})).status).toBe(200);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+  it("still closes on missing key, release evidence, unknown spend or active voice", async () => {
+    production();
+    for (const flags of [{ blockedByUnknown: true }, { activeSession: { persona: "agata" } }, { remainingMicroUsd: 0 }]) {
+      const f = app();
+      vi.mocked(f.runtime.store.refreshBudget).mockResolvedValue({ remainingMicroUsd: 5_000_000,
+        blockedByUnknown: false, activeSession: null, ...flags } as any);
+      expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+    }
+    expect((await request(app(OWNER, false).a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+    vi.stubEnv("OPENAI_API_KEY", "");
+    expect((await request(app().a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
   });
 });

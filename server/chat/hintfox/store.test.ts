@@ -15,9 +15,11 @@ function fixture(handler: (sql: string, args: any[]) => any) {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("Shared ledger admission and settlement", () => {
-  it("uses the same Dev ceiling even with higher configured Agata limit; production semantics preserved", () => {
+  it("uses the same hard ceiling even with higher configured Agata limit, also in production", () => {
     expect(dailyLimit({ NODE_ENV: "development", CHAT_AGATA_DAILY_USD: "10" })).toBe(5_000_000);
-    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "10" })).toBe(10_000_000);
+    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "10" })).toBe(5_000_000);
+    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "0.5" })).toBe(500_000);
+    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "0" })).toBe(0);
   });
   it("does not copy balances; includes Retell, model and HintFox rows", async () => {
     const rows = [{ id: "old", agent_id: "retell", day: dayKey(), state: "ended", reserve_micro_usd: 1500000, evidence: {} },

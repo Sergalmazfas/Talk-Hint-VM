@@ -12,7 +12,7 @@ import { batchInput, documentControlInput, selectTypeInput } from "../documents/
 import { mountTableRoutes } from "../tables/routes";
 import { HintFoxRuntime } from "./hintfox/runtime";
 import { configureHintFox } from "./hintfox/upgrade";
-import { requireDev as requireHintFoxDev } from "./hintfox/policy";
+import { hintFoxEnvironment, voiceContract } from "./hintfox/policy";
 
 function owner(req: Request): string {
   const user = req.user as any;
@@ -61,7 +61,8 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
     requireChatVoiceOwner(isChatVoiceOwner((req.user as any)?.email));
   };
   const hintFox = (req: Request, svc: ChatService) => {
-    requireHintFoxDev();
+    // Recovery/budget stay available to the owner even after a pilot switch is OFF.
+    hintFoxEnvironment();
     if (!isChatVoiceOwner((req.user as any)?.email)) throw new ChatError("OWNER_ONLY", 403);
     if (!svc.hintfox) throw new ChatError("HINTFOX_DISABLED", 503);
     return svc.hintfox;
@@ -74,7 +75,8 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
   }));
   r.post("/conversations/:id/hintfox/sessions", handle(async (req, svc, user, res) => {
     const runtime = hintFox(req, svc);
-    if (req.get("x-talkhint-voice-revision") !== "8") throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
+    if (req.get("x-talkhint-voice-revision") !== String(voiceContract().clientRevisionRequired))
+      throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
     await runtime.requireAvailable(true);
     res.status(201).json(await runtime.create(user, requestId.parse(req.params.id), req.body));
   }));

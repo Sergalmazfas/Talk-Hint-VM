@@ -1,6 +1,9 @@
 import type { Pool } from "pg";
 import { ChatError } from "../contracts";
-import { createInput, MODEL, VOICE, MAX_SECONDS, requireDev, heldCost, limit } from "./policy";
+import { createInput, MODEL, VOICE, MAX_SECONDS, requireHintFoxAccess,
+  voiceContract, heldCost, limit } from "./policy";
+import { isChatVoiceOwner } from "../voiceAccess";
+import { HintFoxLiveTransport } from "./transport";
 import { releaseReady } from "./release";
 import { HintFoxStore } from "./store";
 import { HintFoxSession, type LiveFactory } from "./session";
@@ -13,12 +16,15 @@ export class HintFoxRuntime {
     this.store = new HintFoxStore(pool);
   }
   async capability(owner: boolean, user?: string) {
-    const base = { contractVersion: 1, transport: "talkhint-live-ws", model: MODEL, voice: VOICE,
-      maxSeconds: MAX_SECONDS, idleTimeoutSeconds: 30, environment: "development",
-      budgetScope: "chat-voice-shared", clientRevisionRequired: 8 };
+    let contract = { environment: "unavailable", contractVersion: 1, clientRevisionRequired: 8, ownerPilot: false };
+    try { contract = voiceContract(); } catch { /* Invalid environments must not look like Dev. */ }
+    const base = { ...contract, ownerPilot: owner && contract.ownerPilot,
+      transport: "talkhint-live-ws", model: MODEL, voice: VOICE,
+      maxSeconds: MAX_SECONDS, idleTimeoutSeconds: 30,
+      budgetScope: "chat-voice-shared" };
     let reason = "DISABLED";
     try {
-      requireDev();
+      requireHintFoxAccess();
       if (!owner) reason = "OWNER_ONLY";
       else if (!process.env.OPENAI_API_KEY || !limit()) reason = "NOT_CONFIGURED";
       else if (await this.released()) {
@@ -27,23 +33,35 @@ export class HintFoxRuntime {
           reason = "BUDGET_BLOCKED";
         else return { ...base, available: true };
       }
-    } catch { reason = "DEV_ONLY"; }
+    } catch (e) { reason = e instanceof ChatError ? e.code : "DISABLED"; }
     return { ...base, available: false, reason };
   }
   async requireAvailable(owner: boolean) {
-    requireDev();
+    requireHintFoxAccess();
     if (!owner) throw new ChatError("OWNER_ONLY", 403);
     if (!process.env.OPENAI_API_KEY) throw new ChatError("NOT_CONFIGURED", 503);
     if (!await this.released()) throw new ChatError("HINTFOX_DISABLED", 503);
   }
   async create(user: string, conversation: string, raw: unknown) {
-    requireDev();
+    requireHintFoxAccess();
     const input = createInput.parse(raw);
+    const contract = voiceContract();
+    if (input.contractVersion !== contract.contractVersion) throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
     const s = await this.store.prepare(user, conversation, input);
-    return { sessionId: s.id, conversationId: conversation, state: "prepared", model: MODEL, voice: VOICE,
+    return { ...contract, sessionId: s.id, conversationId: conversation, state: "prepared", model: MODEL, voice: VOICE,
       transport: "talkhint-live-ws", socketPath: "/chat-hintfox-stream", connectToken: s.token, expiresAt: s.expiresAt,
       maxSeconds: MAX_SECONDS, idleTimeoutSeconds: 30,
       audio: { encoding: "pcm16le", sampleRateHz: 24000, channels: 1, frameMs: 20 }, budget: s.budget };
+  }
+  validateSessionContract(row: any) {
+    if ((row.evidence.contractVersion ?? 1) !== voiceContract().contractVersion)
+      throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
+  }
+  private async authorizeSession(row: any) {
+    await this.requireAvailable(true);
+    this.validateSessionContract(row);
+    const user = (await this.store.pool.query("SELECT email FROM users WHERE id=$1", [row.user_id])).rows[0];
+    if (!user || !isChatVoiceOwner(user.email)) throw new ChatError("OWNER_ONLY", 403);
   }
   async status(user: string, id: string) {
     const row = await this.store.own(user, id);
@@ -55,7 +73,9 @@ export class HintFoxRuntime {
         kind: "estimate_not_invoice" } };
   }
   attach(ws: WebSocket, row: any) {
-    const session = new HintFoxSession(row, ws, this.store, this.factory);
+    const session = new HintFoxSession(row, ws, this.store,
+      this.factory ?? ((c, receive) => new HintFoxLiveTransport(c, receive, true)),
+      () => this.authorizeSession(row));
     this.sessions.set(row.id, session);
     ws.once("close", () => { void session.stop("transport_closed").finally(() => this.sessions.delete(row.id)); });
     session.attach();

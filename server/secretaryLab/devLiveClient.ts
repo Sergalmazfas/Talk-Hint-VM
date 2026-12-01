@@ -33,8 +33,10 @@ export class DevLiveClient {
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
     }),
   ) {}
+  /** Default remains Dev-only. Only the purpose-specific HintFox subclass overrides this. */
+  protected authorizeConnect() { requireDevLive(); }
   connect(): Promise<void> {
-    requireDevLive();
+    this.authorizeConnect();
     if (this.socket || this.closing) return Promise.reject(Error("LIVE_SINGLE_USE"));
     return new Promise((resolve, reject) => {
       const socket = this.socket = this.factory();

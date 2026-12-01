@@ -47,6 +47,24 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("HintFox shared Dev PG ledger
     await expect(new HintFoxStore(pool).consume(user, s.token)).rejects.toThrow("TOKEN_EXPIRED_OR_USED");
     await expect(agata.own(user, s.id)).rejects.toThrow("NOT_FOUND");
   });
+  it("keeps production-v2 evidence and the common hard cap on this synthetic Dev database only", async () => {
+    // No production connection: the existing synthetic-user pool was opened in beforeAll.
+    vi.stubEnv("NODE_ENV", "production"); vi.stubEnv("CHAT_AGATA_DAILY_USD", "50");
+    try {
+      const b = await store.budget(user);
+      expect(b.limitMicroUsd).toBe(5_000_000);
+      const s = await store.prepare(user, conversation, { ...input(), contractVersion: 2 });
+      const row = await store.consume(user, s.token);
+      expect(row.evidence.contractVersion).toBe(2);
+      await expect(store.consume(user, s.token)).rejects.toThrow("TOKEN_EXPIRED_OR_USED");
+      await store.markAttempt(user, s.id); await store.finish(user, s.id, "lost", null);
+      expect(await store.budget(user)).toMatchObject({ blockedByUnknown: true, remainingMicroUsd: 0 });
+      await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "en"))
+        .rejects.toThrow("AGATA_SESSION_UNRECONCILED");
+    } finally {
+      vi.stubEnv("NODE_ENV", "test"); vi.stubEnv("CHAT_AGATA_DAILY_USD", "5");
+    }
+  });
   it("frees only expired never-attempted preparation", async () => {
     const s = await store.prepare(user, conversation, input());
     await pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||'{"expiresAt":"2000-01-01T00:00:00Z"}'::jsonb
