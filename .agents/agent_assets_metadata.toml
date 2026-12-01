@@ -6305,3 +6305,17 @@ mtime_ms = 1795902701307
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/dffc4c2c-0aee-4057-80bb-1257017a8d0d/4c00dd1a-2214-401a-ad65-5dbd0d2a7111"
 storage_version_token = "1795902716694089"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "iydJAseTbh-wYb0WfR8Ts"
+uri = "file://.local/tasks/hintfox-dev-voice-contract.md"
+type = "text"
+title = "План HintFox и контракт iOS v1"
+description = "Текущие схемы Агаты и Live, предлагаемые endpoints, сообщения, ошибки, бюджет, история и измерение задержки. Только план, без реализации."
+logical_id = "812a7d34-2968-4495-a73c-33ae0c398a9f"
+content_hash = "sha256:fe6a2f2dd8dda3948e856f25716dc8de97fc14693cc2277021e5d90f1b2ed851"
+size = 31468
+mtime_ms = 1796117481148
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/812a7d34-2968-4495-a73c-33ae0c398a9f/47b2c664-85ed-46fb-9fde-68908f248eb6"
+storage_version_token = "1796117501332123"
+content_type = "text/markdown"
