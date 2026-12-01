@@ -2,7 +2,8 @@ import UIKit
 import SwiftUI
 
 /// Chat header voice orb: the existing ChatVoiceOrbView at 80 pt with the selected
-/// voice's name under it. The orb itself shows the state (idle / listening / thinking /
+/// voice's name under it. With HintFox selected (006) the orb is replaced by the fox
+/// picture (ChatHintFoxView, 80 pt high, no circle or background); Agata keeps the orb. The orb itself shows the state (idle / listening / thinking /
 /// speaking / unavailable); there is no separate pulse ring. Visual only: it never
 /// starts audio or network work — the chat decides what a tap does.
 @MainActor
@@ -10,6 +11,7 @@ final class ChatAgataHeaderControl: UIControl {
     static let orbSize: CGFloat = 80
     let caption = UILabel()
     let orbHost = UIHostingController(rootView: ChatVoiceOrbView(phase: .unavailable, screenActive: false))
+    let foxView = ChatHintFoxView()
     private(set) var persona: ChatVoicePersona = .agata
     /// The selected voice is starting or connected.
     private(set) var isActive = false
@@ -34,6 +36,9 @@ final class ChatAgataHeaderControl: UIControl {
         orb.accessibilityIdentifier = "chat-voice-header-orb"
         orb.translatesAutoresizingMaskIntoConstraints = false
         addSubview(orb)
+        foxView.translatesAutoresizingMaskIntoConstraints = false
+        foxView.isHidden = true
+        addSubview(foxView)
         caption.font = UIFontMetrics(forTextStyle: .caption1)
             .scaledFont(for: .systemFont(ofSize: 12, weight: .semibold), maximumPointSize: 15)
         caption.adjustsFontForContentSizeCategory = true
@@ -52,6 +57,9 @@ final class ChatAgataHeaderControl: UIControl {
             caption.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
             caption.bottomAnchor.constraint(equalTo: bottomAnchor),
             widthAnchor.constraint(greaterThanOrEqualToConstant: Self.orbSize),
+            foxView.topAnchor.constraint(equalTo: topAnchor),
+            foxView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            widthAnchor.constraint(greaterThanOrEqualTo: foxView.widthAnchor),
         ])
         for name in [UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(render), name: name, object: nil)
@@ -61,7 +69,11 @@ final class ChatAgataHeaderControl: UIControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var isEnabled: Bool { didSet { render() } }
-    override var isHighlighted: Bool { didSet { orbHost.view.alpha = isHighlighted ? 0.7 : 1 } }
+    override var isHighlighted: Bool {
+        didSet { [orbHost.view, foxView].forEach { $0?.alpha = isHighlighted ? 0.7 : 1 } }
+    }
+    /// HintFox shows the fox picture; Agata shows the orb.
+    var showsFox: Bool { persona == .hintFox }
 
     func setPersona(_ value: ChatVoicePersona) {
         persona = value
@@ -92,8 +104,12 @@ final class ChatAgataHeaderControl: UIControl {
     @objc private func render() {
         alpha = isEnabled ? 1 : 0.45
         accessibilityValue = isActive ? NSLocalizedString("stop", tableName: "Agata", comment: "") : nil
+        let fox = showsFox
+        orbHost.view.isHidden = fox
+        foxView.isHidden = !fox
+        if fox { foxView.setState(ChatHintFoxView.State(displayedPhase)) }
         orbHost.rootView = ChatVoiceOrbView(phase: displayedPhase, level: level,
-            tint: persona == .hintFox ? .hintFox : .agata,
-            screenActive: window != nil && UIApplication.shared.applicationState == .active)
+            tint: fox ? .hintFox : .agata,
+            screenActive: !fox && window != nil && UIApplication.shared.applicationState == .active)
     }
 }

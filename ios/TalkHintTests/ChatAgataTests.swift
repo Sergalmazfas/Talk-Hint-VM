@@ -197,9 +197,11 @@ final class ChatAgataTests: XCTestCase {
         XCTAssertEqual(control.displayedPhase, .idle)
         XCTAssertEqual(control.orbView.level, 0)
         XCTAssertNil(control.accessibilityValue)
-        // No 005 pulse ring: only the orb and its caption.
-        XCTAssertEqual(control.subviews.count, 2)
-        XCTAssertTrue(control.subviews.allSatisfy { $0 === control.orbHost.view || $0 === control.caption })
+        // No 005 pulse ring: Agata shows only the orb and its caption (the 006 fox stays hidden).
+        let visible = control.subviews.filter { !$0.isHidden }
+        XCTAssertEqual(visible.count, 2)
+        XCTAssertTrue(visible.allSatisfy { $0 === control.orbHost.view || $0 === control.caption })
+        XCTAssertTrue(control.foxView.isHidden)
         XCTAssertTrue(control.layer.animationKeys()?.isEmpty ?? true)
         let size = control.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         XCTAssertGreaterThan(size.height, ChatAgataHeaderControl.orbSize)

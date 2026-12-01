@@ -140,7 +140,10 @@ final class ChatVoicePersonaTests: XCTestCase {
             let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
             XCTAssertEqual(header.caption.text, "HintFox")
             XCTAssertEqual(header.orbView.tint, .hintFox)
-            XCTAssertEqual(header.orbHost.view.bounds.width, ChatAgataHeaderControl.orbSize, accuracy: 0.5)
+            // 006: HintFox shows the fox (80 pt high) instead of the orb.
+            XCTAssertTrue(header.orbHost.view.isHidden)
+            XCTAssertFalse(header.foxView.isHidden)
+            XCTAssertEqual(header.foxView.bounds.height, ChatHintFoxView.height, accuracy: 0.5)
             if announced != true {
                 XCTAssertFalse(header.isEnabled)
                 XCTAssertEqual(header.alpha, 0.45, accuracy: 0.001)
@@ -167,14 +170,20 @@ final class ChatVoicePersonaTests: XCTestCase {
         let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
         XCTAssertEqual(header.caption.text, "Agata")
         XCTAssertEqual(header.orbView.tint, .agata)
+        XCTAssertFalse(header.orbHost.view.isHidden)
+        XCTAssertTrue(header.foxView.isHidden)
         XCTAssertFalse(chat.isAgataVoiceRunning)
         SessionStore.shared.chatVoicePersona = .hintFox
         chat.updateHeaderVoice() // What viewWillAppear does after returning from Settings.
         XCTAssertEqual(header.caption.text, "HintFox")
         XCTAssertFalse(header.isEnabled)
+        XCTAssertTrue(header.orbHost.view.isHidden)
+        XCTAssertFalse(header.foxView.isHidden)
         SessionStore.shared.chatVoicePersona = .agata
         chat.updateHeaderVoice()
         XCTAssertEqual(header.caption.text, "Agata")
+        XCTAssertFalse(header.orbHost.view.isHidden)
+        XCTAssertTrue(header.foxView.isHidden)
         XCTAssertFalse(chat.isAgataVoiceRunning)
     }
 }
