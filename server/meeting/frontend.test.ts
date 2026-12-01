@@ -175,6 +175,56 @@ describe("actual meeting UI script, offline only",()=>{
     expect(f.buffers).toHaveLength(0);
     expect(f.buses.guestStereo.disconnect).not.toHaveBeenCalled();
   });
+  it("Stop on a pending phrase discards late translated audio without exposing raw Russian",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let release:any;
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?new Promise(r=>{release=r;}):response({saved:true}));
+    const pending=f.api.turn("owner",new Float32Array([.9,.8]),500);await flush();
+    const stop=[...$("transcript").querySelectorAll("button")].find(b=>b.textContent==="Стоп")!;
+    stop.click();
+    release(ndjson([{type:"translation",decision:"translation",text:"My name is Anna.",audio:"AAE="},{type:"done"}]));
+    await pending;
+    expect(f.buffers).toHaveLength(0);
+    expect(f.buses.guestStereo.disconnect).not.toHaveBeenCalled();
+  });
+  it("Pause silences an active owner source and never replays it on resume",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    const ui={delivery:document.createElement("small"),stop:document.createElement("button")};
+    f.api.play(new Float32Array([.1,.2]),f.buses.zoom,"owner",ui,turnId,500,id);
+    document.dispatchEvent(new CustomEvent("meeting-pause",{detail:true}));
+    expect(f.buffers[0].stop).toHaveBeenCalledOnce();
+    expect(f.buffers[0].ctx.sinkId).toBe("bh2");
+    document.dispatchEvent(new CustomEvent("meeting-pause",{detail:false}));
+    expect(f.buffers).toHaveLength(1);
+    expect(f.buses.guestStereo.disconnect).not.toHaveBeenCalled();
+  });
+  it("translates only the provider's English audio, never the retained Russian capture",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    const english=new Int16Array([1200,-1300,1400]),bytes=new Uint8Array(english.buffer);
+    const audio=btoa(String.fromCharCode(...bytes));
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:"Пожалуйста, проверьте мой адрес."},
+      {type:"translation",decision:"translation",text:"Please check my address.",audio},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.9,.8,.7]),500);
+    expect(f.buffers).toHaveLength(1);expect(f.buffers[0].ctx.sinkId).toBe("bh2");
+    expect(Array.from(f.buffers[0].buffer.data)).toEqual(Array.from(english,x=>Math.fround(x/32768)));
+    f.api.stopPlayers();
+  });
+  it.each([0,.01])("never uploads steady silence / quiet noise amplitude %s from capture",async(amplitude)=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let clock=0;f.scope.performance.now=()=>clock;
+    f.api.capture(f.buses.ownerSource,f.buses.zoom,"owner");
+    let seed=713;
+    for(let frame=0;frame<150;frame++){
+      const data=new Float32Array(2048);
+      for(let i=0;i<data.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;data[i]=((seed/4294967296)*2-1)*amplitude;}
+      clock+=2048/48;f.worklets[0].port.onmessage({data});
+    }
+    await flush();
+    expect(f.net.mock.calls.filter(([p])=>p.endsWith("/turn"))).toHaveLength(0);
+    expect(f.buffers).toHaveLength(0);
+  });
   it("missing final stream receipt is not silently reported as success",async()=>{
     const f=fixture();await flush();f.api.setMeeting(meeting);
     f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([{type:"source",text:"fixture"}]):response({}));

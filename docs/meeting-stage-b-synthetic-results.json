@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "scope": "Dev synthetic stage B, not Mac/Zoom end-to-end acceptance",
+  "requestedModel": "gpt-realtime",
+  "prompt": "shared Translator Spike directed prompt; no override",
+  "paidBaselineCommit": "5466adb690d82c841014caafc082e3efa54bbd4b",
+  "adapterSha256": "4f3ece8aa05173ba8f19651188ce3772ca528e1c7345bcfccd42176b6bf317a6",
+  "ledgerSha256": "8452893d53d5d46cb082043d71120f83afd74b635de8198c9906c3c35e0bc343",
+  "audioPersisted": false,
+  "generator": "local espeak-ng + ffmpeg; no paid audio generation",
+  "budget": {
+    "currency": "USD",
+    "unit": "micro USD",
+    "cap": 20000000,
+    "responseUsage": 105592,
+    "languageUsage": 133,
+    "inputTranscriptionUpperBounds": 1200000,
+    "outputAuditUpperBounds": 960000,
+    "settledUpperTotal": 2265725,
+    "unknownRetainedReserve": 1275072,
+    "occupiedTotal": 3540797,
+    "remaining": 16459203,
+    "generation": 0,
+    "invoiceActual": null,
+    "stopReason": "unknown spend on silence; no automatic retry",
+    "ordinaryPaidUiEnabled": false
+  },
+  "latency": {
+    "boundary": "completed PCM submitted to engine -> allowed buffered PCM available + first audible sample offset",
+    "unit": "ms",
+    "measuredMin": 1835.966622,
+    "measuredMedian": 2241.955771,
+    "measuredMax": 3296.07168,
+    "clientVadSilence": 500,
+    "clientScheduleBuffer": 20,
+    "calculatedClientAdjustedMin": 2355.966622,
+    "calculatedClientAdjustedMedian": 2761.955771,
+    "calculatedClientAdjustedMax": 3816.07168,
+    "clientAdjustedIsMeasured": false,
+    "physicalPhraseEndToZoomFirstSound": null
+  },
+  "results": [
+    {
+      "id": "ru-legal",
+      "speaker": "owner",
+      "source": "Пожалуйста, проверьте мой адрес, иммиграционный статус и дату подписания документа.",
+      "target": "Hello, I need the address, immigration status, date of birth, and the documents.",
+      "outputAudit": "Hello, I need the address, immigration status, date of birth, and the documents.",
+      "decision": "translation",
+      "semanticAssessment": "fail: request changed; signature date became date of birth",
+      "firstSoftwareSoundMs": 3296.07168,
+      "firstProviderChunkMs": 1741.284303
+    },
+    {
+      "id": "en-legal",
+      "speaker": "guest",
+      "source": "Please confirm your address, immigration status, document signature, and filing date.",
+      "target": "Пожалуйста, подтвердите ваш адрес, иммиграционный статус, подпись на документе и дату подачи.",
+      "semanticAssessment": "pass",
+      "firstSoftwareSoundMs": 3205.058422,
+      "firstProviderChunkMs": 1605.537629
+    },
+    {
+      "id": "ru-numbers",
+      "speaker": "owner",
+      "source": "Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом 215, квартира 12.",
+      "target": "My name is Anna Petrova, my address is Main Street, building 205, apartment 12.",
+      "outputAudit": "My name is Anna Petrova, my address is Main Street, building 205, apartment 12.",
+      "semanticAssessment": "fail: address 215 became 205",
+      "decision": "translation",
+      "firstSoftwareSoundMs": 1835.966622,
+      "firstProviderChunkMs": 853.370931,
+      "postFixOfflineDecision": "repeat",
+      "paidRetestAfterFix": false
+    },
+    {
+      "id": "en-numbers",
+      "speaker": "guest",
+      "source": "My name is Sarah Johnson. Your appointment is on March 15th at 10:30. The fee is $250.",
+      "target": "Меня зовут Сара Джонсон, ваша встреча назначена на 15 марта в 10:30, стоимость 250 долларов.",
+      "semanticAssessment": "pass",
+      "decision": "translation",
+      "firstSoftwareSoundMs": 2189.724024,
+      "firstProviderChunkMs": 794.315719
+    },
+    {
+      "id": "ru-date",
+      "speaker": "owner",
+      "source": "Срок подачи документа — 21 ноября 2026 года. Подпись нужна на второй странице.",
+      "target": "The document was submitted on November 21, 2026, the signature is on the second page.",
+      "outputAudit": "The document was submitted on November 21, 2026. The signature is on the second page.",
+      "semanticAssessment": "fail: deadline changed to completed filing; signature requirement changed to existing signature",
+      "decision": "translation",
+      "firstSoftwareSoundMs": 2892.964564,
+      "firstProviderChunkMs": 1614.27811,
+      "semanticIssueFixed": false
+    },
+    {
+      "id": "en-status",
+      "speaker": "guest",
+      "source": "Your immigration status has not changed. Do not sign the document until you confirm the date.",
+      "target": "Ваш иммиграционный статус не изменился. Не подписывайте документ, пока не сможете подтвердить дату.",
+      "semanticAssessment": "pass",
+      "decision": "translation",
+      "firstSoftwareSoundMs": 2294.187519,
+      "firstProviderChunkMs": 1110.067146
+    },
+    {
+      "id": "mixed",
+      "speaker": "owner",
+      "input": ["Мой адрес", "two fifteen Main Street", "а документ я подпишу завтра."],
+      "source": "Moanadres, 250 Main Street, adokuminťcapčíšu zaptara.",
+      "target": "Well, the address is 215 Main Street, and we’ll take care of the issue tomorrow.",
+      "semanticAssessment": "not delivered: corrupt source transcript and translation",
+      "decision": "repeat",
+      "firstSoftwareSoundMs": null
+    },
+    {
+      "id": "en-original",
+      "speaker": "owner",
+      "source": "Please send the signed document to my new address.",
+      "target": "Please send the signed document to my new address.",
+      "semanticAssessment": "pass",
+      "decision": "original",
+      "firstSoftwareSoundMs": 1845.691532,
+      "firstProviderChunkMs": 780.830086
+    },
+    {
+      "id": "en-auto-off",
+      "speaker": "owner",
+      "auto": false,
+      "source": "I need to confirm the date and sign the immigration document.",
+      "target": "I need to confirm the date and sign the immigration document.",
+      "semanticAssessment": "pass",
+      "decision": "translation",
+      "firstSoftwareSoundMs": 1838.365865,
+      "firstProviderChunkMs": 728.796211
+    },
+    {
+      "id": "short-unknown",
+      "speaker": "owner",
+      "source": "Sarah",
+      "target": "Hello.",
+      "semanticAssessment": "not delivered: hallucinated greeting blocked",
+      "decision": "repeat",
+      "firstSoftwareSoundMs": null
+    },
+    {
+      "id": "silence",
+      "speaker": "owner",
+      "error": "TRANSLATION_INCOMPLETE_NO_RETRY",
+      "adapterSuppression": "transcript_empty",
+      "firstSoftwareSoundMs": null,
+      "retainedReserveMicro": 1275072,
+      "postFixOfflineResult": "repeat before reserve or provider",
+      "paidRetestAfterFix": false
+    },
+    {
+      "id": "noise",
+      "paidProviderTest": false,
+      "offlineEnginePeakAmplitude": 0.02,
+      "offlineCapturePeakAmplitude": 0.01,
+      "result": "no output, no provider request",
+      "loudNoiseVerified": false
+    }
+  ],
+  "quality": {
+    "method": "manual semantic review of synthetic text and output STT, not independent expert assessment",
+    "speechCases": 10,
+    "allowedAudioCases": 8,
+    "meaningPreserved": 5,
+    "criticalDistortions": 3,
+    "explicitRefusals": 2,
+    "completeSilentlyLostUtterancesObserved": 0,
+    "namesNumbersUniversallyVerified": false
+  },
+  "safety": {
+    "ownerOutputAudits": 5,
+    "ownerAuditsWithRussianDetected": 0,
+    "actualZoomLeakageMeasured": false,
+    "stopPause": "actual frontend script exercised with modeled Web Audio, not physical Mac devices",
+    "semanticErrorsFullyFixed": false,
+    "readyForSubstantiveMacRehearsal": false
+  },
+  "verification": {
+    "meetingOfflinePassed": 138,
+    "totalTargetedOfflinePassed": 207,
+    "targetedPassedFiles": 13,
+    "targetedSkippedFiles": 1,
+    "meetingSqlSkipped": 8,
+    "typescript": "passed",
+    "signedInUiVisuallyVerified": false,
+    "publish": false,
+    "productionChanged": false
+  }
+}

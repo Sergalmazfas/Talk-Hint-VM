@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-/** Changing this is an explicit owner-approved release step, NOT a UI toggle.
- * The owner approved implementation, not paid calls. Never enable in tests. */
+/** Ordinary UI release gate, NOT a consent checkbox. The separately authorized
+ * $20 synthetic Dev campaign uses its own durable CLI ledger; it does not
+ * authorize enabling paid UI sessions or changing product meeting caps. */
 export const PAID_LAUNCH_APPROVED = false;
 // Owner chose translation first. Enabling Hint is a separate stage, even if its tariff becomes known.
 export const MEETING_HINT_ENABLED = false;

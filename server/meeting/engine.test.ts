@@ -7,7 +7,7 @@ import { decodeAudio,englishDecision,TRANSLATION_RESERVE_MICRO,LANGUAGE_RESERVE_
 const owner="fixture-owner",id="10000000-0000-4000-8000-000000000001";
 const turnId="10000000-0000-4000-8000-000000000002";
 const usage={input_token_details:{audio_tokens:100,text_tokens:200},output_token_details:{audio_tokens:20,text_tokens:0}};
-function setup(opts:{source?:string;auto?:boolean;hints?:boolean;classification?:any;mode?:string;status?:string;usage?:any;failReserve?:boolean}={}){
+function setup(opts:{source?:string;target?:string;auto?:boolean;hints?:boolean;classification?:any;mode?:string;status?:string;usage?:any;failReserve?:boolean}={}){
   const events:any[]=[],sequence:string[]=[];
   const store:any={
     get:vi.fn(async()=>({id,config:{auto:opts.auto??true,hints:opts.hints??false,goal:"",guestVoice:false},
@@ -23,7 +23,7 @@ function setup(opts:{source?:string;auto?:boolean;hints?:boolean;classification?
     if(opts.mode==="unattributed")callback({type:"translated_audio",base64:"AAE=",responseId:"other"});
     callback({type:"source_transcript",text:opts.source||"This is what I mean.",itemId:"item"});
     callback({type:"translated_audio",base64:"AAE=",responseId:"response"});
-    callback({type:"translated_transcript_done",text:"I would like to change the appointment.",responseId:"response"});
+    callback({type:"translated_transcript_done",text:opts.target??"I would like to change the appointment.",responseId:"response"});
     callback({type:"turn_completed",metrics:{responseId:"response",sourceItemId:"item",
       responseStatus:opts.status||"completed",usage:opts.usage===undefined?usage:opts.usage}});
   }),cancel:vi.fn(),stop:vi.fn(),onEvent:vi.fn((cb:any)=>{callback=cb;cb({type:"ready",model:"gpt-realtime"});})};
@@ -37,7 +37,7 @@ function setup(opts:{source?:string;auto?:boolean;hints?:boolean;classification?
   });
   const engine=new MeetingEngine(store,provider,chat);
   const run=(speaker="owner",signal=new AbortController().signal)=>engine.turn(owner,id,
-    {turnId,speaker,audio:Buffer.alloc(4800,1).toString("base64")},e=>events.push(e),signal);
+    {turnId,speaker,audio:Buffer.alloc(4800,4).toString("base64")},e=>events.push(e),signal);
   return {store,provider,session,chat,engine,events,sequence,run};
 }
 describe("meeting language and cost policy",()=>{
@@ -79,6 +79,23 @@ describe("meeting language and cost policy",()=>{
   });
 });
 describe("bounded meeting engine, no real providers",()=>{
+  it("blocks the observed 215 → 205 address corruption without changing the model or prompt",async()=>{
+    const f=setup({source:"Меня зовут Анна Петрова. Мой адрес: улица Мэйн, дом 215, квартира 12.",
+      target:"My name is Anna Petrova, my address is Main Street, building 205, apartment 12.",auto:false});
+    await f.run();
+    expect(f.events.find(e=>e.type==="translation").decision).toBe("repeat");
+    expect(f.store.settle).toHaveBeenCalled();
+  });
+  it.each([0,.02])("rejects silence / low white noise amplitude %s before any paid reserve",async(amplitude)=>{
+    const f=setup();const pcm=Buffer.alloc(96000);let seed=713;
+    for(let i=0;i<pcm.length;i+=2){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      pcm.writeInt16LE(Math.round(((seed/4294967296)*2-1)*32767*amplitude),i);
+    }
+    await f.engine.turn(owner,id,{turnId,speaker:"owner",audio:pcm.toString("base64")},e=>f.events.push(e),new AbortController().signal);
+    expect(f.store.reserve).not.toHaveBeenCalled();expect(f.provider.startSession).not.toHaveBeenCalled();
+    expect(f.events).toMatchObject([{type:"translation",decision:"repeat",audio:""}]);
+  });
   it("reserves before either provider; only releases original after complete source + language decision",async()=>{
     const f=setup();await f.run();
     expect(f.sequence.indexOf("reserve")).toBeLessThan(f.sequence.indexOf("provider"));

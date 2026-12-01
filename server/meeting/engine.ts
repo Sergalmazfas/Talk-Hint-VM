@@ -5,6 +5,7 @@ import { normalizeSuggestion } from "../hintShape";
 import { decodeAudio, englishDecision, HINT_MODEL, MEETING_HINT_ENABLED, LANGUAGE_MODEL, LANGUAGE_RESERVE_CEIL,
   MAX_OUTPUT_TOKENS, MEETING_MODEL, STT_BOUND_MICRO, TEXT_TARIFFS, TRANSLATION_RESERVE_MICRO } from "./config";
 import type { MeetingStore } from "./store";
+import {digitMismatch,hasVoiceEnergy} from "./safety";
 
 type Emit = (event: Record<string, any>) => void;
 type Chat = (body: Record<string, any>, signal: AbortSignal) => Promise<any>;
@@ -89,6 +90,11 @@ export class MeetingEngine {
     const {turnId,speaker}=input;
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(turnId)||!["owner","guest"].includes(speaker))throw Error("INVALID_TURN");
     const pcm=decodeAudio(input.audio);
+    if(!hasVoiceEnergy(pcm)){
+      emit({type:"translation",turnId,speaker,decision:"repeat",text:"",audio:"",
+        message:"Речь не обнаружена. Повторите фразу."});
+      return;
+    }
     const key=`${id}:${turnId}:translation`;
     const lane=`${id}:${speaker}`;
     if(this.busy.has(lane))throw Error("TURN_BUSY_REPEAT");
@@ -133,10 +139,13 @@ export class MeetingEngine {
             const classified=await sourceTask;
             if(done)return;
             if(sourceError)throw sourceError;
-            const decision=speaker==="owner"?englishDecision(source,classified,config.auto):"translation";
+            let decision=speaker==="owner"?englishDecision(source,classified,config.auto):"translation";
             if(decision!=="repeat"&&(!translated.trim()||(speaker==="owner"&&
               new RegExp("\\p{Script=Cyrillic}","u").test(translated))))throw Error("TARGET_LANGUAGE_UNVERIFIED");
             if(decision==="translation"&&(speaker==="owner"||config.guestVoice)&&audioBytes===0)throw Error("TRANSLATED_AUDIO_MISSING");
+            // A real synthetic probe changed address 215 into 205. Never patch
+            // only text while leaving incorrect spoken audio; suppress both.
+            if(decision==="translation"&&digitMismatch(source,translated))decision="repeat";
             done=true;
             resolve({decision,source,target:translated,audio:Buffer.concat(chunks).toString("base64"),metrics});
           }catch(e){fail(e as Error);}
@@ -201,7 +210,7 @@ export class MeetingEngine {
           providerFirstAudio:result.metrics.firstTranslatedAudioTs??null,providerSpeechEnd:result.metrics.speechEndTs??null}});
       emit({type:"translation",turnId,speaker,decision:result.decision,text:result.target,audio:result.audio,
         responseId:result.metrics.responseId,sourceItemId:result.metrics.sourceItemId,
-        message:result.decision==="repeat"?"Язык неясен. Повторите фразу.":undefined});
+        message:result.decision==="repeat"?"Язык или точность перевода не подтверждены. Повторите фразу.":undefined});
       // Preserve original transcript only, never Hint text, for future context.
       await hintTask;
     }catch(e){
