@@ -6319,3 +6319,17 @@ mtime_ms = 1796117481148
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/812a7d34-2968-4495-a73c-33ae0c398a9f/47b2c664-85ed-46fb-9fde-68908f248eb6"
 storage_version_token = "1796117501332123"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "2db-E326gmZR14_sPat7f"
+uri = "file://docs/meeting-stage-c.png"
+type = "image"
+title = "«Встреча»: Hint снизу"
+description = "Защищённая Dev-страница: крупная речь собеседника сверху, два EN/RU ответа снизу. Сохранённый результат синтетического прогона, без повторного AI-вызова."
+logical_id = "e9dd8a6c-5065-42c3-bf7b-0f6f392aed41"
+content_hash = "sha256:46ff4f5bd05a6fe40045d159e3d528eb4ed81d8d51c133bf34fcceb8e5058d19"
+size = 175798
+mtime_ms = 1796225978621
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e9dd8a6c-5065-42c3-bf7b-0f6f392aed41/8918adbf-f3fa-47d4-af07-1be946d35220"
+storage_version_token = "1796226375908292"
+content_type = "image/png"
