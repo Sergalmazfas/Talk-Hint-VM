@@ -2401,9 +2401,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                       self.dictation.capture?.id == id else { return }
                 if allowed, self.dictation.allow(id) {
                     self.recognitionTask = Task { [weak self] in
-                        let code = Bundle.main.preferredLocalizations.first ?? "en"
-                        let locale = Locale(identifier: ["ru": "ru-RU", "en": "en-US", "es": "es-ES",
-                                                        "uk": "uk-UA", "kk": "kk-KZ"][code] ?? code)
+                        let locale = ChatDictationLanguage.locale(selected: SessionStore.shared.language)
                         let permitted = await ChatLocalDictation.permitted(locale: locale)
                         guard let self, !Task.isCancelled, self.isCurrentOwner,
                               self.dictation.capture?.id == id,
@@ -2451,9 +2449,20 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 localOriginalDraft = draftText
                 localDraftEdited = false
                 localDictation = local
+                let dictationLanguage = SessionStore.shared.language
                 local.onPartial = { [weak self] text in
-                    guard let self, self.isCurrentOwner, !self.localDraftEdited,
-                          let result = self.dictation.preview(transcript: text) else { return }
+                    guard let self, self.isCurrentOwner, !self.localDraftEdited else { return }
+                    // A hypothesis in another language is noise: keep the original
+                    // draft until the server transcription instead of showing it.
+                    guard ChatDictationLanguage.matches(text, selected: dictationLanguage),
+                          let result = self.dictation.preview(transcript: text) else {
+                        if let original = self.localOriginalDraft, self.composer.text != original {
+                            self.composer.text = original
+                            self.composer.textColor = original.isEmpty ? .secondaryLabel : .label
+                            self.updateComposerControls()
+                        }
+                        return
+                    }
                     self.composer.text = result.text; self.composer.textColor = .label
                     self.updateComposerControls()
                 }
@@ -2563,6 +2572,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 localDictation = nil
                 restoreAudioSession()
                 if let text = captured.text,
+                   ChatDictationLanguage.matches(text, selected: SessionStore.shared.language),
                    let result = dictation.finish(attempt, context: dictationContext, transcript: text) {
                     localOriginalDraft = nil
                     composer.text = result.text; composer.textColor = .label

@@ -1,6 +1,35 @@
 import AVFoundation
 import Speech
 
+/// Recognition language for chat dictation. Follows the user's selected
+/// communication language (ru|en|es), never the interface language; unset or
+/// unknown → ru-RU.
+enum ChatDictationLanguage {
+    static let locales = ["ru": "ru-RU", "en": "en-US", "es": "es-ES"]
+    static func code(selected: String?) -> String {
+        let raw = (selected ?? "").lowercased()
+        let code = raw.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+        return locales[code] == nil ? "ru" : code
+    }
+    static func locale(selected: String?) -> Locale {
+        Locale(identifier: locales[code(selected: selected)]!)
+    }
+    /// On-device text is shown only when its script matches the selected
+    /// language: Cyrillic for ru, Latin for en/es. Text without letters is neutral.
+    static func matches(_ text: String, selected: String?) -> Bool {
+        var cyrillic = 0, latin = 0
+        for scalar in text.unicodeScalars where CharacterSet.letters.contains(scalar) {
+            switch scalar.value {
+            case 0x0400...0x052F: cyrillic += 1
+            case 0x0041...0x024F: latin += 1
+            default: break
+            }
+        }
+        guard cyrillic + latin > 0 else { return true }
+        return code(selected: selected) == "ru" ? cyrillic > latin : latin > cyrillic
+    }
+}
+
 /// An on-device-only recognizer. Unsupported/denied speech permission uses the
 /// existing batch recorder. Audio never leaves this object while it is listening.
 @MainActor
