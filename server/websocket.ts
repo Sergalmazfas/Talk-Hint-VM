@@ -1,4 +1,5 @@
 import { copilotEnabled, rejectCopilotSocket } from "./copilotFreeze";
+import { hintFoxDiagnostic } from "./chat/hintfox/diagnostics";
 import { WebSocketServer, WebSocket } from "ws";
 import { stripHintWrapper, parseGuestTranslation, guestTranslationTokenLimit } from "./hintText";
 import { upgradeElevenAudio } from "./secretaryLab/elevenAudioUpgrade";
@@ -853,7 +854,10 @@ export function setupWebSocket(server: Server) {
     const pathname = parsedUrl.pathname;
     if (pathname === "/chat-hintfox-stream") {
       void import("./chat/hintfox/upgrade").then(({ upgradeHintFox }) => upgradeHintFox(request, socket, head))
-        .catch(() => socket.destroy());
+        .catch(() => {
+          hintFoxDiagnostic({ event: "ws_upgrade_failed", code: "HANDLER_LOAD_FAILED" });
+          socket.destroy();
+        });
       return;
     }
     if (pathname.startsWith("/agata-voice-lab-engine/")) {

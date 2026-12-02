@@ -22,6 +22,15 @@ const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve()
 describe("Dev Live wire contract, entirely mocked", () => {
   beforeEach(() => { vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "0"); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+  it("forwards only numeric upstream close code, never peer reason text", async () => {
+    const socket = new Socket(), events: any[] = [], c = liveTranslatorConfig(config);
+    const client = new DevLiveClient(c, e => events.push(e), () => socket as unknown as WebSocket);
+    const connection = client.connect(); socket.emit("open");
+    socket.event({ type: "session.started", session: c }); await connection;
+    socket.emit("close", 1011, Buffer.from("PRIVATE UPSTREAM CLOSE REASON"));
+    expect(events.at(-1)).toMatchObject({ type: "transport_closed", closeCode: 1011, finalized: false });
+    expect(JSON.stringify(events)).not.toContain("PRIVATE");
+  });
   it("does not connect or probe at construction; exact ID and protocol only", async () => {
     const s = new Socket(), factory = vi.fn(() => s as unknown as WebSocket), events: any[] = [];
     const c = liveTranslatorConfig(config);

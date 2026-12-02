@@ -6,7 +6,8 @@ import { usablePhoneContext, type PhoneContext } from "./context";
 import { GooglePlacesSearch, PLACES_TOOL, placesInput, type PlacesSearch } from "./places";
 import { chatIntakeInstructions, chatProfessionData, INTAKE_TOOL_SCHEMA, intakeAssessmentSchema, intakeWarnings } from "./intake";
 import { quoteModelRound, type ChatRoundMeter } from "./roundMeter";
-import { PlanValidationError, planValidation, correctionFeedback, protectCorrection, type PlanValidation } from "./planValidation";
+import { PlanValidationError, planValidation, correctionFeedback, protectCorrection, protectSayAskRepair,
+  type SayAskRepairScope, type PlanValidation } from "./planValidation";
 import { ChatModelResponseError, modelFailure, type ModelFailure } from "./modelFailure";
 import { PERSONAL_HISTORY_TOOLS, PERSONAL_HISTORY_INSTRUCTIONS, type PersonalHistoryReader } from "./personalHistory";
 import { MEMORY_TOOLS, MEMORY_INSTRUCTIONS, memoryWritesEnabled, type MemoryAction } from "./memory/contracts";
@@ -20,7 +21,7 @@ import { readableAnswersEnabled } from "./answerPresentation";
 import { AGATA_CHAT_INSTRUCTIONS } from "./agata/instructions";
 import { HINT_INTAKE_GROUNDING_RULES } from "../../shared/prompts";
 import { CONCISE_CHAT_INSTRUCTIONS } from "./taskInstructions";
-import { bundledTaskQuestion, overlongTaskAnswer, conciseTaskIntakeEnabled, taskGap, taskGapQuestion, type TaskGap } from "./taskIntake";
+import { taskQuestionIssue, overlongTaskAnswer, conciseTaskIntakeEnabled, taskGap, taskGapQuestion, type TaskGap } from "./taskIntake";
 import { TASK_FRAME_OPENAPI } from "../../shared/taskFrame";
 import { mapsHoursConflict, PlacesEvidenceCache } from "./placeHours";
 import { VEHICLE_TOOL } from "./vehicles";
@@ -188,6 +189,7 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
     let historyReads = 0, historyFailed = false, memoryProposals = 0, documentWrites = 0, tableCalls = 0;
     const personalHistory = intakeContext?.personalHistory;
     let correctionSource = "";
+    let sayAskRepair: SayAskRepairScope | undefined;
     for (let round = 0; round < (intakeContext?.tableTools ? 10 : personalHistory ? 7 : 4); round++) {
     const policy = () => savedToolPolicy({ reader: !!personalHistory, writesEnabled: memoryWritesEnabled(),
       historyReads, historyFailed, memoryProposals, correctionUsed });
@@ -282,15 +284,23 @@ Do not restart the interview: ask only one missing essential if needed.`;
         if (!args || typeof args !== "object" || Array.isArray(args)) throw new PlanValidationError(planValidation("json"));
         const { intake, ...plan } = args as Record<string, unknown>;
         proposal = proposedPlan({ ...plan, intakeOrigin: "app_chat" });
-        if (correctionUsed) protectCorrection(correctionSource, proposal.plan);
+        if (correctionUsed) {
+          protectCorrection(correctionSource, proposal.plan);
+          if (sayAskRepair) protectSayAskRepair(sayAskRepair, proposal.plan, intake);
+        }
         if (conciseTaskIntakeEnabled()) {
           missingTaskFact = taskGap(proposal.plan, limitedHistory(history));
           const hours = this.placesEvidence.get(evidenceKey);
           if (hours) hoursWarning = mapsHoursConflict(proposal.plan, hours);
           if (missingTaskFact) proposal = undefined;
-          if (proposal?.plan.executor === "secretary" && bundledTaskQuestion(proposal.plan) >= 0)
+          const speechIssue = proposal?.plan.executor === "secretary" ? taskQuestionIssue(proposal.plan) : undefined;
+          if (speechIssue && proposal) {
+            if (!correctionUsed) sayAskRepair = { plan: structuredClone(proposal.plan),
+              index: speechIssue.index, intake: structuredClone(intake) };
+            const { index, ...detail } = speechIssue;
             throw new PlanValidationError({ phase: "schema", issueCount: 1,
-              issues: [{ path: "sayAsk", code: "bundled_questions" }] });
+              issues: [{ path: `sayAsk.${index}`, code: "bundled_questions", maximum: 8, ...detail }] });
+          }
           if (proposal?.plan.executor === "secretary" && overlongTaskAnswer(proposal.plan) >= 0)
             throw new PlanValidationError({ phase: "schema", issueCount: 1,
               issues: [{ path: "expectedQuestions", code: "bundled_questions" }] });

@@ -140,6 +140,22 @@ describe("Chat proposal validation recovery — offline, no calls", () => {
   });
 });
 describe("Legacy iOS receives an explanation, not an empty failed bubble", () => {
+  it("retains a safe sayAsk item/subreason in service diagnostics AND repository JSON", async () => {
+    const validation = { phase: "schema" as const, issueCount: 1,
+      issues: [{ path: "sayAsk.2", code: "bundled_questions", reason: "length" as const,
+        reasons: ["length" as const], wordCount: 9, questionCount: 0, maximum: 8 }] };
+    const r = { claim: vi.fn(async () => true), messages: vi.fn(async () => ({ messages: [] })), save: vi.fn() };
+    const provider = { available: () => true, generate: async function* () {
+      yield { validation }; throw new PlanValidationError(validation);
+    } };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await (new ChatService(r as any, provider) as any).run("owner", "conversation", "reply", 1, []);
+    const evidence = r.save.mock.calls.at(-1)![5];
+    expect(evidence.validation).toEqual([validation]);
+    const query = vi.fn(async (_sql: string, _params: unknown[]) => ({ rowCount: 1, rows: [] }));
+    await new ChatRepository({ query } as any).save("owner", "reply", "Error", "failed", "INVALID_CALL_PLAN", evidence);
+    expect(JSON.parse(query.mock.calls[0][1][7] as string).validation).toEqual([validation]);
+  });
   it("keeps both model usages and the proposal, without creating a task during repair", async () => {
     mock.create.mockReturnValueOnce(round("{")).mockReturnValueOnce(round(plan, "req_2"));
     const r = { claim: vi.fn(async () => true), messages: vi.fn(async () => ({ messages: [] })), save: vi.fn() };

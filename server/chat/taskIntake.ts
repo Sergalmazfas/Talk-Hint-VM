@@ -8,16 +8,29 @@ const norm = (s: string) => s.normalize("NFKC").replace(/[‘’]/g, "'").replac
 const backed = (s: string, turns: Turn[]) => turns.some(t => t.role === "user" && norm(t.text).includes(norm(s)));
 export type TaskGap = "frame" | "opening" | "date" | "zone" | "boundary" | "long";
 /** Conservative text check, not a general semantic parser. Approved opening is never rewritten here. */
-export function bundledTaskQuestion(plan: CallPlan) {
-  return plan.sayAsk.findIndex(s => (
-    secretarySpeechWords(s, [plan.secretaryOpening?.firstPhrase, ...plan.ownerFacts].join(" ")) > 8 ||
-    /\b(?:no (?:payment|reward)|until\s+(?:\d|eight)|no later than)\b|без (?:оплаты|вознаграждения)|не позднее/i.test(s) ||
-    (s.match(/\?/g)?.length ?? 0) > 1 ||
-    /\b(?:where|when|who(?:m)?|whether|what(?: time)?)\b[^?]*\band\s+(?:where|when|who(?:m)?|whether|what(?: time)?)\b/i.test(s) ||
-    /[;?]\s*(?:if\b[^;?]*,?\s*)?(?:ask\b|спроси|узнай)/i.test(s) ||
-    /\b(?:I|we)(?:['’]ll|\s+(?:will|plan to|can))\s+(?:arrive|come|pick up|collect|be there)\b/i.test(s)
-  ));
+export type TaskQuestionReason = "length" | "multiple_questions" | "deadline" | "formulation";
+export type TaskQuestionIssue = {
+  index: number; reason: TaskQuestionReason; reasons: TaskQuestionReason[]; wordCount: number; questionCount: number;
+};
+/** Same acceptance rules as before; return only positions, categories and counts, never speech. */
+export function taskQuestionIssue(plan: CallPlan): TaskQuestionIssue | undefined {
+  const context = [plan.secretaryOpening?.firstPhrase, ...plan.ownerFacts].join(" ");
+  for (let index = 0; index < plan.sayAsk.length; index++) {
+    const s = plan.sayAsk[index];
+    const wordCount = secretarySpeechWords(s, context), questionCount = s.match(/\?/g)?.length ?? 0;
+    const reasons: TaskQuestionReason[] = [];
+    if (wordCount > 8) reasons.push("length");
+    if (/\b(?:until\s+(?:\d|eight)|no later than)\b|не позднее/i.test(s)) reasons.push("deadline");
+    if (/\bno (?:payment|reward)\b|без (?:оплаты|вознаграждения)/i.test(s) ||
+        /\b(?:I|we)(?:['’]ll|\s+(?:will|plan to|can))\s+(?:arrive|come|pick up|collect|be there)\b/i.test(s))
+      reasons.push("formulation");
+    if (questionCount > 1 ||
+        /\b(?:where|when|who(?:m)?|whether|what(?: time)?)\b[^?]*\band\s+(?:where|when|who(?:m)?|whether|what(?: time)?)\b/i.test(s) ||
+        /[;?]\s*(?:if\b[^;?]*,?\s*)?(?:ask\b|спроси|узнай)/i.test(s)) reasons.push("multiple_questions");
+    if (reasons.length) return { index, reason: reasons[0], reasons, wordCount, questionCount };
+  }
 }
+export const bundledTaskQuestion = (plan: CallPlan) => taskQuestionIssue(plan)?.index ?? -1;
 export const overlongTaskAnswer = (plan: CallPlan) => plan.expectedQuestions.findIndex(q =>
   q.answer !== null && secretarySpeechWords(q.answer, [plan.secretaryOpening?.firstPhrase, ...plan.ownerFacts].join(" ")) > 8);
 

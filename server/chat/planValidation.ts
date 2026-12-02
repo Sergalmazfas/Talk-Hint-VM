@@ -2,10 +2,13 @@ import type { ZodIssue } from "zod";
 import { ChatError } from "./contracts";
 import type { CallPlan } from "../../shared/callPlan";
 import { taskFrameSchema } from "../../shared/taskFrame";
+import { isDeepStrictEqual } from "node:util";
+import type { TaskQuestionIssue } from "./taskIntake";
 
 export type PlanValidation = {
   phase: "json" | "schema" | "intake";
-  issues: { path: string; code: string; maximum?: number; minimum?: number; keys?: string[] }[];
+  issues: ({ path: string; code: string; maximum?: number; minimum?: number; keys?: string[] }
+    & Partial<Pick<TaskQuestionIssue, "reason" | "reasons" | "wordCount" | "questionCount">>)[];
   issueCount: number;
 };
 // Never log Zod messages/received values/arbitrary property names: these may contain PII.
@@ -62,8 +65,32 @@ export function protectCorrection(originalArguments: string, corrected: CallPlan
 }
 /** Sent back only to the model that just proposed the data; never a privileged tool. */
 export function correctionFeedback(validation: PlanValidation) {
+  const target = validation.issues.find(i => i.code === "bundled_questions" && /^sayAsk\.\d+$/.test(i.path));
   return JSON.stringify({ error: "PLAN_NOT_CREATED", validation,
+    ...(target ? { repairScope: { field: "sayAsk", index: Number(target.path.split(".")[1]),
+      allowSplit: true, preserveOtherItemsAndFields: true, preserveIntake: true },
+      targetedInstruction: "Change ONLY this sayAsk item; you may replace it with one or more short items. Keep every preceding/following item and ALL other fields, including intake, EXACTLY unchanged. Do not discard facts or constraints. If that requires changing other fields, ask the owner instead." } : {}),
     instruction: "Correct SAME full plan with propose_call_plan ONCE. Flat fields; optional sibling intake. sayAsk<=15x500 chars; plan<=12000. For bundled_questions split into ONE-question items, each <=8 words excluding names,numbers,amounts,addresses,email. Boundary/deadline/no-payment facts stay SILENT in taskFrame/ownerFacts. expectedQuestions.answer=spoken <=8 words ONLY if asked, not meta-instructions or owner callback; unknown=null. Keep conditions, not long explanations. Speak ABOUT owner, never I/we will arrive. Keep EXACT agreed first phrase and taskFrame unchanged. Preserve facts, corrections, bans, recipient/phone/executor/language. Add no questions/facts or permissions. Missing essentials: ask owner. Never truncate." });
+}
+export type SayAskRepairScope = { plan: CallPlan; index: number; intake: unknown };
+/** A local repair may split its ONE item, never rewrite neighbours, facts or permissions. */
+export function protectSayAskRepair(scope: SayAskRepairScope, corrected: CallPlan, intake: unknown) {
+  const { sayAsk: before, ...originalFields } = scope.plan;
+  const { sayAsk: after, ...correctedFields } = corrected;
+  const issues: PlanValidation["issues"] = [];
+  for (const key of Array.from(new Set([...Object.keys(originalFields), ...Object.keys(correctedFields)]))) {
+    if (!isDeepStrictEqual((originalFields as any)[key], (correctedFields as any)[key]))
+      issues.push({ path: safeFields.has(key) || key === "secretaryOpening" ? key : "$",
+        code: "changed_outside_repair_target" });
+  }
+  if (!isDeepStrictEqual(scope.intake, intake))
+    issues.push({ path: "intake", code: "changed_outside_repair_target" });
+  const prefix = before.slice(0, scope.index), suffix = before.slice(scope.index + 1);
+  if (scope.index < 0 || scope.index >= before.length || after.length < before.length ||
+      !isDeepStrictEqual(after.slice(0, prefix.length), prefix) ||
+      (suffix.length && !isDeepStrictEqual(after.slice(-suffix.length), suffix)))
+    issues.push({ path: "sayAsk", code: "changed_outside_repair_target" });
+  if (issues.length) throw new PlanValidationError({ phase: "schema", issues, issueCount: issues.length });
 }
 export function planFailureText(language: string, validation: PlanValidation, code = "INVALID_CALL_PLAN"): string {
   const over = validation.issues.find(i => i.code === "too_big" && i.path === "sayAsk");

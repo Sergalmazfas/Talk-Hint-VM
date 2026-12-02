@@ -35,8 +35,35 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
     resolve: () => connected(), start: async () => { ws.event({ type: "start", contractVersion: 1, sessionId: row.id }); await drain(); } };
 }
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("HintFox full duplex server, synthetic sockets only", () => {
+  it("logs ready, only the first accepted audio packet, and the numeric client close code", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const f = setup(); await f.start();
+    f.ws.event({ type: "audio.append", seq: 0, audio: Buffer.alloc(960).toString("base64") });
+    f.ws.event({ type: "audio.append", seq: 1, audio: Buffer.alloc(960).toString("base64") });
+    f.ws.emit("close", 1006, Buffer.from("PRIVATE CLOSE REASON")); await drain();
+    const entries = log.mock.calls.filter(x => x[0] === "[HintFox]").map(x => JSON.parse(x[1] as string));
+    expect(entries.filter(x => x.event === "ready")).toHaveLength(1);
+    expect(entries.filter(x => x.event === "first_input")).toHaveLength(1);
+    expect(entries.find(x => x.event === "client_close")).toMatchObject({
+      sessionId: f.row.id, closeCode: 1006, readySeen: true, firstInputSeen: true });
+    expect(JSON.stringify(entries)).not.toContain("PRIVATE");
+    expect(entries.map(x => x.event).indexOf("ready")).toBeLessThan(entries.map(x => x.event).indexOf("first_input"));
+    expect(f.factory).toHaveBeenCalledOnce();
+  });
+  it("records ready without first input and provider close codes even during cleanup", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const f = setup(); await f.start();
+    f.event({ type: "transport_closed", closeCode: 1011, reason: "PRIVATE UPSTREAM REASON" });
+    await drain();
+    const entries = log.mock.calls.filter(x => x[0] === "[HintFox]").map(x => JSON.parse(x[1] as string));
+    expect(entries.find(x => x.event === "provider_close")).toMatchObject({
+      closeCode: 1011, readySeen: true, firstInputSeen: false });
+    expect(entries.some(x => x.event === "first_input")).toBe(false);
+    expect(JSON.stringify(entries)).not.toContain("PRIVATE");
+    expect(f.peer.close).toHaveBeenCalledOnce();
+  });
   it("does not open provider until explicit start; validates ready before audio", async () => {
     const f = setup();
     expect(f.factory).not.toHaveBeenCalled();

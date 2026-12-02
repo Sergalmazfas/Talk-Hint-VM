@@ -73,11 +73,11 @@ export class DevLiveClient {
       });
       socket.on("unexpected-response", (_req, res) => { res.resume(); fail("LIVE_ACCESS_REJECTED_NO_FALLBACK"); });
       socket.on("error", () => fail("LIVE_TRANSPORT_ERROR"));
-      socket.on("close", () => {
+      socket.on("close", (closeCode: number) => {
         clearTimeout(this.startup);
         if (!this.ready) reject(Error("LIVE_CLOSED_BEFORE_START"));
         this.finishClose?.(this.finalized);
-        this.event({ type: "transport_closed", finalized: this.finalized });
+        this.event({ type: "transport_closed", finalized: this.finalized, closeCode });
       });
     });
   }

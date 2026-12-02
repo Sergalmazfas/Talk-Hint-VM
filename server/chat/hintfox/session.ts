@@ -5,6 +5,7 @@ import { LiveTransport, type LiveConfig } from "../../voice/liveTransport";
 import { ChatError } from "../contracts";
 import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced } from "./policy";
 import type { HintFoxStore } from "./store";
+import { hintFoxDiagnostic } from "./diagnostics";
 
 export type LivePeer = Pick<LiveTransport, "connect" | "send" | "close">;
 export type LiveFactory = (config: LiveConfig, receive: (event: any) => void) => LivePeer;
@@ -44,6 +45,12 @@ export class HintFoxSession {
     if (this.ws.readyState === 1) this.ws.send(JSON.stringify(e));
   }
   private stage(name: string) { this.stageTimes[name] ??= Math.round(performance.now()); }
+  private diagnostic(event: string, detail: { code?: string; closeCode?: number; reason?: string } = {}) {
+    hintFoxDiagnostic({ event, sessionId: this.row.id, ...detail,
+      readySeen: this.stageTimes.ready !== undefined, firstInputSeen: this.stageTimes.input_received !== undefined,
+      closing: !!this.closing, wsOpen: this.ws.readyState === 1,
+      ...(this.stageTimes.ready === undefined ? {} : { sinceReadyMs: Math.max(0, performance.now() - this.stageTimes.ready) }) });
+  }
   attach() {
     const timeout = setTimeout(() => void this.fail("START_TIMEOUT"), 5000);
     this.timers.push(timeout); timeout.unref?.();
@@ -54,8 +61,14 @@ export class HintFoxSession {
         this.receive(frame.parse(JSON.parse(raw.toString())));
       } catch (e) { void this.fail(e instanceof ChatError ? e.code : "INVALID_REQUEST"); }
     });
-    this.ws.on("close", () => void this.stop("transport_closed"));
-    this.ws.on("error", () => void this.stop("transport_error"));
+    this.ws.on("close", (closeCode: number) => {
+      this.diagnostic("client_close", { closeCode });
+      void this.stop("transport_closed");
+    });
+    this.ws.on("error", () => {
+      this.diagnostic("client_error", { code: "SOCKET_ERROR" });
+      void this.stop("transport_error");
+    });
   }
   private receive(e: z.infer<typeof frame>) {
     if (e.type === "stop") { void this.stop(e.reason); return; }
@@ -85,7 +98,9 @@ export class HintFoxSession {
     // Prevent accelerated audio uploads from escaping the reserved wall duration.
     if (this.inputSeq * 20 > Date.now() - this.begun + 1000) throw new ChatError("INPUT_TOO_FAST", 400);
     if (voiced(bytes)) this.lastVoice = Date.now();
+    const firstInput = this.stageTimes.input_received === undefined;
     this.stage("input_received");
+    if (firstInput) this.diagnostic("first_input");
     this.ai!.send({ type: "session.input_audio.append", audio: e.audio });
   }
   private async start() {
@@ -106,6 +121,8 @@ export class HintFoxSession {
     await this.store.active(this.row.user_id, this.row.id);
     if (this.closing) return;
     this.ready = true; this.begun = Date.now(); this.lastVoice = Date.now(); this.stage("ready");
+    hintFoxDiagnostic({ event: "ready", sessionId: this.row.id, wsOpen: this.ws.readyState === 1,
+      sinceConnectMs: this.stageTimes.ready - this.stageTimes.connect_start });
     const contractVersion = this.row.evidence.contractVersion ?? 1;
     this.send({ type: "ready", sessionId: this.row.id, model: MODEL, voice: VOICE,
       contractVersion, environment: contractVersion === 2 ? "production" : "development",
@@ -123,6 +140,10 @@ export class HintFoxSession {
     void check();
   }
   private provider(e: any) {
+    if (e.type === "transport_closed")
+      this.diagnostic("provider_close", { closeCode: e.closeCode });
+    else if (e.type === "error" || e.type === "transport_error")
+      this.diagnostic("provider_error", { code: e.type === "error" ? "PROVIDER_ERROR" : e.reason ?? "LIVE_TRANSPORT_CLOSED" });
     if (e.type === "session.closed") {
       this.stage("usage");
       if (typeof e.usage?.seconds === "number" && Number.isFinite(e.usage.seconds) && e.usage.seconds >= 0 &&
@@ -180,6 +201,7 @@ export class HintFoxSession {
     });
   }
   private fail(code: string) {
+    if (!this.closing) this.diagnostic("session_error", { code });
     if (!this.closing) this.send({ type: "error", code, fatal: true, retryable: false, sessionId: this.row.id });
     return this.stop(code);
   }
@@ -189,6 +211,7 @@ export class HintFoxSession {
     let resolve!: () => void;
     this.closing = new Promise<void>(r => { resolve = r; });
     void this.finish(reason).catch(() => {
+      this.diagnostic("session_error", { code: "SETTLEMENT_UNAVAILABLE" });
       this.send({ type: "error", code: "SETTLEMENT_UNAVAILABLE", fatal: true, retryable: false, sessionId: this.row.id });
     }).finally(() => { if (this.ws.readyState === 1) this.ws.close(1000, "Ended"); resolve(); });
     return this.closing;
@@ -202,6 +225,7 @@ export class HintFoxSession {
     this.stage("close");
     await this.store.finish(this.row.user_id, this.row.id, reason, final ? this.seconds : null, this.stageTimes);
     const row = await this.store.own(this.row.user_id, this.row.id);
+    this.diagnostic("ended", { reason });
     this.send({ type: "ended", sessionId: this.row.id, reason, state: row.state,
       usage: { providerSeconds: row.evidence.providerSeconds ?? null, costMicroUsd: row.evidence.costMicroUsd ?? null,
         kind: "estimate_not_invoice" }, stages: this.stageTimes });
