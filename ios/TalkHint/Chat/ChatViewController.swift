@@ -62,6 +62,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     var hintFoxConsentFixture: ((ChatHintFoxBudget, @escaping () -> Void) -> Void)?
     var hintFoxPreviousSessionFixture: ((@escaping () -> Void) -> Void)?
     var hintFoxVoiceForTests: ChatHintFoxInlineVoice { hintFoxVoice }
+    /// 010: which voice a header/right-button tap was routed to. Never set by app code.
+    var voiceTapRouteFixture: ((ChatVoicePersona) -> Void)?
     #endif
     private var pendingNewVoice = false
     private var outbox: ChatOutbox?
@@ -91,6 +93,16 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private let dictationBar = ChatDictationBar()
     private let inputControls = UIStackView()
     private let orbButton = UIButton(type: .system)
+    /// Server + build gate for Agata's voice (what `orbButton.isEnabled` meant before 010).
+    private var agataVoiceAvailable = false
+    /// 010: the right-hand button is wired only where a voice client may run (same origin/build
+    /// policy as before); in DEBUG the offline HintFox fixtures also wire it.
+    private var voiceButtonClientEnabled: Bool {
+        #if DEBUG
+        if hintFoxFixtureDependencies != nil { return true }
+        #endif
+        return Self.voiceClientEnabled
+    }
     private static var voiceClientEnabled: Bool {
         ChatVoiceClientPolicy.allows(origin: AppConfig.baseURL,
                                      build: ChatVoiceClientPolicy.currentBuild)
@@ -422,7 +434,11 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             orbButton.accessibilityIdentifier = "chat-voice-open"
             orbButton.accessibilityLabel = NSLocalizedString("chat.voiceMode.open", comment: "")
             orbButton.accessibilityHint = NSLocalizedString("chat.voiceMode.noOutput", comment: "")
-            orbButton.addTarget(self, action: #selector(toggleAgataVoice), for: .touchUpInside)
+        }
+        if voiceButtonClientEnabled {
+            // 010: the right-hand button starts the voice chosen in Settings, exactly like the header.
+            // Agata keeps her own gates (openVoiceMode); HintFox keeps the capability/origin gate.
+            orbButton.addTarget(self, action: #selector(headerVoiceTapped), for: .touchUpInside)
         }
         if appearance.isApprovedReference {
             orbButton.setImage(UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold))?.withTintColor(.white, renderingMode: .alwaysOriginal), for: .disabled)
@@ -526,6 +542,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             async let recent = api.chatConversations()
             capabilities = try await caps
             orbButton.isEnabled = Self.voiceClientEnabled && capabilities?.voiceMode?.available == true
+            agataVoiceAvailable = orbButton.isEnabled
             updateHeaderVoice()
             guard isCurrentOwner else { return }
             fileButton.isEnabled = (capabilities?.attachments.available ?? false)
@@ -727,10 +744,19 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     @objc private func toggleAgataVoice() {
         if agataVoice.isRunning { agataVoice.stop() } else { openVoiceMode() }
     }
-    /// HintFox runs only its own session (never Agata's, never a fallback to Agata).
-    /// Without a supported v1 Dev capability its tap reaches neither network nor microphone.
+    /// 010: the header persona and the right-hand waveform button do the same thing — start or
+    /// stop the voice selected in Settings. HintFox runs only its own session (never Agata's,
+    /// never a fallback to Agata); without a supported capability its tap only shows the
+    /// server's reason and reaches neither network nor microphone. One voice at a time:
+    /// Agata left running from before a switch to HintFox is only stopped by the tap.
     @objc private func headerVoiceTapped() {
-        if agataHeader.persona == .hintFox { toggleHintFoxVoice(); return }
+        #if DEBUG
+        voiceTapRouteFixture?(agataHeader.persona)
+        #endif
+        if agataHeader.persona == .hintFox {
+            if agataVoice.isRunning, !isHintFoxVoiceRunning { agataVoice.stop(); return }
+            toggleHintFoxVoice(); return
+        }
         guard agataHeader.persona == .agata else { return }
         toggleAgataVoice()
     }
@@ -756,7 +782,13 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private var hintFoxSupported: Bool { hintFoxContract != nil }
     private func toggleHintFoxVoice() {
         if isHintFoxVoiceRunning { hintFoxVoice.stop(reason: "user"); return }
-        guard let contract = hintFoxContract, isCurrentOwner, presentedViewController == nil,
+        guard let contract = hintFoxContract else {
+            // 010: not allowed by the server — explain with its reason; no network, no microphone.
+            guard isCurrentOwner else { return }
+            statusLabel.text = hintFoxUnavailableText
+            return
+        }
+        guard isCurrentOwner, presentedViewController == nil,
               let conversation = currentConversation else { return }
         // Agata, dictation or a phone call own audio: explain, never start a second voice.
         guard !agataVoice.isRunning, !agataVoice.isRecovering, !dictation.isBusy,
@@ -777,14 +809,21 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                     && SessionStore.shared.chatVoicePersona == .hintFox && self.hintFoxContract == contract
             })
     }
+    /// Short text shown when HintFox is tapped without a supported hintFoxVoice:
+    /// the server's `reason` when present, otherwise the existing "unavailable" line.
+    var hintFoxUnavailableText: String {
+        let reason = capabilities?.hintFoxVoice?.reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return reason.isEmpty ? ChatHintFoxText.get("disabled") : reason
+    }
     /// 009: capability reloaded/withdrawn/changed while a HintFox snapshot is alive →
     /// stop at once (local audio first). Never starts or swaps to another version.
     private func reconcileHintFoxSnapshot() {
         guard hintFoxStarted, let running = hintFoxVoice.contract, hintFoxContract != running else { return }
         hintFoxVoice.stop(reason: "user")
     }
-    /// Header orb follows the locally chosen voice. Agata keeps the existing voice gates;
-    /// HintFox stays inactive until the server announces a supported hintFoxVoice.
+    /// Header orb follows the locally chosen voice. Agata keeps the existing voice gates.
+    /// 010: HintFox is always tappable at full brightness (header and right-hand button);
+    /// without a supported hintFoxVoice the tap only explains why.
     func updateHeaderVoice() {
         let persona = SessionStore.shared.chatVoicePersona
         reconcileHintFoxSnapshot()
@@ -793,9 +832,13 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             agataHeader.setActive(persona == .agata && agataVoice.isRunning)
             agataHeader.setPersona(persona)
         }
+        orbButton.isEnabled = persona == .agata
+            ? agataVoiceAvailable
+            : voiceButtonClientEnabled
         agataHeader.isEnabled = persona == .agata
             ? orbButton.isEnabled
-            : hintFoxSupported
+            : true
+        agataHeader.voiceAvailable = persona == .agata ? orbButton.isEnabled : hintFoxSupported
     }
     private func makeHintFoxVoice() -> ChatHintFoxInlineVoice {
         var deps: ChatHintFoxDependencies?

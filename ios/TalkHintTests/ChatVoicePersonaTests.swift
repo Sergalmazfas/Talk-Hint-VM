@@ -145,8 +145,9 @@ final class ChatVoicePersonaTests: XCTestCase {
             XCTAssertFalse(header.foxView.isHidden)
             XCTAssertEqual(header.foxView.bounds.height, ChatHintFoxView.height, accuracy: 0.5)
             if announced != true {
-                XCTAssertFalse(header.isEnabled)
-                XCTAssertEqual(header.alpha, 0.45, accuracy: 0.001)
+                // 010: no hintFoxVoice — fox still opaque and tappable, waiting picture.
+                XCTAssertFalse(header.voiceAvailable)
+                XCTAssertEqual(header.alpha, 1, accuracy: 0.001)
                 XCTAssertEqual(header.orbView.phase, .unavailable)
             }
             let before = paths.count
@@ -176,7 +177,7 @@ final class ChatVoicePersonaTests: XCTestCase {
         SessionStore.shared.chatVoicePersona = .hintFox
         chat.updateHeaderVoice() // What viewWillAppear does after returning from Settings.
         XCTAssertEqual(header.caption.text, "HintFox")
-        XCTAssertFalse(header.isEnabled)
+        XCTAssertFalse(header.voiceAvailable)
         XCTAssertTrue(header.orbHost.view.isHidden)
         XCTAssertFalse(header.foxView.isHidden)
         SessionStore.shared.chatVoicePersona = .agata

@@ -1,10 +1,10 @@
 import UIKit
 
 /// 006: HintFox in the chat header — the fox picture (80 pt high, no circle, no background)
-/// instead of the orb. Calm motion only: a blink (idle → blink for 120 ms every 3–6 s),
-/// a sway of ±3° over 4 s and breathing 1.00–1.02. State pictures: waiting = idle,
-/// thinking = thinking, speaking = talking, switched with a 200 ms cross-fade.
-/// Reduce Motion: no sway, breathing, blink or cross-fade. Visual only.
+/// instead of the orb. 010: motion is only a blink (idle → blink for 120 ms every 3–6 s);
+/// no sway, no breathing, no rotation or scale, always fully opaque. State pictures:
+/// waiting = idle, thinking = thinking, speaking = talking, switched with a 200 ms
+/// cross-fade. Reduce Motion: no blink or cross-fade. Visual only.
 @MainActor
 final class ChatHintFoxView: UIView {
     enum State: Equatable {
@@ -28,19 +28,12 @@ final class ChatHintFoxView: UIView {
     static let blinkImageName = "hintfoxBlink"
     static let blinkDuration: TimeInterval = 0.12
     static let blinkInterval: ClosedRange<TimeInterval> = 3...6
-    static let swayDegrees: CGFloat = 3
-    static let swayDuration: CFTimeInterval = 4
-    static let breathScale: CGFloat = 1.02
-    static let breathDuration: CFTimeInterval = 4
     static let stateFadeDuration: TimeInterval = 0.2
-    static let swayKey = "hintfox.sway"
-    static let breathKey = "hintfox.breath"
 
-    /// Sways (rotation); the image view inside breathes (scale) so the two never fight.
-    let swayView = UIView()
     let imageView = UIImageView()
     private(set) var state: State = .idle
     private(set) var isBlinking = false
+    /// The blink loop is allowed (visible, app active, Reduce Motion off).
     private(set) var isAnimating = false
     private var blinkTimer: Timer?
     private var blinkEnd: Timer?
@@ -58,25 +51,18 @@ final class ChatHintFoxView: UIView {
         backgroundColor = .clear
         isUserInteractionEnabled = false
         accessibilityIdentifier = "chat-voice-header-hintfox"
-        swayView.backgroundColor = .clear
-        swayView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(swayView)
         imageView.backgroundColor = .clear
         imageView.contentMode = .scaleAspectFit
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.image = Self.image(State.idle.imageName)
-        swayView.addSubview(imageView)
+        addSubview(imageView)
         let size = imageView.image?.size ?? .zero
         let aspect = size.height > 0 ? size.width / size.height : 1
         NSLayoutConstraint.activate([
-            swayView.topAnchor.constraint(equalTo: topAnchor),
-            swayView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            swayView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            swayView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageView.topAnchor.constraint(equalTo: swayView.topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: swayView.bottomAnchor),
-            imageView.leadingAnchor.constraint(equalTo: swayView.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: swayView.trailingAnchor),
+            imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
             heightAnchor.constraint(equalToConstant: Self.height),
             widthAnchor.constraint(equalToConstant: Self.height * aspect),
         ])
@@ -105,40 +91,10 @@ final class ChatHintFoxView: UIView {
     }
     override var isHidden: Bool { didSet { refreshMotion() } }
 
-    /// Starts the calm motion only when visible, the app is active and Reduce Motion is off.
+    /// Blinks only when visible, the app is active and Reduce Motion is off.
     @objc func refreshMotion() {
-        let allowed = window != nil && !isHidden && appActive() && !reduceMotion()
-        if allowed { startMotion() } else { stopMotion() }
-    }
-    private func startMotion() {
-        if !isAnimating {
-            isAnimating = true
-            let sway = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-            let angle = Self.swayDegrees * .pi / 180
-            sway.values = [0, angle, 0, -angle, 0]
-            sway.keyTimes = [0, 0.25, 0.5, 0.75, 1]
-            sway.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
-            sway.duration = Self.swayDuration
-            sway.repeatCount = .infinity
-            sway.isRemovedOnCompletion = false
-            swayView.layer.add(sway, forKey: Self.swayKey)
-            let breath = CABasicAnimation(keyPath: "transform.scale")
-            breath.fromValue = 1.0
-            breath.toValue = Self.breathScale
-            breath.duration = Self.breathDuration / 2
-            breath.autoreverses = true
-            breath.repeatCount = .infinity
-            breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            breath.isRemovedOnCompletion = false
-            imageView.layer.add(breath, forKey: Self.breathKey)
-        }
-        if state == .idle { scheduleBlink() } else { cancelBlink() }
-    }
-    private func stopMotion() {
-        isAnimating = false
-        swayView.layer.removeAnimation(forKey: Self.swayKey)
-        imageView.layer.removeAnimation(forKey: Self.breathKey)
-        cancelBlink()
+        isAnimating = window != nil && !isHidden && appActive() && !reduceMotion()
+        if isAnimating, state == .idle { scheduleBlink() } else { cancelBlink() }
     }
     private func scheduleBlink() {
         guard blinkTimer == nil, !isBlinking else { return }

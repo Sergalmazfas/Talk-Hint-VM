@@ -160,7 +160,7 @@ final class ChatHintFoxPilotTests: XCTestCase {
             let chat = try makeChat(harness)
             await HintFoxHarness.settle()
             let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
-            XCTAssertFalse(header.isEnabled, name)
+            XCTAssertFalse(header.voiceAvailable, name)
             header.sendActions(for: .touchUpInside)
             await HintFoxHarness.settle()
             XCTAssertEqual(harness.server.hintFoxKeys, [], name)
@@ -500,7 +500,7 @@ final class ChatHintFoxPilotTests: XCTestCase {
         chat.hintFoxConsentFixture = { _, accept in accept() }
         await HintFoxHarness.settle()
         let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
-        XCTAssertTrue(header.isEnabled, "production pilot capability enables the fox")
+        XCTAssertTrue(header.voiceAvailable, "production pilot capability enables the fox")
         XCTAssertFalse(header.foxView.isHidden)
         header.sendActions(for: .touchUpInside)
         await HintFoxHarness.settle()
@@ -515,7 +515,7 @@ final class ChatHintFoxPilotTests: XCTestCase {
                        "sessionId": HintFoxFixture.session])
         await HintFoxHarness.settle()
         XCTAssertFalse(chat.isHintFoxVoiceRunning)
-        XCTAssertFalse(header.isEnabled, "fox inactive after revocation")
+        XCTAssertFalse(header.voiceAvailable, "fox inactive after revocation")
         XCTAssertNil(ChatAudioOwnership.shared.owner)
         XCTAssertTrue(all(chat.view, UILabel.self).contains { $0.text == text("accessRevoked") })
         let before = harness.server.hintFoxKeys.filter { $0.contains("budget") || $0.contains("/conversations/") }

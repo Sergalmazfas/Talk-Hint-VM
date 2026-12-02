@@ -18,9 +18,13 @@ final class ChatAgataHeaderControl: UIControl {
     private var sessionPhase: ChatVoiceOrbView.Phase = .thinking
     private(set) var level: Double = 0
 
+    /// 010: the server allows the selected voice. HintFox stays tappable (to explain why)
+    /// and at full brightness even when this is false; it just shows the waiting picture.
+    var voiceAvailable = true { didSet { if voiceAvailable != oldValue { render() } } }
+
     /// What the orb renders now.
     var displayedPhase: ChatVoiceOrbView.Phase {
-        guard isEnabled else { return .unavailable }
+        guard isEnabled, voiceAvailable else { return .unavailable }
         return isActive ? sessionPhase : .idle
     }
     var orbView: ChatVoiceOrbView { orbHost.rootView }
@@ -70,7 +74,8 @@ final class ChatAgataHeaderControl: UIControl {
 
     override var isEnabled: Bool { didSet { render() } }
     override var isHighlighted: Bool {
-        didSet { [orbHost.view, foxView].forEach { $0?.alpha = isHighlighted ? 0.7 : 1 } }
+        // 010: the fox is never translucent, not even while pressed.
+        didSet { orbHost.view.alpha = isHighlighted ? 0.7 : 1 }
     }
     /// HintFox shows the fox picture; Agata shows the orb.
     var showsFox: Bool { persona == .hintFox }
@@ -102,9 +107,11 @@ final class ChatAgataHeaderControl: UIControl {
         render()
     }
     @objc private func render() {
-        alpha = isEnabled ? 1 : 0.45
-        accessibilityValue = isActive ? NSLocalizedString("stop", tableName: "Agata", comment: "") : nil
         let fox = showsFox
+        // 010: HintFox always at full brightness; only Agata's orb dims when unavailable.
+        alpha = fox || isEnabled ? 1 : 0.45
+        foxView.alpha = 1
+        accessibilityValue = isActive ? NSLocalizedString("stop", tableName: "Agata", comment: "") : nil
         orbHost.view.isHidden = fox
         foxView.isHidden = !fox
         if fox { foxView.setState(ChatHintFoxView.State(displayedPhase)) }
