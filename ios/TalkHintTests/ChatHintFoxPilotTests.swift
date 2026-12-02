@@ -37,7 +37,8 @@ final class ChatHintFoxPilotTests: XCTestCase {
 
     private func coordinator(_ harness: HintFoxHarness) -> Box {
         let box = Box(ChatHintFoxInlineVoice(deps: harness.deps))
-        box.voice.onStatus = { box.statuses.append($0) }
+        // 012: end statuses carry "Code: X"; compare the explanation part here.
+        box.voice.onStatus = { box.statuses.append(hintFoxPlain($0)) }
         box.voice.onEnded = { box.ended.append($0) }
         box.voice.onConsentRequest = { _, _, accept in box.consent = accept }
         return box
@@ -270,9 +271,11 @@ final class ChatHintFoxPilotTests: XCTestCase {
             harness.server.respond(HintFoxFixtureServer.prepareKey, 201, body)
             let box = coordinator(harness)
             box.voice.tap(conversationId: HintFoxFixture.conversation, contract: contract, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
+            await settle(until: { box.consent != nil })
             box.consent?()
-            await HintFoxHarness.settle()
+            // Wait for the outcome, not a fixed delay (a slow fixture answer leaked the lease
+            // into the next case and cascaded failures).
+            await settle(until: { !box.ended.isEmpty && harness.server.count(HintFoxFixtureServer.stopKey()) > 0 })
             XCTAssertTrue(harness.sockets.isEmpty, name)
             XCTAssertTrue(harness.audios.isEmpty, name)
             XCTAssertEqual(box.statuses.last ?? nil, text("protocolError"), name)
@@ -517,7 +520,10 @@ final class ChatHintFoxPilotTests: XCTestCase {
         XCTAssertFalse(chat.isHintFoxVoiceRunning)
         XCTAssertFalse(header.voiceAvailable, "fox inactive after revocation")
         XCTAssertNil(ChatAudioOwnership.shared.owner)
-        XCTAssertTrue(all(chat.view, UILabel.self).contains { $0.text == text("accessRevoked") })
+        // 012: the label shows the explanation plus "Code: HINTFOX_ACCESS_REVOKED".
+        XCTAssertTrue(all(chat.view, UILabel.self).contains {
+            hintFoxPlain($0.text) == text("accessRevoked") && $0.text?.contains("HINTFOX_ACCESS_REVOKED") == true
+        })
         let before = harness.server.hintFoxKeys.filter { $0.contains("budget") || $0.contains("/conversations/") }
         header.sendActions(for: .touchUpInside)
         await HintFoxHarness.settle()

@@ -37,7 +37,17 @@ final class ChatHintFoxInlineVoice {
             object: nil, queue: .main) { [weak self] note in
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue
             guard type == nil || type == AVAudioSession.InterruptionType.began.rawValue else { return }
-            Task { @MainActor in self?.stop(reason: "audio_interruption") }
+            // 012: a stale "began" delivered on activation for an app that had been suspended
+            // is not a real interruption (Apple: AVAudioSessionInterruptionWasSuspendedKey).
+            if (note.userInfo?[AVAudioSessionInterruptionWasSuspendedKey] as? NSNumber)?.boolValue == true {
+                ChatHintFoxStageLog.shared.record("interruption.ignored", "wasSuspended=true")
+                return
+            }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.isRunning { self.deps.stageLog.record("interruption.began") }
+                self.stop(reason: "audio_interruption")
+            }
         })
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
@@ -159,7 +169,8 @@ final class ChatHintFoxInlineVoice {
             conversationId = nil
             contract = nil
             onActive?(false)
-            onStatus?(ChatHintFoxText.get(error?.messageKey ?? "ended"))
+            // 012: explanation + technical code, never an anonymous "could not connect".
+            onStatus?(ChatHintFoxText.ended(error))
             onEnded?(error)
         case .latency, .settled: break
         }

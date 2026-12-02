@@ -74,6 +74,17 @@ enum HintFoxFixture {
     }
 }
 
+/// 012: an end-of-session status is "<explanation> Code: <CODE>"; this returns the
+/// explanation part so older assertions keep comparing the localized text.
+func hintFoxPlain(_ status: String?) -> String? {
+    guard let status else { return nil }
+    let format = ChatHintFoxText.get("errorCode")
+    guard let first = format.range(of: "%1$@"), let second = format.range(of: "%2$@") else { return status }
+    let separator = String(format[first.upperBound..<second.lowerBound])
+    guard !separator.isEmpty, let cut = status.range(of: separator, options: .backwards) else { return status }
+    return String(status[..<cut.lowerBound])
+}
+
 /// Shared, ordered log of HTTP/WS/audio effects (thread-safe: the HTTP transport is off-main).
 final class HintFoxEventLog: @unchecked Sendable {
     private let lock = NSLock()
@@ -169,6 +180,8 @@ final class FakeHintFoxSocket: ChatHintFoxSocket {
     var onText: ((String) -> Void)?
     var onClose: ((ChatHintFoxSocketEnd) -> Void)?
     private(set) var sent: [[String: Any]] = []
+    /// Wall-clock (uptime ns) of each `send`, same order as `sent`.
+    private(set) var sentAtNs: [UInt64] = []
     private(set) var connected = false
     private(set) var closed = false
     let log: HintFoxEventLog
@@ -178,6 +191,7 @@ final class FakeHintFoxSocket: ChatHintFoxSocket {
     func send(_ text: String) {
         let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
         sent.append(object)
+        sentAtNs.append(DispatchTime.now().uptimeNanoseconds)
         log.add("ws send \(object["type"] as? String ?? "?")")
     }
     func close() { closed = true; log.add("ws close") }
@@ -206,10 +220,23 @@ final class FakeHintFoxAudio: ChatHintFoxAudioIO {
     var route = "speaker"
     let log: HintFoxEventLog
 
+    /// 012: a start failure the real engine can raise (e.g. MICROPHONE_DENIED).
+    var startError: ChatHintFoxError?
+    /// 012: like a real tap — the first 20 ms microphone buffer arrives asynchronously
+    /// this many seconds after `start` (nil = the test captures by hand).
+    var autoCaptureAfter: Double?
+
     init(log: HintFoxEventLog) { self.log = log }
     func start(permit: ChatHintFoxCapturePermit) throws {
         guard permit.isValid else { throw ChatHintFoxError.audio("AUDIO_START_REFUSED") }
+        if let startError { log.add("audio start failed"); throw startError }
         self.permit = permit; started = true; log.add("audio start")
+        if let delay = autoCaptureAfter {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                self?.capture(HintFoxFixture.pcm(300), end: ChatVoiceMonoClock.nowMs())
+            }
+        }
     }
     func enqueue(_ pcm: Data) -> Bool {
         guard started, !stopped else { return false }
@@ -251,6 +278,11 @@ final class HintFoxHarness {
     var now: Int64 = 9_000_000_000_000 // ~104 days of uptime: large values must work
     var readyTimeout = 100.0
     var openTimeout = 100.0
+    var firstFrameTimeout = 100.0
+    var audioStartError: ChatHintFoxError?
+    var autoCaptureAfter: Double?
+    /// Isolated per run (not mirrored to the system log).
+    let stageLog = ChatHintFoxStageLog(mirror: false)
 
     init(hintFox: [String: Any]? = HintFoxFixture.capability()) {
         server = HintFoxFixtureServer(log: log, hintFox: hintFox)
@@ -268,6 +300,8 @@ final class HintFoxHarness {
             },
             audioFactory: { [unowned self] in
                 let audio = FakeHintFoxAudio(log: self.log)
+                audio.startError = self.audioStartError
+                audio.autoCaptureAfter = self.autoCaptureAfter
                 self.audios.append(audio)
                 return audio
             },
@@ -281,7 +315,8 @@ final class HintFoxHarness {
             },
             phoneBusy: { [unowned self] in self.phoneBusy },
             clock: { [unowned self] in self.now },
-            openTimeoutSeconds: openTimeout, readyTimeoutSeconds: readyTimeout, meterIntervalSeconds: 0.01)
+            openTimeoutSeconds: openTimeout, readyTimeoutSeconds: readyTimeout, meterIntervalSeconds: 0.01,
+            firstFrameTimeoutSeconds: firstFrameTimeout, stageLog: stageLog)
     }
 
     func releasePermission(_ granted: Bool) {

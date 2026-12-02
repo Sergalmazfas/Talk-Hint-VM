@@ -12,6 +12,11 @@ struct ChatHintFoxDependencies {
     var openTimeoutSeconds: Double = 10
     var readyTimeoutSeconds: Double = 15
     var meterIntervalSeconds: Double = 0.05
+    /// 012: after `ready` the microphone must produce its first 20 ms frame within this
+    /// time; otherwise the session stops visibly with MIC_NO_FRAMES instead of idling silently.
+    var firstFrameTimeoutSeconds: Double = 3
+    /// 012: local technical stage log (no audio, captions or tokens).
+    var stageLog: ChatHintFoxStageLog = .shared
 
     @MainActor
     static func live(api: APIClient) -> ChatHintFoxDependencies {
@@ -83,6 +88,9 @@ final class ChatHintFoxSession {
     private var meter: Task<Void, Never>?
     private var reportedLevel = 0.0
     private var maxSeconds = 300
+    private var readyAtMs: Int64?
+    private(set) var firstFrameAtMs: Int64?
+    private var log: ChatHintFoxStageLog { deps.stageLog }
 
     init(consent: ChatHintFoxConsent, deps: ChatHintFoxDependencies, isCurrent: @escaping () -> Bool) {
         self.consent = consent; self.deps = deps; self.isCurrent = isCurrent
@@ -92,12 +100,14 @@ final class ChatHintFoxSession {
 
     func start() async {
         guard live else { return }
+        log.record("session.start", "contract=\(consent.contract.contractVersion)")
         // Phone call, Agata, dictation or another voice already owns audio: no second voice.
         guard !deps.phoneBusy(), let lease = ChatAudioOwnership.shared.beginHintFox() else {
             fail(.audioBusy); return
         }
         self.lease = lease
         let granted = await deps.requestMicrophone()
+        log.record("permission", "granted=\(granted)")
         guard live else { releaseLocal(); return }
         // A system denial never creates a reservation.
         guard granted else { fail(.permissionDenied); return }
@@ -110,6 +120,7 @@ final class ChatHintFoxSession {
         var prepared: ChatHintFoxPrepared
         switch result {
         case .failure(let error):
+            log.record("prepare.failed", (error as? ChatHintFoxError)?.code ?? "PREPARE_INVALID_OR_LOST")
             if let rejected = error as? ChatHintFoxPrepareRejected {
                 // 201 that contradicts the frozen snapshot: no socket, no audio; the
                 // prepared reservation is stopped (best effort), never retried.
@@ -125,6 +136,7 @@ final class ChatHintFoxSession {
         }
         sessionId = prepared.sessionId
         maxSeconds = prepared.maxSeconds
+        log.record("prepare.ok", "maxSeconds=\(prepared.maxSeconds)")
         latency = ChatHintFoxLatencyTracker(sessionId: prepared.sessionId)
         guard live else {
             // Stopped / persona or chat changed while preparing: release the reservation.
@@ -149,6 +161,7 @@ final class ChatHintFoxSession {
             guard let self, !self.opened else { return }
             self.fail(.transportLost)
         }
+        log.record("ws.connect")
         socket.connect()
     }
 
@@ -157,9 +170,11 @@ final class ChatHintFoxSession {
     private func socketDidOpen() {
         guard live, !opened, let sessionId else { return }
         opened = true
+        log.record("ws.open")
         // Start immediately after 101 (contract: within 5 s). Only now may paid upstream begin.
         // Version from the frozen snapshot: 1 for Dev, 2 for the production pilot.
         send(["type": "start", "contractVersion": consent.contract.contractVersion, "sessionId": sessionId])
+        log.record("ws.start.sent")
         schedule(after: deps.readyTimeoutSeconds) { [weak self] in
             guard let self, !self.ready else { return }
             self.fail(.server("LIVE_NOT_READY"))
@@ -199,11 +214,13 @@ final class ChatHintFoxSession {
         case "message.saved": handleSaved(object)
         case "error":
             let code = (object["code"] as? String).flatMap { ChatHintFoxHTTP.validCode($0) ? $0 : nil } ?? "LIVE_PROTOCOL_ERROR"
+            log.record("server.error", "code=\(code) fatal=\(object["fatal"] as? Bool ?? true)")
             if object["fatal"] as? Bool == false { return }
             fail(.server(code))
         case "ended":
             guard (object["sessionId"] as? String) == sessionId else { fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return }
             stopReason = (object["reason"] as? String).flatMap { ChatHintFoxHTTP.validCode($0) ? $0 : nil }
+            log.record("server.ended", "reason=\(stopReason ?? "none")")
             finish(error: object["state"] as? String == "unknown" ? .server("USAGE_UNRECONCILED") : nil, notifyServer: false)
         default:
             break // Unknown server frames are ignored (forward compatible); never acted on.
@@ -221,19 +238,33 @@ final class ChatHintFoxSession {
               // Dev may omit them (008) but never contradict v1 / development.
               consent.contract.matches(contractVersion: object["contractVersion"],
                                        environment: object["environment"], ownerPilot: object["ownerPilot"]) else {
+            log.record("ready.rejected")
             fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
         }
         ready = true
+        readyAtMs = deps.clock()
+        log.record("ready.received")
+        // 012: nothing is awaited between `ready` and capture — the microphone starts
+        // synchronously here and every frame goes straight to audio.append.
         let permit = ChatHintFoxCapturePermit()
         self.permit = permit
         let audio = deps.audioFactory()
         self.audio = audio
         audio.onFrame = { [weak self] frame, end in self?.captured(frame, end: end) }
-        audio.onFailure = { [weak self] _ in self?.fail(.audio("AUDIO_INTERRUPTED")) }
+        audio.onFailure = { [weak self] code in
+            self?.log.record("audio.failure", code)
+            self?.fail(.audio(ChatHintFoxHTTP.validCode(code) ? code : "AUDIO_INTERRUPTED"))
+        }
         do {
             try audio.start(permit: permit)
         } catch {
             fail((error as? ChatHintFoxError) ?? .audio("AUDIO_START_FAILED")); return
+        }
+        log.record("audio.started", "route=\(audio.route)")
+        schedule(after: deps.firstFrameTimeoutSeconds) { [weak self] in
+            guard let self, self.ready, self.firstFrameAtMs == nil else { return }
+            // The engine runs but the microphone gives nothing: stop visibly, never idle silently.
+            self.fail(.audio("MIC_NO_FRAMES"))
         }
         setPhase(.listening, level: 0)
         meter = Task { [weak self] in
@@ -301,6 +332,7 @@ final class ChatHintFoxSession {
     private func socketClosed(_ end: ChatHintFoxSocketEnd) {
         guard !closed else { return }
         socket = nil
+        log.record("ws.closed", "http=\(end.httpStatus ?? 0) close=\(end.closeCode ?? 0) opened=\(opened)")
         if let status = end.httpStatus, !opened {
             let code: String
             switch status {
@@ -330,6 +362,11 @@ final class ChatHintFoxSession {
     private func captured(_ frame: Data, end: Int64) {
         guard live, ready, permit?.isValid == true, frame.count == ChatHintFoxContract.frameBytes else { return }
         send(["type": "audio.append", "seq": outSeq, "audio": frame.base64EncodedString()])
+        if outSeq == 0 {
+            let now = deps.clock()
+            firstFrameAtMs = now
+            log.record("audio.append.first", "seq=0 bytes=\(frame.count) afterReadyMs=\(now - (readyAtMs ?? now))")
+        }
         outSeq += 1
         let activePlayback = playbackActive
         switch vad.process(frame: frame, endMono: end) {
@@ -394,6 +431,7 @@ final class ChatHintFoxSession {
     private func finish(error: ChatHintFoxError?, notifyServer: Bool) {
         guard !closed else { return }
         closed = true
+        log.record("session.end", "code=\(error?.code ?? "none") reason=\(stopReason ?? "none") appends=\(outSeq)")
         releaseLocal()
         if let socket {
             if notifyServer, opened { send(["type": "stop", "reason": stopReason ?? "user"]) }

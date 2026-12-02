@@ -213,21 +213,44 @@ protocol ChatHintFoxAudioIO: AnyObject {
 /// AVAudioEngine with voice processing (echo cancellation) on the input, a tap that
 /// resamples the actual device rate to 24 kHz, and an AVAudioSourceNode render callback
 /// for playback. Nothing is written to disk.
+///
+/// 012: every start step throws its own code (no anonymous "could not start"), the input
+/// node is wired into the graph through a muted mixer so the engine always pulls the
+/// microphone, and an `AVAudioEngineConfigurationChange` (posted on real iPhones when
+/// voice processing / the speaker route settles right after start) re-wires and restarts
+/// the engine instead of killing the session before the first frame.
 @MainActor
 final class ChatHintFoxAudioEngine: ChatHintFoxAudioIO {
     var onFrame: ((Data, Int64) -> Void)?
     var onFailure: ((String) -> Void)?
     private var engine: AVAudioEngine?
     private var source: AVAudioSourceNode?
+    private var sink: AVAudioMixerNode?
     private let buffer = ChatHintFoxPlaybackBuffer()
     private var permit: ChatHintFoxCapturePermit?
     private var previous: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var observers: [NSObjectProtocol] = []
     private var activated = false
+    private var restarts = 0
+    private var deliveredFrames = 0
+    private let log: ChatHintFoxStageLog
+    /// Configuration changes tolerated per session before it stops visibly.
+    static let maxRestarts = 5
+
+    init(log: ChatHintFoxStageLog = .shared) { self.log = log }
+
+    /// Current system microphone permission (no prompt).
+    static var recordPermissionGranted: Bool {
+        if #available(iOS 17.0, *) { return AVAudioApplication.shared.recordPermission == .granted }
+        return AVAudioSession.sharedInstance().recordPermission == .granted
+    }
 
     func start(permit: ChatHintFoxCapturePermit) throws {
-        guard permit.isValid, engine == nil, !CallManager.shared.hasPhoneAudioSession else {
-            throw ChatHintFoxError.audio("AUDIO_START_REFUSED")
+        guard permit.isValid, engine == nil else { throw ChatHintFoxError.audio("AUDIO_START_REFUSED") }
+        guard !CallManager.shared.hasPhoneAudioSession else { throw ChatHintFoxError.audio("AUDIO_PHONE_BUSY") }
+        guard Self.recordPermissionGranted else {
+            log.record("audio.permission", "granted=false")
+            throw ChatHintFoxError.audio("MICROPHONE_DENIED")
         }
         self.permit = permit
         let session = AVAudioSession.sharedInstance()
@@ -235,40 +258,94 @@ final class ChatHintFoxAudioEngine: ChatHintFoxAudioIO {
         do {
             var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker]
             if #available(iOS 26.0, *) { options.insert(.allowBluetoothHFP) } else { options.insert(.allowBluetooth) }
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
-            try session.setActive(true)
+            do { try session.setCategory(.playAndRecord, mode: .voiceChat, options: options) }
+            catch { throw ChatHintFoxError.audio("AUDIO_SESSION_CATEGORY") }
+            do { try session.setActive(true) } catch { throw ChatHintFoxError.audio("AUDIO_SESSION_ACTIVATE") }
             activated = true
+            guard session.isInputAvailable else { throw ChatHintFoxError.audio("AUDIO_NO_INPUT") }
+            log.record("audio.session.active", "route=\(route) rate=\(Int(session.sampleRate))")
             let audio = AVAudioEngine()
-            try audio.inputNode.setVoiceProcessingEnabled(true) // fail closed: no echo protection, no voice
+            // Fail closed: no echo protection, no voice.
+            do { try audio.inputNode.setVoiceProcessingEnabled(true) }
+            catch { throw ChatHintFoxError.audio("AUDIO_VOICE_PROCESSING") }
             let output = AVAudioFormat(standardFormatWithSampleRate: Double(ChatHintFoxContract.sampleRate), channels: 1)!
             let node = Self.sourceNode(buffer: buffer, format: output)
             audio.attach(node)
             audio.connect(node, to: audio.mainMixerNode, format: output)
-            let input = audio.inputNode.outputFormat(forBus: 0)
-            guard input.sampleRate.isFinite, input.sampleRate > 0, input.channelCount > 0 else {
-                throw ChatHintFoxError.audio("AUDIO_INPUT_INVALID")
-            }
-            let deliver: @Sendable ([Data], Int64) -> Void = { [weak self] frames, endMs in
-                DispatchQueue.main.async {
-                    guard permit.isValid else { return }
-                    MainActor.assumeIsolated {
-                        for (index, frame) in frames.enumerated() {
-                            self?.onFrame?(frame, endMs - Int64(frames.count - 1 - index) * 20)
-                        }
+            // Muted pull-through: the input node is part of the rendered graph, never audible.
+            let sink = AVAudioMixerNode()
+            audio.attach(sink)
+            audio.connect(sink, to: audio.mainMixerNode, format: output)
+            sink.outputVolume = 0
+            engine = audio; source = node; self.sink = sink
+            try wireInput(audio, permit: permit)
+            observers.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                object: audio, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.configurationChanged() }
+            })
+            observers.append(NotificationCenter.default.addObserver(
+                forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.log.record("audio.media_reset")
+                    self?.onFailure?("AUDIO_MEDIA_RESET")
+                }
+            })
+            audio.prepare()
+            do { try audio.start() } catch { throw ChatHintFoxError.audio("AUDIO_ENGINE_START") }
+            log.record("audio.engine.started", "running=\(audio.isRunning)")
+        } catch {
+            let code = (error as? ChatHintFoxError)?.code ?? "AUDIO_START_FAILED"
+            log.record("audio.start.failed", code)
+            stop()
+            throw (error as? ChatHintFoxError) ?? ChatHintFoxError.audio("AUDIO_START_FAILED")
+        }
+    }
+
+    /// (Re)reads the real input format, connects the input into the muted sink and
+    /// installs a fresh tap + resampler for that rate.
+    private func wireInput(_ audio: AVAudioEngine, permit: ChatHintFoxCapturePermit) throws {
+        let input = audio.inputNode.outputFormat(forBus: 0)
+        guard input.sampleRate.isFinite, input.sampleRate > 0, input.channelCount > 0 else {
+            throw ChatHintFoxError.audio("AUDIO_INPUT_INVALID")
+        }
+        // Mono/stereo only: the mixer never sees an exotic multi-channel VP layout.
+        if let sink, input.channelCount <= 2 { audio.connect(audio.inputNode, to: sink, format: input) }
+        let deliver: @Sendable ([Data], Int64) -> Void = { [weak self] frames, endMs in
+            DispatchQueue.main.async {
+                guard permit.isValid else { return }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.deliveredFrames == 0 { self.log.record("audio.first_frame", "frames=\(frames.count)") }
+                    self.deliveredFrames += frames.count
+                    for (index, frame) in frames.enumerated() {
+                        self.onFrame?(frame, endMs - Int64(frames.count - 1 - index) * 20)
                     }
                 }
             }
-            Self.installTap(on: audio.inputNode, format: input, permit: permit, deliver: deliver)
-            observers.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
-                object: audio, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.onFailure?("AUDIO_ROUTE_CHANGED") }
-            })
-            engine = audio; source = node
-            audio.prepare()
-            try audio.start()
+        }
+        Self.installTap(on: audio.inputNode, format: input, permit: permit, deliver: deliver)
+        log.record("audio.tap.installed", "rate=\(Int(input.sampleRate)) ch=\(input.channelCount)")
+    }
+
+    /// Re-wire and restart after a system configuration change; stop visibly only when
+    /// that keeps failing.
+    private func configurationChanged() {
+        guard let engine, let permit, permit.isValid else { return }
+        restarts += 1
+        log.record("audio.config_change", "n=\(restarts) running=\(engine.isRunning) route=\(route)")
+        guard restarts <= Self.maxRestarts else { onFailure?("AUDIO_ROUTE_CHANGED"); return }
+        guard !CallManager.shared.hasPhoneAudioSession else { onFailure?("AUDIO_PHONE_BUSY"); return }
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        engine.disconnectNodeOutput(engine.inputNode)
+        do {
+            try wireInput(engine, permit: permit)
+            engine.prepare()
+            try engine.start()
+            log.record("audio.engine.restarted", "n=\(restarts)")
         } catch {
-            stop()
-            throw (error as? ChatHintFoxError) ?? ChatHintFoxError.audio("AUDIO_START_FAILED")
+            log.record("audio.restart.failed", (error as? ChatHintFoxError)?.code ?? "AUDIO_ENGINE_RESTART")
+            onFailure?("AUDIO_ENGINE_RESTART")
         }
     }
 
@@ -341,8 +418,9 @@ final class ChatHintFoxAudioEngine: ChatHintFoxAudioIO {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
             if let source { engine.detach(source) }
+            if let sink { engine.detach(sink) }
         }
-        engine = nil; source = nil
+        engine = nil; source = nil; sink = nil
         let session = AVAudioSession.sharedInstance()
         // A phone call owns the session: never deactivate or reconfigure under CallKit.
         if activated, !CallManager.shared.hasPhoneAudioSession {
