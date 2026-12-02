@@ -73,6 +73,7 @@ generation; verify current shared policy separately from older rollback modes.
 versions while older introduction rollback behavior remains available. Assuming
 the reserve name selects all historical behavior creates false regression tests.
 
-**How to apply:** Pin independent opening switches in rollback tests, retain
+**How to apply:** Pin all required opening switches in policy tests; do not
+infer independence between switches from independently approved policies. Retain
 exact full-prompt equality for versions using the same policy, and never change
 live behavior merely to restore an obsolete equality assertion.

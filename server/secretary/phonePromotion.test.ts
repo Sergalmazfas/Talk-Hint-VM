@@ -134,6 +134,9 @@ describe("Owner-approved Dev mechanisms promoted to telephone C, with exact C re
     expect(prompts[0]).toBe(prompts[1]);
   });
   it.each(["streaming-v1", "C-reserve"] as const)("keeps %s on the same approved v2 opening with no bridge", async version => {
+    // This is the v2 contract, even if the developer environment selects rollback.
+    vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "true");
+    vi.stubEnv("SECRETARY_BRIEF_OPENING_ENABLED", "true");
     vi.useFakeTimers();
     const registry = new RetellEngineRegistry(async function* () {
       yield { type: "text", text: "A supported task answer." };
