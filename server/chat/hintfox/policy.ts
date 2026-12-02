@@ -26,7 +26,7 @@ export function productionPilotEnabled(env = process.env) {
     env.HINTFOX_PRODUCTION_RELEASE_VERIFIED === "true";
 }
 export function hintFoxEnvironment(env = process.env): "development" | "production" {
-  if (env.NODE_ENV === "production") return "production";
+  if (env.NODE_ENV === "production" || env.REPLIT_DEPLOYMENT === "1") return "production";
   requireDev(env);
   return "development";
 }

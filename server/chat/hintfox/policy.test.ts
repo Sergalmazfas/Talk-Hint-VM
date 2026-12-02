@@ -106,8 +106,10 @@ describe("Release waits for green 008 AND one reconciled smoke", () => {
     m.smoke.unknownSpend = false; m.iosResultSha256 = "0".repeat(64);
     expect(await releaseReady(reader(m))).toBe(false);
   });
-  it("never enables production even with valid evidence", async () => {
+  it("never enables production without pilot flags even with valid evidence", async () => {
     vi.stubEnv("NODE_ENV", "production"); const read = reader();
+    vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT",undefined);
+    vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED",undefined);
     expect(await releaseReady(read)).toBe(false); expect(read).not.toHaveBeenCalled();
   });
 });

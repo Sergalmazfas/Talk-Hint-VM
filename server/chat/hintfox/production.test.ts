@@ -36,10 +36,46 @@ describe("Production HintFox isolated permission, offline sockets", () => {
       vi.stubEnv(key, "true");
     }
   });
-  it("never relabels deployed development or unknown/test as production", () => {
-    vi.stubEnv("NODE_ENV", "development");
+  it.each([undefined,"development","production"])("recognizes deployment=1 with NODE_ENV=%s, including bundled release evidence", async nodeEnv => {
+    vi.stubEnv("NODE_ENV",nodeEnv);
+    vi.stubEnv("REPLIT_DEPLOYMENT","1");
+    expect(hintFoxEnvironment()).toBe("production");
+    expect(() => requireHintFoxAccess()).not.toThrow();
+    expect(voiceContract()).toEqual({environment:"production",contractVersion:2,
+      clientRevisionRequired:9,ownerPilot:true});
+    const read=vi.fn(async()=>{throw Error("No Dev files on production");});
+    expect(await releaseReady(read)).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    const runtime=new HintFoxRuntime({} as any);
+    vi.spyOn(runtime.store,"refreshBudget").mockResolvedValue({
+      blockedByUnknown:false,remainingMicroUsd:5_000_000,activeSession:false,
+    } as any);
+    expect(await runtime.capability(true,"owner")).toMatchObject({
+      environment:"production",contractVersion:2,ownerPilot:true,available:true,
+    });
+  });
+  it.each(["HINTFOX_PRODUCTION_OWNER_PILOT","HINTFOX_PRODUCTION_RELEASE_VERIFIED"])("requires %s even when NODE_ENV is missing on deployment",async flag=>{
+    vi.stubEnv("NODE_ENV",undefined);vi.stubEnv("REPLIT_DEPLOYMENT","1");
+    vi.stubEnv(flag,undefined);
+    expect(hintFoxEnvironment()).toBe("production");
+    expect(() => requireHintFoxAccess()).toThrow("HINTFOX_DISABLED");
+    expect(voiceContract().ownerPilot).toBe(false);
+    const read=vi.fn(async()=>{throw Error("No Dev files");});
+    expect(await releaseReady(read)).toBe(false);expect(read).not.toHaveBeenCalled();
+  });
+  it("does not treat an undeployed unknown/test environment as production", () => {
+    vi.stubEnv("REPLIT_DEPLOYMENT","0");vi.stubEnv("NODE_ENV",undefined);
     expect(() => hintFoxEnvironment()).toThrow("DEV_ONLY");
     vi.stubEnv("NODE_ENV", "test"); expect(() => requireHintFoxAccess()).toThrow("DEV_ONLY");
+  });
+  it("keeps a deployment without either pilot flag disabled, not DEV_ONLY",async()=>{
+    vi.stubEnv("NODE_ENV",undefined);vi.stubEnv("REPLIT_DEPLOYMENT","1");
+    vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT",undefined);
+    vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED",undefined);
+    expect(() => requireHintFoxAccess()).toThrow("HINTFOX_DISABLED");
+    expect(await new HintFoxRuntime({} as any).capability(true,"owner")).toMatchObject({
+      environment:"production",ownerPilot:false,available:false,reason:"HINTFOX_DISABLED",
+    });
   });
   it("does not open Secretary/Translator/default Live even with both pilot flags ON", () => {
     const factory = vi.fn();

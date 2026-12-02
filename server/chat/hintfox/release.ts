@@ -15,6 +15,7 @@ const receipt = z.object({
 /** No network. Missing/stale native validation or smoke always keeps the orb off. */
 export async function releaseReady(read = (p: string) => readFile(p, "utf8")) {
   try {
+    // Use the shared runtime detector: deployments may omit NODE_ENV.
     if (hintFoxEnvironment() === "production") {
       // The two production switches are an explicit owner's release attestation.
       // Evidence is versioned/bundled; never depends on an ignored Dev file.

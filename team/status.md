@@ -1,5 +1,13 @@
 # Состояние команды и проекта
 
+## HintFox: исправлена среда production без NODE_ENV
+
+Точечный fix учитывает признак deployment; release использует тот же gate.
+Оба пилотных флага, sole-owner и общий бюджет сохранены. 130 целевых тестов
+прошли; «Встреча» проверена закрытой в deployed runtime без NODE_ENV.
+Production и Publish не менялись.
+[Diff, проверки и накопленный состав Publish](../docs/hintfox-deployment-environment-fix.md).
+
 ## «Встреча»: Hint снизу, только Dev
 
 Этап В реализован: отдельный owner-only endpoint, текущий Terra, подсказки

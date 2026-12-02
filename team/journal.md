@@ -1,5 +1,13 @@
 # Журнал изменений: 30 календарных дней
 
+## HintFox: исправлен DEV_ONLY на production
+
+При отсутствующем NODE_ENV явный признак Replit deployment теперь выбирает
+production-пилот HintFox. Изменён только его определитель среды; Dev,
+два флага, allowlist, деньги и чужие Live-защиты не менялись.
+130 целевых тестов зелёные; платных вызовов и Publish не было.
+[Отчёт и состав снимка относительно ce86e9e](../docs/hintfox-deployment-environment-fix.md).
+
 ## HintFox: подготовка production-пилота по решению владельца
 
 Добавлены два OFF-флага, sole-owner v2/ревизия9, отдельный scope Live-транспорта,
