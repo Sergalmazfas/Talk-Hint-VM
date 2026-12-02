@@ -35,3 +35,6 @@
 "noteSaved" = "HintFox · voice; the caption may be incomplete and does not prove all audio was heard";
 "noteInterrupted" = "HintFox · answer interrupted; the caption may differ from what was heard";
 "noteUnsaved" = "HintFox · not saved to history";
+"microphoneRevoked" = "No microphone access (Settings → TalkHint → Microphone). HintFox stopped; the microphone is off.";
+"microphoneSilent" = "The microphone sent no sound after connecting. HintFox stopped; nothing was sent.";
+"errorCode" = "%1$@ Code: %2$@";

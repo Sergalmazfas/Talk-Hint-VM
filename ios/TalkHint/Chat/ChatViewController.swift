@@ -570,7 +570,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             #endif
         } catch { if !Task.isCancelled, isCurrentOwner { showError(error) } }
     }
-    private func refreshVisibleConversation() async {
+    /// `reportFailure: false` keeps a voice end status (with its code) on screen: a failed
+    /// background history refresh must not replace it with a generic "Could not connect".
+    private func refreshVisibleConversation(reportFailure: Bool = true) async {
         guard let conversation = currentConversation, isCurrentOwner else { return }
         do {
             let page = try await api.chatMessages(conversationId: conversation.id)
@@ -583,7 +585,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             scheduleReadingRestore()
             updatePolling()
         } catch {
-            if !Task.isCancelled, isCurrentOwner { statusLabel.text = NSLocalizedString("chat.error.network", comment: "") }
+            if reportFailure, !Task.isCancelled, isCurrentOwner {
+                statusLabel.text = NSLocalizedString("chat.error.network", comment: "")
+            }
         }
     }
     private func restoreScrollPosition(_ position: CGPoint) {
@@ -887,7 +891,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             // Unsaved captions are labelled, never shown as saved; history is the source of truth.
             self.hintFoxTranscript.markUnsaved()
             self.renderMessages()
-            Task { await self.refreshVisibleConversation() }
+            Task { await self.refreshVisibleConversation(reportFailure: false) }
         }
         return voice
     }

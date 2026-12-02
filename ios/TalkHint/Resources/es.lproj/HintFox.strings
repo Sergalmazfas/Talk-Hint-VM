@@ -35,3 +35,6 @@
 "noteSaved" = "HintFox · voz; el subtítulo puede estar incompleto y no prueba que se oyó todo el audio";
 "noteInterrupted" = "HintFox · respuesta interrumpida; el subtítulo puede no coincidir con lo oído";
 "noteUnsaved" = "HintFox · no se guardó en el historial";
+"microphoneRevoked" = "Sin acceso al micrófono (Ajustes → TalkHint → Micrófono). HintFox se detuvo; el micrófono está apagado.";
+"microphoneSilent" = "El micrófono no envió sonido tras conectar. HintFox se detuvo; no se envió nada.";
+"errorCode" = "%1$@ Código: %2$@";

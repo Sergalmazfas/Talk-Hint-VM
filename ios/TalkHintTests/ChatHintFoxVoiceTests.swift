@@ -29,6 +29,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
     private struct Run {
         let voice: ChatHintFoxInlineVoice
         var statuses: [String?] = []
+        var rawStatuses: [String?] = []
         var ended: [ChatHintFoxError?] = []
         var consent: (() -> Void)?
         var previous: (() -> Void)?
@@ -42,7 +43,8 @@ final class ChatHintFoxVoiceTests: XCTestCase {
     private func coordinator(_ harness: HintFoxHarness) -> Box {
         let voice = ChatHintFoxInlineVoice(deps: harness.deps)
         let box = Box(Run(voice: voice))
-        voice.onStatus = { box.run.statuses.append($0) }
+        // 012: end statuses carry "Code: X"; `statuses` keeps the explanation, `rawStatuses` all.
+        voice.onStatus = { box.run.statuses.append(hintFoxPlain($0)); box.run.rawStatuses.append($0) }
         voice.onEnded = { box.run.ended.append($0) }
         voice.onConsentRequest = { _, _, accept in box.run.consent = accept }
         voice.onPreviousSession = { box.run.previous = $0 }

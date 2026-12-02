@@ -300,7 +300,11 @@ enum ChatHintFoxError: Error, Equatable {
         case .audio(let code):
             switch code {
             case "PLAYBACK_OVERFLOW": return "playbackOverflow"
-            case "AUDIO_INTERRUPTED": return "audioInterrupted"
+            case "AUDIO_INTERRUPTED", "AUDIO_ROUTE_CHANGED", "AUDIO_MEDIA_RESET", "AUDIO_ENGINE_RESTART":
+                return "audioInterrupted"
+            case "MICROPHONE_DENIED": return "microphoneRevoked"
+            case "MIC_NO_FRAMES": return "microphoneSilent"
+            case "AUDIO_PHONE_BUSY": return "audioBusy"
             default: return "audioFailed"
             }
         case .protocolViolation: return "protocolError"
@@ -337,6 +341,12 @@ enum ChatHintFoxError: Error, Equatable {
 enum ChatHintFoxText {
     static func get(_ key: String) -> String {
         NSLocalizedString(key, tableName: "HintFox", bundle: .main, comment: "")
+    }
+    /// 012: end-of-session status. Every stop that is not the owner's own shows the
+    /// explanation AND the technical code, so a real-device failure is never anonymous.
+    static func ended(_ error: ChatHintFoxError?) -> String {
+        guard let error, error != .cancelled else { return get("ended") }
+        return String(format: get("errorCode"), get(error.messageKey), error.code)
     }
     static func budgetSummary(_ budget: ChatHintFoxBudget) -> String {
         String(format: get("budgetSummary"), ChatHintFoxBudget.dollars(budget.limitMicroUsd),
