@@ -4,6 +4,8 @@ import { initialState } from "../aiCrew/domain";
 import { bindPhoneRollout, changePhoneVariant, rolloutState, selectedPhoneConfiguration } from "./phoneRollout";
 import { RetellEngineRegistry } from "../secretaryLab/retellEngine";
 import { SECRETARY_CALL_LIMIT_MS } from "./limits";
+import { briefSecretaryIntroductionPolicy, secretaryIntroductionPolicy } from "./ownerIdentity";
+import { PURPOSE_FIRST_CORE } from "./purposeFirst";
 
 class Socket extends EventEmitter {
   readyState = 1; bufferedAmount = 0; sent: any[] = [];
@@ -65,16 +67,69 @@ describe("Owner-approved Dev mechanisms promoted to telephone C, with exact C re
     vi.advanceTimersByTime(SECRETARY_CALL_LIMIT_MS - 180_001);
     expect(failed).toHaveBeenCalledOnce();
   });
-  it("new and reserve telephone C retain identical instructions/model and only differ in buffer flags", () => {
+  it.each([
+    { brief: true, long: false },
+    { brief: false, long: false },
+    { brief: true, long: true },
+    { brief: false, long: true },
+  ])("C and reserve differ only by the approved opening; rollback preserves the exact reserve (brief=$brief, long=$long)", ({ brief, long }) => {
+    // This matrix exercises the explicit v1 rollback. The current v2 policy
+    // applies to both versions and is checked separately below.
+    vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "false");
+    vi.stubEnv("SECRETARY_BRIEF_OPENING_ENABLED", String(brief));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-21T12:00:00Z"));
     const prompts: string[] = [];
+    const assignment = "Confirm availability, $400 total, arrive in 2 hours. Never pay." +
+      (long ? " Owner-supplied authorized details.".repeat(200) : "");
     for (const version of ["streaming-v1", "C-reserve"] as const) {
       const registry = new RetellEngineRegistry(undefined, { phone: true, phoneProfile: () => "C",
         phoneConversationVersion: () => version });
       registries.push(registry);
-      const r = registry.reserve("owner", "Confirm availability, $400 total, arrive in 2 hours. Never pay.", version);
+      const r = registry.reserve("owner", assignment, version);
       const entry = (registry as any).entries.get(version);
-      prompts.push(entry.engine.instructions.replace(/Current time: [^\n]+/, "CLOCK"));
+      const usesBriefOpening = brief && version === "streaming-v1";
+      const opening = usesBriefOpening ? briefSecretaryIntroductionPolicy() : secretaryIntroductionPolicy();
+      // Replace exactly the independently verified policy block, not an
+      // arbitrary range that could conceal changed facts or safety instructions.
+      expect(entry.engine.instructions.split(opening)).toHaveLength(2);
+      prompts.push(entry.engine.instructions.replace(opening, "VERIFIED_INTRODUCTION_POLICY"));
+      expect(r.engine.phoneRuntime).toMatchObject({
+        variant: "C", promptMode: long ? "full" : "compact",
+        openingPolicy: usesBriefOpening ? "brief-purpose-v1" : "legacy",
+        reasoning: "low", maxOutput: 300,
+      });
       expect(r.engine.model).toBe("gpt-6-sol");
+      expect(entry.engine.instructions).toContain("$400");
+      expect(entry.engine.instructions).toContain("Never pay.");
+      expect(entry.waiting).toBeUndefined();
+      expect(entry.expiresAt - Date.now()).toBe(SECRETARY_CALL_LIMIT_MS);
+    }
+    expect(prompts[0]).toBe(prompts[1]);
+  });
+  it.each([false, true])("current v2 keeps C and reserve instructions/model identical (long=$0)", long => {
+    vi.stubEnv("SECRETARY_PURPOSE_FIRST_ENABLED", "true");
+    vi.stubEnv("SECRETARY_BRIEF_OPENING_ENABLED", "true");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-21T12:00:00Z"));
+    const prompts: string[] = [];
+    const assignment = "Confirm availability, $400 total, arrive in 2 hours. Never pay." +
+      (long ? " Owner-supplied authorized details.".repeat(400) : "");
+    for (const version of ["streaming-v1", "C-reserve"] as const) {
+      const registry = new RetellEngineRegistry(undefined, { phone: true, phoneProfile: () => "C",
+        phoneConversationVersion: () => version });
+      registries.push(registry);
+      const r = registry.reserve("owner", assignment, version);
+      const entry = (registry as any).entries.get(version);
+      expect(r.engine.model).toBe("gpt-6-sol");
+      expect(r.engine.phoneRuntime).toMatchObject({ openingPolicy: "approved-first-phrase-v2",
+        reasoning: "low", maxOutput: 300 });
+      expect(entry.engine.instructions).toContain(PURPOSE_FIRST_CORE);
+      expect(entry.engine.instructions).toContain("$400");
+      expect(entry.engine.instructions).toContain("Never pay.");
+      expect(entry.waiting).toBeUndefined();
+      expect(entry.expiresAt - Date.now()).toBe(SECRETARY_CALL_LIMIT_MS);
+      prompts.push(entry.engine.instructions);
     }
     expect(prompts[0]).toBe(prompts[1]);
   });

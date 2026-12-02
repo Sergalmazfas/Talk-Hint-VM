@@ -56,7 +56,9 @@ describe("durable call plan binding in PostgreSQL (temporary tables only)", () =
     const saved = await store.save("alice", randomUUID(), plan);
     await call("one");
     const bound = await store.bind("alice", "one");
-    expect(bound).toMatchObject({ id: saved.id, hash: saved.planHash, plan });
+    expect(bound).toMatchObject({ id: saved.id, hash: saved.planHash, plan,
+      ownerUserId: "alice", callSid: "one" });
+    expect(Date.parse(bound!.expiresAt)).toBe(new Date(saved.expiresAt).getTime());
     expect(await store.bind("alice", "one")).toEqual(bound);
     const row = (await c.query("SELECT metadata FROM pg_temp.calls")).rows[0];
     expect(row.metadata).toMatchObject({ unrelated: "preserved", goalText: plan.goal, callPlan: bound });

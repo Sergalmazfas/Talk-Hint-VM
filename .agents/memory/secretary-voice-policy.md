@@ -62,3 +62,17 @@ Retell call history with `basic_attributes_only` may expose only call metadata, 
 **Why:** Read-only investigation returned metadata-only histories and that ambiguous end reason; neither could supply the requested per-turn timing or identify the terminating actor.
 
 **How to apply:** Correlate local owner-scoped events, provider end metadata and HTTP hangup logs. Mark missing timings/actor as unknown; never enable audio retention or claim an exact late-DTMF diagnosis merely to fill the gaps.
+
+## Independent conversation and opening rollbacks
+
+The reserve conversation transport is not a permanent freeze of every opening
+policy. Compare full prompts only after explicitly fixing the opening-policy
+generation; verify current shared policy separately from older rollback modes.
+
+**Why:** Independently approved opening changes can reach both conversation
+versions while older introduction rollback behavior remains available. Assuming
+the reserve name selects all historical behavior creates false regression tests.
+
+**How to apply:** Pin independent opening switches in rollback tests, retain
+exact full-prompt equality for versions using the same policy, and never change
+live behavior merely to restore an obsolete equality assertion.

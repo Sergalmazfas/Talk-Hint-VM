@@ -25,7 +25,8 @@ import { handleIncomingDevSocket } from "./incomingSecretary/devMicrophone";
 import { confirmedSecretaryOwnerName } from "./secretary/ownerIdentity";
 import { db, pool } from "./db";
 import { SavedPlanOpening, claimSavedPlanOpening, approvedPlanOpening, isOpeningGreeting, needsNeutralOpening, NEUTRAL_HINT_OPENING } from "./callPlans/opening";
-import { canServeLibraryReply } from "./hintReplyPolicy";
+import { canServeLibraryReply, selectConfirmedPlanReply } from "./hintReplyPolicy";
+import { ConfirmedPlanReplies } from "./confirmedPlanReply";
 import { pendingCalls } from "@shared/schema";
 import type { DialogueEntry, DialogueLibrary } from "@shared/schema";
 import { eq } from "drizzle-orm";
@@ -1138,6 +1139,7 @@ export function setupWebSocket(server: Server) {
   // closure-scoped variable leaked goals across users/calls). Cleared when the
   // user's Twilio stream ends — a new call always starts without the old goal.
   const goalsByUser = new Map<string, string>();
+  const goalVersions = new Map<string, symbol>();
   // Audit-only companions. Never enter Brain prompts or affect goal/call decisions.
   const goalOriginsByUser = new Map<string, string>();
   const closedGoalOrigins = new Map<string, string>();
@@ -1146,6 +1148,7 @@ export function setupWebSocket(server: Server) {
   }
   function setUserGoal(userId: string | undefined, goal: string, origin?: string) {
     if (!userId) return;
+    if (getUserGoal(userId) !== goal) goalVersions.set(userId, Symbol());
     if (goal) {
       goalsByUser.set(userId, goal);
       goalOriginsByUser.set(userId, origin ?? goalOriginsByUser.get(userId) ?? "direct_call");
@@ -1621,6 +1624,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // changes); goalType mirrors the GoalEngine's last reported goalType.
     let callGoalText = "";
     let preparedPlanContext = "";
+    let confirmedPlanReplies: ConfirmedPlanReplies | null = null;
     const savedPlanOpening = new SavedPlanOpening();
     let callGoalType: GoalType = "other";
     const HINT_COOLDOWN_MS = 1500;         // Block second hint for 1.5 sec
@@ -1916,6 +1920,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       });
       if (conversationLog.length > 10) conversationLog.shift();
       fullConversation.push({ speaker: "Guest", text });
+      const currentGuestIndex = fullConversation.length - 1;
       // Strategy Memory: this Guest turn is the REACTION that closes the
       // previous hint cycle (before this turn's own Terra call is built).
       strategyMemory.recordGuestTurn(text);
@@ -2173,6 +2178,16 @@ NEVER output JSON - only plain text with the phrase and translation.`);
         log(`[Dialogue] SKIP library for owner-only question utteranceId=${utteranceId}: "${text.substring(0, 50)}"`, "websocket");
       }
       const ownerGoal = getUserGoal(streamUserId);
+      const suggestionStart = Date.now();
+      if (wantSuggestion) latencyRecorder.trigger(utteranceId);
+      const planReplyInput = () => ({
+        owner: streamUserId || "", callSid: callSid || "", goal: getUserGoal(streamUserId),
+        goalVersion: streamUserId ? goalVersions.get(streamUserId) : undefined,
+        guest: text, history: fullConversation.filter((_, i) => i !== currentGuestIndex),
+      });
+      const planReply = selectConfirmedPlanReply(confirmedPlanReplies, planReplyInput(),
+        { wantSuggestion, carried: !!carried, ownerOnly });
+      if (planReply) latencyRecorder.ready(utteranceId, planReply.source);
       // A generic pre-authored library answer must not bypass the owner's specific
       // facts/disclosure policy. The grounded Brain selects prepared answers first.
       const libraryCandidate = (wantSuggestion && !carried && !ownerOnly && !preparedPlanContext) ? matchDialogueLibrary(text, ownerGoal, detectedGoalType) : null;
@@ -2186,9 +2201,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
         log(`[Dialogue] HIT goal="${libraryHit.library.goalText.substring(0, 30)}" (${libraryHit.library.goalType}) type=${libraryHit.entry.type} trigger="${libraryHit.entry.trigger.substring(0, 30)}" — serving library line, skipping LLM`, "websocket");
       }
 
-      const suggestionStart = Date.now();
-      if (wantSuggestion) latencyRecorder.trigger(utteranceId);
-      if (useEnglishFirst && wantSuggestion && !libraryHit) {
+      if (useEnglishFirst && wantSuggestion && !libraryHit && !planReply) {
         firstEnglish = englishFirstHint({
           system: withActionResults(buildLiveSystemPrompt({
             goal: ownerGoal, language: currentLanguage, conversationContext: contextHistory,
@@ -2215,7 +2228,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       // translateAndSuggest never throws (it catches internally), so if this turn
       // is blocked before the suggestion is read, the floating promise is safe.
       // Skipped on a library hit — the ready line is used instead.
-      const suggestionPromise = (wantSuggestion && !libraryHit)
+      const suggestionPromise = (wantSuggestion && !libraryHit && !planReply)
         ? firstEnglish ?? translateAndSuggest(hintText, ownerGoal, currentLanguage, contextHistory, true, ownerContext + preparedPlanContext, contactContext, staticCards, translationEnabled, tutorMemoryBlock, brainModelOverride, strategyMemory.render())
         : null;
       // ----- Caption: broadcast as soon as the translation resolves -----
@@ -2227,19 +2240,19 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           log(`[TIMING] reaction end_of_turn->caption=${Date.now() - now}ms translation_latency_ms=${Date.now() - translationStart} provider_used=${caption.providerUsed} utteranceId=${utteranceId}`, "websocket");
       };
       // V's English must not wait behind the caption/native-language request.
-      if (useEnglishFirst) void deliverGuestCaption(translationPromise, {
+      if (useEnglishFirst || planReply) void deliverGuestCaption(translationPromise, {
         closed: () => streamClosed,
         translationAllowed: async () => !!streamUserId &&
           (await storage.getUserCallSettings(streamUserId)).translationEnabled,
         emit: emitCaption,
         failed: () => log(`[HintCaption] translation unavailable utteranceId=${utteranceId}`, "websocket"),
       }).catch(() => log(`[HintCaption] delivery failed utteranceId=${utteranceId}`, "websocket"));
-      const tr = useEnglishFirst ? { translation: "", providerUsed: "pending" } : await translationPromise;
-      const translationMs = useEnglishFirst ? null : Date.now() - translationStart;
+      const tr = useEnglishFirst || planReply ? { translation: "", providerUsed: "pending" } : await translationPromise;
+      const translationMs = useEnglishFirst || planReply ? null : Date.now() - translationStart;
       fastLayer.onGptResponseReceived();
       // ALWAYS broadcast the guest transcript (caption), even if the suggestion
       // is later blocked. Payload shape is unchanged (backward-compatible UI).
-      if (!useEnglishFirst) uiBroadcast({
+      if (!useEnglishFirst && !planReply) uiBroadcast({
         type: "guest_transcript",
         text: text,
         translation: tr.translation,
@@ -2250,7 +2263,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
         callSid
       });
       // `now` is captured at handler entry ≈ Deepgram EndOfTurn (commitTurn fires this synchronously).
-      if (!useEnglishFirst) log(`[TIMING] reaction end_of_turn->caption=${Date.now() - now}ms translation_latency_ms=${translationMs} provider_used=${tr.providerUsed} utteranceId=${utteranceId}`, "websocket");
+      if (!useEnglishFirst && !planReply) log(`[TIMING] reaction end_of_turn->caption=${Date.now() - now}ms translation_latency_ms=${translationMs} provider_used=${tr.providerUsed} utteranceId=${utteranceId}`, "websocket");
       
       // ===== HINT THROTTLING CHECKS (only for suggestions, not transcripts) =====
       
@@ -2347,7 +2360,9 @@ NEVER output JSON - only plain text with the phrase and translation.`);
         suggestion?: NormalizedSuggestion;
         providerUsed?: string;
       };
-      if (libraryHit) {
+      if (planReply) {
+        translated = { suggestion: { en: planReply.en, translation: "" }, providerUsed: planReply.source };
+      } else if (libraryHit) {
         translated = {
           suggestion: {
             en: libraryHit.entry.answer,
@@ -2366,11 +2381,11 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       }
       const suggestionMs = Date.now() - suggestionStart;
       // First usable hint text is available server-side (library or model).
-      if (translated?.suggestion?.en) {
+      if (translated?.suggestion?.en && !planReply) {
         latencyRecorder.ready(utteranceId, translated.providerUsed === "library" ? "library" : "gpt");
       }
       if (streamClosed) return;
-      if (useEnglishFirst && streamUserId) {
+      if ((useEnglishFirst || planReply) && streamUserId) {
         const [freshMode, freshSettings] = await Promise.all([
           liveHintModes.read(streamUserId).catch(() => null),
           storage.getUserCallSettings(streamUserId).catch(() => null),
@@ -2384,8 +2399,12 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           dropHint("mode_changed", "- rollback during generation", true);
           return;
         }
+        if (planReply && !confirmedPlanReplies?.select(planReplyInput())) {
+          dropHint("plan_changed", "- prepared fact no longer current", true);
+          return;
+        }
       }
-      log(`[HINT] model=${libraryHit ? "library" : (brainModelOverride || currentModel)} provider_used=${translated.providerUsed ?? "unknown"} translation_latency_ms=${translationMs} suggestion_latency_ms=${suggestionMs} total_hint_latency_ms=${Date.now() - now} utteranceId=${utteranceId}`, "websocket");
+      log(`[HINT] model=${planReply ? "none" : libraryHit ? "library" : (brainModelOverride || currentModel)} provider_used=${translated.providerUsed ?? "unknown"} translation_latency_ms=${translationMs} suggestion_latency_ms=${suggestionMs} total_hint_latency_ms=${Date.now() - now} utteranceId=${utteranceId}`, "websocket");
 
       // Freshness/stale guard: while this suggestion was generating, the Guest started
       // a newer turn. Drop the now-outdated suggestion and do NOT arm the cooldown, so
@@ -2460,7 +2479,10 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           type: "suggestion",
           target: "HON",
           eventType: "suggestion",
-          source: "gpt",
+          source: planReply?.source || (libraryHit ? "library" : "gpt"),
+          ...(planReply ? { planId: planReply.planId, planHash: planReply.planHash,
+            factIndex: planReply.factIndex, questionIndex: planReply.questionIndex,
+            selectionMs: planReply.selectionMs } : {}),
           basedOnSpeaker: "GST",
           en: translated.suggestion.en,
           translation: translated.suggestion.translation,
@@ -3143,10 +3165,12 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 .catch((err) => log(`[CandidatePipeline] Load failed (staying on production): ${err}`, "twilio"));
               callSettingsReady = callSettingsReady.then(() => pipelineReady);
               const goalBeforePlan = getUserGoal(streamUserId);
+              const goalVersionBeforePlan = streamUserId ? goalVersions.get(streamUserId) : undefined;
               const planReady = ownerContextReady.then(async () => {
                 if (streamClosed || !streamUserId || !callSid) return;
                 const saved = await storage.getCallByCallSid(callSid);
                 if (streamClosed || saved?.userId !== streamUserId) return;
+                const goalUnchangedWhileLoading = goalVersions.get(streamUserId) === goalVersionBeforePlan;
                 const snapshot = (saved.metadata as any)?.callPlan;
                 const storedGoal = (saved.metadata as any)?.goalText;
                 if (typeof storedGoal === "string" && storedGoal.trim() &&
@@ -3184,6 +3208,9 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                   callGoalText = parsed.data.goal;
                 }
                 const owner = streamUserId, sid = callSid, plan = parsed.data;
+                confirmedPlanReplies = goalUnchangedWhileLoading ? ConfirmedPlanReplies.bind(snapshot, {
+                  owner, callSid: sid, goalVersion: goalVersions.get(owner),
+                }) : null;
                 // Do not block STT or live hint generation on this PREPARE call.
                 void callSettingsReady.then(() => savedPlanOpening.start({ id: snapshot.id, plan }, {
                   current: async () => {

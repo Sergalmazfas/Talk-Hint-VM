@@ -97,7 +97,9 @@ export class CallPlanStore {
         return null;
       }
       const plan = callPlanSchema.parse(row.plan);
-      const snapshot = { id: row.id, hash: planHash(plan), createdAt: new Date(row.created_at).toISOString(), boundAt: new Date().toISOString(), plan };
+      const snapshot = { id: row.id, hash: planHash(plan),
+        ownerUserId: owner, callSid: sid, expiresAt: new Date(row.expires_at).toISOString(),
+        createdAt: new Date(row.created_at).toISOString(), boundAt: new Date().toISOString(), plan };
       if (snapshot.hash !== row.plan_hash) throw new Error("CALL_PLAN_HASH_MISMATCH");
       if (selected && intent.planHash !== snapshot.hash) throw Error("CALL_PLAN_SELECTION_CHANGED");
       await c.query("UPDATE hint_call_plans SET status='consumed',call_sid=$2 WHERE id=$1", [row.id, sid]);

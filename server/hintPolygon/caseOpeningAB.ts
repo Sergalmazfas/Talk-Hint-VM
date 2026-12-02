@@ -144,8 +144,11 @@ export async function runCaseOpeningAB() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (!process.argv.includes("--paid")) throw Error("EXPLICIT_PAID_FLAG_REQUIRED");
-  void runCaseOpeningAB().catch(error => {
+  const run = process.argv.includes("--fixtures")
+    ? import("./confirmedPlanFixtures").then(m => m.runConfirmedPlanFixtures())
+    : process.argv.includes("--paid") ? runCaseOpeningAB()
+    : Promise.reject(Error("USE_FREE_FIXTURES_OR_EXPLICIT_PAID_FLAG"));
+  void run.catch(error => {
     console.error(error instanceof Error ? error.message : "UNCLASSIFIED_ERROR");
     process.exitCode = 1;
   });

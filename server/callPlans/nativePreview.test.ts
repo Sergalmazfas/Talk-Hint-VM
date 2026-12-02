@@ -21,6 +21,9 @@ describe("native Prepare preview source and localization invariants (not an iOS 
     expect(view).toContain('accessibilityIdentifier = "button-prepare-saved-refresh"');
     expect(view).not.toMatch(/\b(?:setUserGoal|sendPrepare\w*|startCall|consume|confirmSecretary)\s*\(/);
     const api = readFileSync("ios/TalkHint/Networking/APIClient.swift", "utf8");
-    expect(api).toContain('request("/api/prepare/hint-plans", method: "GET", json: nil, authenticated: true)');
+    const preview = api.slice(api.indexOf("func preparedHintPlans()"), api.indexOf("func prepareHintCall("));
+    // A transport-only timeout must not invalidate the read-only/auth contract.
+    expect(preview).toMatch(/request\("\/api\/prepare\/hint-plans",\s*method: "GET",\s*json: nil,\s*authenticated: true(?:\s*,\s*timeout: \d+(?:\.\d+)?)?\s*\)/);
+    expect(preview).not.toMatch(/setUserGoal|startCall|consume|confirmSecretary/);
   });
 });

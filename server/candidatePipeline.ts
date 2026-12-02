@@ -291,7 +291,7 @@ export function classifyPipelineCall(pipelineMeta: {
 //                 wall-clock speech-end; sttFinalAt includes the STT's own
 //                 end-of-turn detection delay. Recorded honestly as absent.
 //   sttFinalAt  — guest end-of-turn committed by STT (usable final)
-//   triggerAt   — Brain (suggestion) request fired
+//   triggerAt   — suggestion request/selection started (inspect source)
 //   readyAt     — first usable hint text available server-side. The live
 //                 model call is non-streaming, so "first usable text" and
 //                 "full output" coincide (honest note in stageNotes).
@@ -330,6 +330,8 @@ export interface HintLatencySummary {
   totalP95Ms: number | null;
   brainP50Ms: number | null; // trigger -> ready
   brainP95Ms: number | null;
+  confirmedPlanP50Ms?: number | null; // local trigger -> full confirmed answer
+  confirmedPlanP95Ms?: number | null;
   withinSlaPct: number | null; // <= 1000ms end-to-end (LIVE SLA target ceiling)
   // Per-stage breakdown (speech→hint SLA chain). All computed from SENT hints.
   sttToTriggerP50Ms: number | null; // sttFinal -> trigger (guards/translation gate)
@@ -351,9 +353,12 @@ export function summarizeHintLatencies(entries: HintLatencyEntry[]): HintLatency
   const sent = entries.filter((e) => e.outcome === "sent" && e.sentAt);
   const totals = sent.map((e) => e.sentAt! - e.sttFinalAt).sort((a, b) => a - b);
   const brains = sent
-    .filter((e) => e.triggerAt && e.readyAt)
+    .filter((e) => e.triggerAt && e.readyAt && e.source !== "confirmed_call_plan")
     .map((e) => e.readyAt! - e.triggerAt!)
     .sort((a, b) => a - b);
+  const confirmedPlans = sent
+    .filter((e) => e.triggerAt && e.readyAt && e.source === "confirmed_call_plan")
+    .map((e) => e.readyAt! - e.triggerAt!).sort((a, b) => a - b);
   const sttToTrigger = sent
     .filter((e) => e.triggerAt)
     .map((e) => e.triggerAt! - e.sttFinalAt)
@@ -369,6 +374,7 @@ export function summarizeHintLatencies(entries: HintLatencyEntry[]): HintLatency
     "speech-end не измеряется: STT (Flux/OpenAI realtime) не отдаёт wall-clock конец речи — sttFinal уже включает задержку end-of-turn детекции",
     "first-text = readyAt — полный проверенный английский, не первый токен; English-first: translationReadyAt записывается отдельно",
   ];
+  if (confirmedPlans.length) stageNotes.push("confirmed_call_plan — локальный выбор полного подтверждённого ответа; исключён из Brain latency, не измеряет STT или конец речи");
   if (sent.length > 0 && delivered.length === 0) {
     stageNotes.push("доставка на устройство не подтверждена ни для одной подсказки (клиент не прислал suggestion_ack — старая версия UI/приложения?)");
   } else if (delivered.length < sent.length) {
@@ -381,6 +387,8 @@ export function summarizeHintLatencies(entries: HintLatencyEntry[]): HintLatency
     totalP95Ms: percentile(totals, 95),
     brainP50Ms: percentile(brains, 50),
     brainP95Ms: percentile(brains, 95),
+    confirmedPlanP50Ms: percentile(confirmedPlans, 50),
+    confirmedPlanP95Ms: percentile(confirmedPlans, 95),
     withinSlaPct: totals.length ? Math.round((totals.filter((t) => t <= HINT_SLA_MS).length / totals.length) * 100) : null,
     sttToTriggerP50Ms: percentile(sttToTrigger, 50),
     sttToTriggerP95Ms: percentile(sttToTrigger, 95),
