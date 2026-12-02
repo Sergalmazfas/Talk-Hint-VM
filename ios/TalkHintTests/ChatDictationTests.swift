@@ -175,4 +175,39 @@ final class ChatDictationTests: XCTestCase {
         XCTAssertTrue(orb.allTargets.isEmpty)
         XCTAssertNotNil(controls.first { $0.accessibilityLabel == NSLocalizedString("chat.voice", comment: "") })
     }
+
+    // MARK: - 011: recognition language follows the communication language, not the UI.
+    private func withStoredLanguage(_ value: String?, _ body: () throws -> Void) rethrows {
+        let key = "talkhint.assistant.language"
+        let saved = UserDefaults.standard.string(forKey: key)
+        if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        defer { if let saved { UserDefaults.standard.set(saved, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
+        try body()
+    }
+    func testEnglishInterfaceWithRussianCommunicationLanguageRecognizesRussian() {
+        // Interface language "en" is not an input: only the selected language is used.
+        withStoredLanguage("ru") {
+            XCTAssertEqual(ChatDictationLanguage.locale(selected: SessionStore.shared.language).identifier, "ru-RU")
+        }
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: "ru").identifier, "ru-RU")
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: "en").identifier, "en-US")
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: "es").identifier, "es-ES")
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: "es-MX").identifier, "es-ES")
+    }
+    func testNoCommunicationLanguageSelectedRecognizesRussian() {
+        withStoredLanguage(nil) {
+            XCTAssertEqual(ChatDictationLanguage.locale(selected: SessionStore.shared.language).identifier, "ru-RU")
+        }
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: nil).identifier, "ru-RU")
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: "").identifier, "ru-RU")
+        XCTAssertEqual(ChatDictationLanguage.locale(selected: "fr").identifier, "ru-RU")
+    }
+    func testOnDevicePreviewInAnotherLanguageIsHidden() {
+        XCTAssertFalse(ChatDictationLanguage.matches("Doctor", selected: "ru"))
+        XCTAssertTrue(ChatDictationLanguage.matches("Доктор", selected: "ru"))
+        XCTAssertTrue(ChatDictationLanguage.matches("Позвони в Apple завтра", selected: "ru"))
+        XCTAssertFalse(ChatDictationLanguage.matches("Позвони врачу", selected: "en"))
+        XCTAssertTrue(ChatDictationLanguage.matches("Llama al médico", selected: "es"))
+        XCTAssertTrue(ChatDictationLanguage.matches("15 30", selected: "ru"))
+    }
 }
