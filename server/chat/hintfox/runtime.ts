@@ -1,19 +1,21 @@
 import type { Pool } from "pg";
 import { ChatError } from "../contracts";
 import { createInput, MODEL, VOICE, MAX_SECONDS, requireHintFoxAccess,
-  voiceContract, heldCost, limit } from "./policy";
+  voiceContract } from "./policy";
 import { isChatVoiceOwner } from "../voiceAccess";
 import { HintFoxLiveTransport } from "./transport";
 import { releaseReady } from "./release";
 import { HintFoxStore } from "./store";
 import { HintFoxSession, type LiveFactory } from "./session";
 import type WebSocket from "ws";
+import { voiceLifecycle } from "../voiceLifecycle";
 
 export class HintFoxRuntime {
   readonly store: HintFoxStore;
   private sessions = new Map<string, HintFoxSession>();
   constructor(pool: Pool, private released = releaseReady, private factory?: LiveFactory) {
     this.store = new HintFoxStore(pool);
+    voiceLifecycle(pool).register("hintfox", (user, id) => this.stop(user, id));
   }
   async capability(owner: boolean, user?: string) {
     let contract = { environment: "unavailable", contractVersion: 1, clientRevisionRequired: 8, ownerPilot: false };
@@ -21,16 +23,17 @@ export class HintFoxRuntime {
     const base = { ...contract, ownerPilot: owner && contract.ownerPilot,
       transport: "talkhint-live-ws", model: MODEL, voice: VOICE,
       maxSeconds: MAX_SECONDS, idleTimeoutSeconds: 30,
+      consentRequired: false, budgetPolicy: "monthly-postpaid-v1",
       budgetScope: "chat-voice-shared" };
     let reason = "DISABLED";
     try {
       requireHintFoxAccess();
       if (!owner) reason = "OWNER_ONLY";
-      else if (!process.env.OPENAI_API_KEY || !limit()) reason = "NOT_CONFIGURED";
+      else if (!process.env.OPENAI_API_KEY) reason = "NOT_CONFIGURED";
       else if (await this.released()) {
         const budget = user ? await this.store.refreshBudget(user) : null;
-        if (!budget || budget.blockedByUnknown || budget.remainingMicroUsd < heldCost(MAX_SECONDS) || budget.activeSession)
-          reason = "BUDGET_BLOCKED";
+        if (!budget || budget.blocked)
+          reason = "VOICE_MONTHLY_LIMIT_REACHED";
         else return { ...base, available: true };
       }
     } catch (e) { reason = e instanceof ChatError ? e.code : "DISABLED"; }
@@ -47,7 +50,10 @@ export class HintFoxRuntime {
     const input = createInput.parse(raw);
     const contract = voiceContract();
     if (input.contractVersion !== contract.contractVersion) throw new ChatError("CLIENT_UPGRADE_REQUIRED", 426);
-    const s = await this.store.prepare(user, conversation, input);
+    if (!(await this.store.pool.query("SELECT id FROM chat_conversations WHERE user_id=$1 AND id=$2",
+      [user, conversation])).rowCount) throw new ChatError("NOT_FOUND", 404);
+    const s = await voiceLifecycle(this.store.pool).start(user, input.clientRequestId,
+      () => this.store.prepare(user, conversation, input));
     return { ...contract, sessionId: s.id, conversationId: conversation, state: "prepared", model: MODEL, voice: VOICE,
       transport: "talkhint-live-ws", socketPath: "/chat-hintfox-stream", connectToken: s.token, expiresAt: s.expiresAt,
       maxSeconds: MAX_SECONDS, idleTimeoutSeconds: 30,
@@ -68,7 +74,7 @@ export class HintFoxRuntime {
     return { sessionId: row.id, conversationId: row.conversation_id,
       state: row.state === "admitting" ? row.evidence.phase === "attached" ? "prepared" : row.evidence.phase : row.state,
       endReason: row.end_reason ?? null, lastMessageSequence: row.evidence.lastMessageSequence ?? null,
-      budget: await this.store.budget(user), errorCode: row.state === "unknown" ? "USAGE_UNRECONCILED" : null,
+      budget: await this.store.budget(user), errorCode: null,
       usage: { providerSeconds: row.evidence.providerSeconds ?? null, costMicroUsd: row.evidence.costMicroUsd ?? null,
         kind: "estimate_not_invoice" } };
   }

@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { ChatError } from "../contracts";
-import { AGATA_MAX_SECONDS, AGATA_RATE_MICRO_PER_MINUTE, AGATA_MODEL_HEADROOM_MICRO, AGATA_CALL_FEE_RESERVE_MICRO, dailyLimit, digest } from "./policy";
+import { AGATA_MAX_SECONDS, AGATA_RATE_MICRO_PER_MINUTE, digest } from "./policy";
 import { meteredUsageMicro, validRoundQuote, type ChatRoundMeter } from "../roundMeter";
 import { safeModelFailure } from "../modelFailure";
+import { MonthlyVoiceBudget, modelEstimate } from "../voiceMonthly";
 
 const modelTotal = (evidence:any) => Object.values(evidence?.modelRounds??{}).reduce<number>((n,r:any)=>n+r.committedMicro,0);
 const retellTotal = (row:any) => row.evidence?.retellReserveMicroUsd??row.reserve_micro_usd;
@@ -26,34 +27,24 @@ export class AgataStore {
       WHERE user_id=$1 AND state<>'ended' ORDER BY created_at ASC,id ASC LIMIT 1`, [user])).rows[0];
   }
   async admit(user: string, conversation: string, request: string, agent: string, language: string, cardConfirmationVersion?: 1) {
-    const limit = dailyLimit();
-    if (!limit) throw new ChatError("AGATA_BUDGET_NOT_CONFIGURED", 503);
     return this.transaction(async db => {
       await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,66218))", [user]);
       const owned = await db.query("SELECT id FROM chat_conversations WHERE id=$1 AND user_id=$2", [conversation, user]);
       if (!owned.rowCount) throw new ChatError("NOT_FOUND", 404);
       const previous = await db.query("SELECT id FROM chat_agata_sessions WHERE user_id=$1 AND request_id=$2", [user, request]);
       if (previous.rowCount) throw new ChatError("AGATA_SESSION_ALREADY_CREATED", 409);
-      const active = await db.query("SELECT id FROM chat_agata_sessions WHERE user_id=$1 AND state<>'ended' LIMIT 1", [user]);
-      if (active.rowCount) throw new ChatError("AGATA_SESSION_UNRECONCILED", 409);
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
-      const accounted = (await db.query(`SELECT coalesce(sum(reserve_micro_usd),0)::int AS n,
-        bool_or(evidence->>'joined'='true' AND coalesce(evidence->>'modelBudgetRevision','')<>'2') AS legacy
-        FROM chat_agata_sessions WHERE user_id=$1 AND day=$2`,[user,day])).rows[0];
-      if(accounted.legacy)throw new ChatError("AGATA_MODEL_SPEND_UNRECONCILED",409);
-      const spent=accounted.n;
-      const seconds = Math.min(AGATA_MAX_SECONDS, Math.floor((limit-spent-AGATA_MODEL_HEADROOM_MICRO-AGATA_CALL_FEE_RESERVE_MICRO) * 60 / AGATA_RATE_MICRO_PER_MINUTE));
-      // Retell accepted 60s and rejected a 45s override during Dev preflight.
-      if (seconds < 60) throw new ChatError("AGATA_DAILY_BUDGET_REACHED", 429);
+      await new MonthlyVoiceBudget(this.pool).assertStart(user, db);
+      const seconds = AGATA_MAX_SECONDS;
       const id = randomUUID(), ticket = randomBytes(32).toString("base64url");
-      const retellReserve=Math.ceil(seconds*AGATA_RATE_MICRO_PER_MINUTE/60)+AGATA_CALL_FEE_RESERVE_MICRO;
+      const retellReserve = 0; // Postpaid: no pre-start reservation.
       await db.query(`INSERT INTO chat_agata_sessions
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
         VALUES($1,$2,$3,$4,$5,$6,'admitting',$7,$8,$9,$10::jsonb)`,
       [id, user, conversation, request, digest(ticket), day, agent, seconds,
-        retellReserve, JSON.stringify({ language,cardConfirmationVersion,modelBudgetRevision:2,retellReserveMicroUsd:retellReserve,modelRounds:{}, tariff: { reserveMicroPerMinute: AGATA_RATE_MICRO_PER_MINUTE,
-          callFeeReserveMicro:AGATA_CALL_FEE_RESERVE_MICRO,includes:"Retell plus gpt-6-sol in Agata voice sessions",
-          modelInputMicroPerToken:2.5,modelOutputMicroPerToken:10,kind: "conservative_reserve_not_invoice" } })]);
+        retellReserve, JSON.stringify({ language,cardConfirmationVersion,voiceAccounting:"monthly-postpaid-v1",modelBudgetRevision:2,retellReserveMicroUsd:retellReserve,modelRounds:{}, tariff: { rateMicroPerMinute: AGATA_RATE_MICRO_PER_MINUTE,
+          includes:"Retell plus gpt-6-sol in Agata voice sessions",
+          modelInputMicroPerToken:2.5,modelOutputMicroPerToken:10,kind: "postpaid_usage_or_estimate_not_invoice" } })]);
       return { id, ticket, seconds };
     });
   }
@@ -94,7 +85,8 @@ export class AgataStore {
       const latest=(await db.query("SELECT * FROM chat_agata_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE",[row.id,row.user_id])).rows[0];
       if(!latest)throw new ChatError("NOT_FOUND",404);
       const hasCost=typeof cost==="number"&&Number.isFinite(cost)&&cost>=0;
-      const retell=hasCost?Math.max(providerMicro,Math.ceil(ms/60000*AGATA_RATE_MICRO_PER_MINUTE)):retellTotal(latest);
+      const rate=latest.evidence?.tariff?.rateMicroPerMinute??latest.evidence?.tariff?.reserveMicroPerMinute??AGATA_RATE_MICRO_PER_MINUTE;
+      const retell=hasCost?providerMicro:Math.ceil(ms/60000*rate);
       await db.query(`UPDATE chat_agata_sessions SET state='ended',ended_at=now(),billed_milliseconds=$2,
         provider_cost=$3::jsonb,end_reason=coalesce(evidence->'closeIntent'->>'reason',end_reason,$4),reserve_micro_usd=$5,
         evidence=evidence||$6::jsonb WHERE id=$1`,
@@ -111,19 +103,15 @@ export class AgataStore {
         const row=(await db.query("SELECT * FROM chat_agata_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE",[id,user])).rows[0];
         if(!row||row.conversation_id!==conversation)throw new ChatError("NOT_FOUND",404);
         if(row.state!=="active")throw new ChatError("AGATA_SESSION_NOT_ACTIVE",409);
-        if(row.evidence?.modelBudgetRevision!==2)throw new ChatError("AGATA_MODEL_SPEND_UNRECONCILED",409);
         if(!validRoundQuote(quote))throw new ChatError("AGATA_INVALID_QUOTE",503);
-        const committed=Number((await db.query(`SELECT coalesce(sum(reserve_micro_usd),0)::bigint AS n
-          FROM chat_agata_sessions WHERE user_id=$1 AND day=$2`,[user,row.day])).rows[0].n);
-        if(!dailyLimit()||committed+quote.reserveMicro>dailyLimit())throw new ChatError("AGATA_DAILY_BUDGET_REACHED",429);
         const key=randomUUID(),base=retellTotal(row);
-        const modelRounds={...row.evidence?.modelRounds,[key]:{...quote,committedMicro:quote.reserveMicro,state:"held"}};
+        const modelRounds={...row.evidence?.modelRounds,[key]:{...quote,committedMicro:0,state:"pending"}};
         await db.query("UPDATE chat_agata_sessions SET reserve_micro_usd=$2,evidence=evidence||$3::jsonb WHERE id=$1",
           [id,base+modelTotal({modelRounds}),JSON.stringify({retellReserveMicroUsd:base,modelRounds})]);
         return key;
       }),
       settle:async(key,receipt)=>{
-        const exceeded=await this.transaction(async db=>{
+        await this.transaction(async db=>{
         await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,66218))",[user]);
         const row=(await db.query("SELECT * FROM chat_agata_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE",[id,user])).rows[0];
         if(!row||row.conversation_id!==conversation||!row.evidence?.modelRounds?.[key])throw new ChatError("NOT_FOUND",404);
@@ -133,7 +121,7 @@ export class AgataStore {
         const known=meteredUsageMicro(receipt?.usage);
         const failure=safeModelFailure(receipt?.failure);
         const modelRounds={...row.evidence.modelRounds,[key]:{...prior,
-          state:known===null?"usage_unavailable":"reported",committedMicro:known===null?prior.committedMicro:Math.max(known,0),
+          state:known===null?"usage_unavailable":"reported",committedMicro:known===null?modelEstimate(prior):Math.max(known,0),
           ...(known!==null?{usage:receipt!.usage}:{}),
           ...(receipt?.requestId&&/^req_[A-Za-z0-9_-]{1,160}$/.test(receipt.requestId)?{requestId:receipt.requestId}:{}),
           ...(receipt?.responseState?{responseState:receipt.responseState}:{}),
@@ -141,25 +129,16 @@ export class AgataStore {
           ...(known!==null&&known>prior.reserveMicro?{quoteExceeded:true}:{})}};
         await db.query("UPDATE chat_agata_sessions SET reserve_micro_usd=$2,evidence=evidence||$3::jsonb WHERE id=$1",
           [id,retellTotal(row)+modelTotal({modelRounds}),JSON.stringify({modelRounds})]);
-        if(known!==null&&known>prior.reserveMicro){
-          await db.query(`UPDATE chat_agata_sessions SET state=CASE WHEN state='ended' THEN state ELSE 'unknown' END,
-            evidence=evidence||'{"modelQuoteViolation":true}'::jsonb WHERE id=$1`,[id]);
-          return true;
-        }
         return false;
         });
-        if(exceeded)throw new ChatError("AGATA_PROVIDER_QUOTE_EXCEEDED",503);
       },
     };
   }
   async budget(user:string,day:string) {
-    const rows=(await this.pool.query("SELECT reserve_micro_usd,evidence FROM chat_agata_sessions WHERE user_id=$1 AND day=$2",[user,day])).rows;
-    const committed=rows.reduce((n,r)=>n+r.reserve_micro_usd,0);
-    const legacy=rows.some(r=>r.evidence?.joined===true&&r.evidence?.modelBudgetRevision!==2);
-    const unknown=rows.reduce((n,r)=>n+Object.values(r.evidence?.modelRounds??{}).reduce<number>((s,v:any)=>s+(v.state!=="reported"?v.committedMicro:0),0),0);
-    return {limitUsd:dailyLimit()/1e6,committedUsd:committed/1e6,availableUsd:legacy?0:Math.max(0,dailyLimit()-committed)/1e6,
-      unreconciledModelSpend:legacy,
-      unreportedModelReserveUsd:unknown/1e6,includes:["retell","agata_chat_model"],day,timeZone:"America/Chicago"};
+    const value = await new MonthlyVoiceBudget(this.pool).status(user);
+    return { ...value, limitUsd: 60, committedUsd: value.occupiedMicroUsd / 1e6,
+      availableUsd: value.remainingMicroUsd / 1e6, unreconciledModelSpend: false,
+      unreportedModelReserveUsd: 0, includes: ["retell","agata_chat_model","hintfox_live"] };
   }
   async voiceApproval(user: string, conversation: string, reply: string) {
     const rows = (await this.pool.query(`SELECT evidence FROM chat_agata_sessions

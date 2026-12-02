@@ -37,6 +37,15 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("HintFox full duplex server, synthetic sockets only", () => {
+  it("reconciles a late closed receipt after an estimated finish, without reopening voice", async () => {
+    const f = setup({ known: false }); await f.start();
+    await f.session.stop("audio_interrupted"); await drain();
+    expect(f.store.finish.mock.calls[0][3]).toBeNull();
+    f.event({ type: "session.closed", usage: { seconds: 0 } }); await drain();
+    expect(f.store.finish.mock.calls.at(-1)![3]).toBe(0);
+    expect(f.peer.connect).toHaveBeenCalledOnce();
+    expect(f.store.finish).toHaveBeenCalledTimes(2);
+  });
   it("logs ready, only the first accepted audio packet, and the numeric client close code", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
     const f = setup(); await f.start();

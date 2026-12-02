@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { AgataBridge } from "./bridge";
 import { AgataProvider } from "./provider";
-import { agataConfiguration, approvalFromTranscript, dailyLimit, digest, readbackSpoken, sameAgent } from "./policy";
+import { agataConfiguration, approvalFromTranscript, digest, readbackSpoken, sameAgent } from "./policy";
 import { ChatService } from "../service";
 import { proposedPlan } from "../plans";
 import { voicePlanReadback } from "../voicePlan";
@@ -62,11 +62,8 @@ describe("Agata isolated Retell configuration and paid admission", () => {
     expect(sameAgent({ ...c, post_call_analysis_model: "gpt-5.6-terra" }, c)).toBe(false);
     expect(JSON.stringify(c)).not.toMatch(/retell-phone-engine|agent_610e|phone_number/);
   });
-  it("rejects insecure callback origins; uses approved $5 default and explicit zero as an off switch", () => {
+  it("rejects insecure callback origins independently of the voice budget", () => {
     expect(() => agataConfiguration("http://example.com")).toThrow();
-    expect(dailyLimit({})).toBe(5000000);
-    for (const n of ["", "0", "-1", "NaN", "1000"]) expect(dailyLimit({ CHAT_AGATA_DAILY_USD: n })).toBe(0);
-    expect(dailyLimit({ CHAT_AGATA_DAILY_USD: "5" })).toBe(5000000);
   });
   it("accepts provider key reordering but rejects additional tools and changed callback", () => {
     const c=agataConfiguration("https://example.com");

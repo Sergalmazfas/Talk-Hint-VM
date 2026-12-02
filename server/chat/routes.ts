@@ -8,6 +8,7 @@ import { ChatSpeech, isChatVoiceOwner, speechInput, readAloudInput, latencyInput
 import { requireChatVoiceOwner } from "./voiceAccess";
 import { explicitVoiceApproval } from "./voicePlan";
 import { AgataRuntime, configureAgataLoader } from "./agata/runtime";
+import { VoiceMonthlyMonitor } from "./voiceMonthlyMonitor";
 import { batchInput, documentControlInput, selectTypeInput } from "../documents/contracts";
 import { mountTableRoutes } from "../tables/routes";
 import { HintFoxRuntime } from "./hintfox/runtime";
@@ -45,6 +46,7 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
         if (res.headersSent || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
         if (e?.name === "ZodError") return res.status(400).json({ error: "INVALID_REQUEST" });
         if (e instanceof ChatError) return res.status(e.status).json({ error: e.code,
+          ...(e.code === "VOICE_MONTHLY_LIMIT_REACHED" ? { message: "Месячный лимит голоса исчерпан" } : {}),
           ...(e.code === "MEMORY_EXPIRED" ? { message: "Срок предложения истёк. Подготовьте изменение заново." }
             : e.code === "MEMORY_STALE" ? { message: "Память изменилась. Подготовьте новую карточку." } : {}) });
         console.error("[Chat1A] database/storage operation failed", { code: e?.code });
@@ -298,6 +300,13 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     service.documents = documentRuntime(pool);
     const { tableRuntime } = await import("../tables/service");
     service.tables = tableRuntime(pool);
+    if (process.env.NODE_ENV !== "test") {
+      const monitor = new VoiceMonthlyMonitor(pool, (persona, user, id) =>
+        persona === "agata" ? service.agata!.stop(user, id) : service.hintfox!.stop(user, id));
+      const check = () => void monitor.tick().catch(() => console.warn("[ChatVoiceMonthly] maintenance unavailable"));
+      const voiceTimer = setInterval(check, 5_000); voiceTimer.unref();
+      check();
+    }
     return service;
   };
   const get = () => runtime ??= load().catch(e => { runtime = undefined; throw e; });
@@ -311,6 +320,12 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     return user ? { id, owner: isChatVoiceOwner(user.email) } : undefined;
   });
   app.use("/api/chat-v1", chatRouter(auth, get));
+  // Orphan cleanup must resume after a reboot even if nobody has reopened the chat.
+  if (process.env.NODE_ENV !== "test") {
+    const warmVoice = setTimeout(() => void get().catch(() =>
+      console.warn("[ChatVoiceMonthly] startup maintenance unavailable")), 1_000);
+    warmVoice.unref();
+  }
   // Only retention housekeeping, no model calls or DDL. Serialized and idempotent.
   let cleaning = false;
   const sweep = async () => {

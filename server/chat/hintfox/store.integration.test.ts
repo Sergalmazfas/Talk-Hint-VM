@@ -6,6 +6,7 @@ import { AgataStore } from "../agata/store";
 import { ChatRepository } from "../repository";
 import { revision } from "./policy";
 import { quoteModelRound } from "../roundMeter";
+import { VoiceLifecycle } from "../voiceLifecycle";
 
 describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("HintFox shared Dev PG ledger, no paid providers", () => {
   const user = `__hintfox_test_${randomUUID()}`, other = `__hintfox_other_${randomUUID()}`;
@@ -47,20 +48,20 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("HintFox shared Dev PG ledger
     await expect(new HintFoxStore(pool).consume(user, s.token)).rejects.toThrow("TOKEN_EXPIRED_OR_USED");
     await expect(agata.own(user, s.id)).rejects.toThrow("NOT_FOUND");
   });
-  it("keeps production-v2 evidence and the common hard cap on this synthetic Dev database only", async () => {
+  it("keeps production-v2 evidence with monthly policy on this synthetic Dev database only", async () => {
     // No production connection: the existing synthetic-user pool was opened in beforeAll.
     vi.stubEnv("NODE_ENV", "production"); vi.stubEnv("CHAT_AGATA_DAILY_USD", "50");
     try {
       const b = await store.budget(user);
-      expect(b.limitMicroUsd).toBe(5_000_000);
+      expect(b.limitMicroUsd).toBe(60_000_000);
       const s = await store.prepare(user, conversation, { ...input(), contractVersion: 2 });
       const row = await store.consume(user, s.token);
       expect(row.evidence.contractVersion).toBe(2);
       await expect(store.consume(user, s.token)).rejects.toThrow("TOKEN_EXPIRED_OR_USED");
       await store.markAttempt(user, s.id); await store.finish(user, s.id, "lost", null);
-      expect(await store.budget(user)).toMatchObject({ blockedByUnknown: true, remainingMicroUsd: 0 });
+      expect(await store.budget(user)).toMatchObject({ blockedByUnknown: false, blocked: false });
       await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "en"))
-        .rejects.toThrow("AGATA_SESSION_UNRECONCILED");
+        .resolves.toHaveProperty("id");
     } finally {
       vi.stubEnv("NODE_ENV", "test"); vi.stubEnv("CHAT_AGATA_DAILY_USD", "5");
     }
@@ -73,13 +74,13 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("HintFox shared Dev PG ledger
     expect((await store.own(user, s.id)).reserve_micro_usd).toBe(0);
     await expect(store.consume(user, s.token)).rejects.toThrow("TOKEN_EXPIRED_OR_USED");
   });
-  it("retains lost usage through a new store instance and a day boundary", async () => {
+  it("does not carry an old-month unknown as an individual startup block", async () => {
     const s = await store.prepare(user, conversation, input());
     await store.consume(user, s.token); await store.markAttempt(user, s.id);
     await store.finish(user, s.id, "lost", null);
     await pool.query("UPDATE chat_agata_sessions SET day='2000-01-01' WHERE user_id=$1 AND id=$2", [user, s.id]);
-    expect(await new HintFoxStore(pool).budget(user)).toMatchObject({ blockedByUnknown: true, remainingMicroUsd: 0 });
-    await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "en")).rejects.toThrow("AGATA_SESSION_UNRECONCILED");
+    expect(await new HintFoxStore(pool).budget(user)).toMatchObject({ blockedByUnknown: false, remainingMicroUsd: 60_000_000 });
+    await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "en")).resolves.toHaveProperty("id");
   });
   it("both admissions count settled HintFox costs", async () => {
     const s = await store.prepare(user, conversation, input());
@@ -90,18 +91,29 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("HintFox shared Dev PG ledger
     const a = await agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru");
     expect(a.seconds).toBe(300);
   });
-  it("Agata model-round reservation also sees settled HintFox holds", async () => {
+  it("shared monthly total blocks a new Agata start but never money-stops ongoing model rounds", async () => {
     const s = await store.prepare(user, conversation, input());
     await store.consume(user, s.token); await store.markAttempt(user, s.id); await store.finish(user, s.id, "normal", 60);
     // Artificial fixture balance, NOT a provider receipt or a real user's spend.
-    await pool.query("UPDATE chat_agata_sessions SET reserve_micro_usd=4900000 WHERE user_id=$1 AND id=$2", [user, s.id]);
-    await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru")).rejects.toThrow("AGATA_DAILY_BUDGET_REACHED");
-    await pool.query("UPDATE chat_agata_sessions SET reserve_micro_usd=3000000 WHERE user_id=$1 AND id=$2", [user, s.id]);
+    await pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||'{"providerSeconds":72000}'::jsonb WHERE user_id=$1 AND id=$2`, [user, s.id]);
+    await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru")).rejects.toThrow("VOICE_MONTHLY_LIMIT_REACHED");
+    await pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||'{"providerSeconds":36000}'::jsonb WHERE user_id=$1 AND id=$2`, [user, s.id]);
     const a = await agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru");
     await agata.active(a.id, "call_fixture");
-    await pool.query("UPDATE chat_agata_sessions SET reserve_micro_usd=4460000 WHERE user_id=$1 AND id=$2", [user, s.id]);
+    await pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||'{"providerSeconds":72000}'::jsonb WHERE user_id=$1 AND id=$2`, [user, s.id]);
     const quote = quoteModelRound({ model: "gpt-6-sol", max_output_tokens: 6000, input: [{ role: "user", content: "Hello" }] });
-    await expect(agata.modelMeter(user, conversation, a.id).reserve(quote)).rejects.toThrow("AGATA_DAILY_BUDGET_REACHED");
+    await expect(agata.modelMeter(user, conversation, a.id).reserve(quote)).resolves.toBeTruthy();
+  });
+  it("new starts replace the old voice serially without dropping the one-active index", async () => {
+    const gate = new VoiceLifecycle(pool);
+    gate.register("hintfox", async (u, id) => store.finish(u, id, "user", null));
+    // More taps than the four available connections: waiting must not exhaust PG.
+    const sessions = await Promise.all(Array.from({ length: 8 }, () => {
+      const i = input();
+      return gate.start(user, i.clientRequestId, () => store.prepare(user, conversation, i));
+    }));
+    expect(sessions).toHaveLength(8);
+    expect(Number((await pool.query("SELECT count(*) AS n FROM chat_agata_sessions WHERE user_id=$1 AND state<>'ended'", [user])).rows[0].n)).toBe(1);
   });
   it("deduplicates captions and exposes source after reloading normal chat", async () => {
     const s = await store.prepare(user, conversation, input()), row = await store.own(user, s.id);

@@ -136,16 +136,24 @@ describe("HintFox production owner pilot v2", () => {
       .set("Authorization", "Bearer app").send({})).status).toBe(200);
     expect(stop).toHaveBeenCalledOnce();
   });
-  it("still closes on missing key, release evidence, unknown spend or active voice", async () => {
+  it("retains key/release gates but ignores retired unknown/active/daily budget blockers", async () => {
     production();
     for (const flags of [{ blockedByUnknown: true }, { activeSession: { persona: "agata" } }, { remainingMicroUsd: 0 }]) {
       const f = app();
       vi.mocked(f.runtime.store.refreshBudget).mockResolvedValue({ remainingMicroUsd: 5_000_000,
         blockedByUnknown: false, activeSession: null, ...flags } as any);
-      expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+      expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(true);
     }
     expect((await request(app(OWNER, false).a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
     vi.stubEnv("OPENAI_API_KEY", "");
     expect((await request(app().a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+  });
+  it("advertises direct-start monthly policy and a clear reason only at the monthly threshold", async () => {
+    production(); const f = app();
+    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice)
+      .toMatchObject({ available: true, consentRequired: false, budgetPolicy: "monthly-postpaid-v1" });
+    vi.mocked(f.runtime.store.refreshBudget).mockResolvedValue({ blocked: true } as any);
+    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice)
+      .toMatchObject({ available: false, reason: "VOICE_MONTHLY_LIMIT_REACHED" });
   });
 });

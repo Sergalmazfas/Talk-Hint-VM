@@ -14,14 +14,6 @@ export const transcriptSchema = z.array(z.object({
   words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() }).passthrough()).optional(),
 }).passthrough()).max(1000);
 export type Turn = z.infer<typeof transcriptSchema>[number];
-export function dailyLimit(env: NodeJS.ProcessEnv = process.env) {
-  // Owner explicitly approved $5/user/day on 16.11. An explicit zero disables admission.
-  const n = Number(env.CHAT_AGATA_DAILY_USD ?? "5");
-  // Owner approved one hard $5 ceiling for Agata + HintFox, including production.
-  // Smaller/zero configured limits remain effective. Laboratory budgets are separate.
-  return Number.isFinite(n) && n > 0 && n <= 100
-    ? Math.floor(Math.min(n, 5) * 1e6) : 0;
-}
 export function agataConfiguration(origin: string) {
   if (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin)) throw Error("AGATA_ORIGIN_INVALID");
   return { agent_name: `Агата · TalkHint · ${digest(origin).slice(0, 10)}`,

@@ -2,9 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { ChatError, hash } from "../contracts";
 import { digest } from "../agata/policy";
-import { LEDGER_AGENT, TOKEN_MS, MAX_SECONDS, heldCost, dayKey, limit, revision, measuredDelay,
+import { LEDGER_AGENT, TOKEN_MS, MAX_SECONDS, measuredDelay,
   latencyInput } from "./policy";
 import { UserMemory } from "../memory/store";
+import { MonthlyVoiceBudget } from "../voiceMonthly";
 
 /**
  * Reuse the existing voice ledger, its unique active-user index and advisory lock.
@@ -36,24 +37,13 @@ export class HintFoxStore {
       AND (evidence->>'expiresAt')::timestamptz<now()`, [user, LEDGER_AGENT]);
   }
   async budget(user: string, db: Pool | PoolClient = this.pool) {
-    const rows = (await db.query(`SELECT id,agent_id,state,day,reserve_micro_usd,evidence
-      FROM chat_agata_sessions WHERE user_id=$1 AND (day=$2 OR state<>'ended')`, [user, dayKey()])).rows;
-    // Unknown spend from older days blocks too; it is not a midnight refund.
-    const active = rows.find(r => r.state !== "ended");
-    const unknown = rows.some(r => r.state === "unknown" ||
-      (r.evidence?.joined === true && r.evidence?.modelBudgetRevision !== 2) ||
-      Object.values(r.evidence?.modelRounds ?? {}).some((v: any) => v.state !== "reported"));
-    const occupied = rows.filter(r => r.day === dayKey()).reduce((n, r) => n + Number(r.reserve_micro_usd), 0);
-    return { scope: "chat-voice-shared", day: dayKey(), timeZone: "America/Chicago",
-      limitMicroUsd: limit(), occupiedMicroUsd: occupied, remainingMicroUsd: unknown ? 0 : Math.max(0, limit() - occupied),
-      revision: revision(), blockedByUnknown: unknown,
-      activeSession: active ? { persona: active.agent_id === LEDGER_AGENT ? "hintfox" : "agata", sessionId: active.id } : null };
+    return new MonthlyVoiceBudget(this.pool).status(user, db);
   }
   async refreshBudget(user: string) {
     return this.transaction(user, async db => { await this.expire(db, user); return this.budget(user, db); });
   }
   async prepare(user: string, conversation: string, input: { clientRequestId: string; language: string; contractVersion?: 1 | 2;
-    consent: { budgetRevision: string } }) {
+    consent?: { budgetRevision: string } }) {
     return this.transaction(user, async db => {
       await this.expire(db, user);
       if (!(await db.query("SELECT id FROM chat_conversations WHERE user_id=$1 AND id=$2", [user, conversation])).rowCount)
@@ -61,22 +51,18 @@ export class HintFoxStore {
       const prior = (await db.query("SELECT id FROM chat_agata_sessions WHERE user_id=$1 AND request_id=$2",
         [user, input.clientRequestId])).rows[0];
       if (prior) throw new ChatError("REQUEST_ALREADY_USED", 409);
-      if (input.consent.budgetRevision !== revision()) throw new ChatError("BUDGET_REVISION_CHANGED", 409);
       const budget = await this.budget(user, db);
-      if (budget.blockedByUnknown) throw new ChatError("USAGE_UNRECONCILED", 409);
-      if (budget.activeSession) throw new ChatError("AUDIO_BUSY", 409);
-      if (budget.remainingMicroUsd < heldCost(MAX_SECONDS)) throw new ChatError("SHARED_VOICE_BUDGET_REACHED", 429);
+      if (budget.blocked) throw new ChatError("VOICE_MONTHLY_LIMIT_REACHED", 429);
       const id = randomUUID(), token = randomBytes(32).toString("base64url"), expiresAt = new Date(Date.now() + TOKEN_MS).toISOString();
       await db.query(`INSERT INTO chat_agata_sessions
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
         VALUES($1,$2,$3,$4,$5,$6,'admitting',$7,$8,$9,$10::jsonb)`,
       [id, user, conversation, input.clientRequestId, digest(token), budget.day, LEDGER_AGENT,
-        MAX_SECONDS, heldCost(MAX_SECONDS), JSON.stringify({ persona: "hintfox", phase: "prepared", language: input.language,
+        MAX_SECONDS, 0, JSON.stringify({ persona: "hintfox", phase: "prepared", language: input.language,
           contractVersion: input.contractVersion ?? 1,
           expiresAt, providerAttempted: false, modelBudgetRevision: 2, modelRounds: {},
-          tariff: { rateMicroPerMinute: 50000, closeGraceSeconds: 20, kind: "estimate_not_invoice" } })]);
-      return { id, token, expiresAt, budget: { ...budget, occupiedMicroUsd: budget.occupiedMicroUsd + heldCost(MAX_SECONDS),
-        remainingMicroUsd: budget.remainingMicroUsd - heldCost(MAX_SECONDS), reservedSessionMicroUsd: heldCost(MAX_SECONDS) } };
+          tariff: { rateMicroPerMinute: 50000, kind: "postpaid_usage_or_estimate_not_invoice" } })]);
+      return { id, token, expiresAt, budget: { ...budget, reservedSessionMicroUsd: 0 } };
     });
   }
   async consume(user: string, token: string) {
@@ -110,16 +96,21 @@ export class HintFoxStore {
     return this.transaction(user, async db => {
       const row = (await db.query(`SELECT * FROM chat_agata_sessions
         WHERE user_id=$1 AND id=$2 AND agent_id=$3 FOR UPDATE`, [user, id, LEDGER_AGENT])).rows[0];
-      if (!row || row.state === "ended") return;
+      if (!row || (row.state === "ended" && (row.evidence?.usageKind !== "estimated" || providerSeconds === null))) return;
+      if (row.state === "ended") reason = row.end_reason ?? reason;
       const attempted = row.evidence.providerAttempted === true;
       const known = !attempted || (typeof providerSeconds === "number" && Number.isFinite(providerSeconds) &&
-        providerSeconds >= 0 && providerSeconds <= MAX_SECONDS + 20);
-      const cost = !attempted ? 0 : known ? Math.ceil(providerSeconds! * 50000 / 60) : Number(row.reserve_micro_usd);
+        providerSeconds >= 0 && providerSeconds <= 86_400);
+      const age = (Date.now() - new Date(row.created_at).getTime()) / 1000;
+      const elapsed = Math.min(MAX_SECONDS + 60, Number.isFinite(age) ? Math.max(0, age) : MAX_SECONDS + 60);
+      const rate = row.evidence.tariff?.rateMicroPerMinute ?? 50000;
+      const cost = !attempted ? 0 : Math.ceil((known ? providerSeconds! : elapsed) * rate / 60);
       await db.query(`UPDATE chat_agata_sessions SET state=$3,reserve_micro_usd=$4,end_reason=$5,
-        ended_at=CASE WHEN $3='ended' THEN now() ELSE NULL END,evidence=evidence||$6::jsonb
-        WHERE user_id=$1 AND id=$2 AND agent_id=$7`, [user, id, known ? "ended" : "unknown", cost, reason,
-        JSON.stringify({ phase: known ? "ended" : "unknown", providerSeconds: known ? providerSeconds ?? 0 : null,
-          costMicroUsd: known ? cost : null, stages, stageBoundary: "server_monotonic_not_audible_playback" }), LEDGER_AGENT]);
+        ended_at=now(),evidence=evidence||$6::jsonb
+        WHERE user_id=$1 AND id=$2 AND agent_id=$7`, [user, id, "ended", cost, reason,
+        JSON.stringify({ phase: "ended", providerSeconds: known ? providerSeconds ?? 0 : null,
+          costMicroUsd: cost, usageKind: known ? "provider_usage" : "estimated", usageUnknown: !known,
+          stages, stageBoundary: "server_monotonic_not_audible_playback" }), LEDGER_AGENT]);
     });
   }
   async context(user: string, conversation: string) {

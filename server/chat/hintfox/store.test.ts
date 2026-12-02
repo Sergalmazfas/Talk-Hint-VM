@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HintFoxStore } from "./store";
 import { AgataStore } from "../agata/store";
-import { dailyLimit, digest } from "../agata/policy";
-import { dayKey, heldCost, LEDGER_AGENT, revision } from "./policy";
+import { digest } from "../agata/policy";
+import { VOICE_MONTHLY_LIMIT } from "../voiceMonthly";
+import { dayKey, LEDGER_AGENT, revision } from "./policy";
 import { randomUUID } from "node:crypto";
 
 /** Offline SQL boundary fixtures, NOT a claim of PostgreSQL integration testing. */
@@ -15,30 +16,28 @@ function fixture(handler: (sql: string, args: any[]) => any) {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("Shared ledger admission and settlement", () => {
-  it("uses the same hard ceiling even with higher configured Agata limit, also in production", () => {
-    expect(dailyLimit({ NODE_ENV: "development", CHAT_AGATA_DAILY_USD: "10" })).toBe(5_000_000);
-    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "10" })).toBe(5_000_000);
-    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "0.5" })).toBe(500_000);
-    expect(dailyLimit({ NODE_ENV: "production", CHAT_AGATA_DAILY_USD: "0" })).toBe(0);
+  it("uses the approved $60 monthly threshold independently of the retired daily setting", () => {
+    expect(VOICE_MONTHLY_LIMIT).toBe(60_000_000);
   });
   it("does not copy balances; includes Retell, model and HintFox rows", async () => {
-    const rows = [{ id: "old", agent_id: "retell", day: dayKey(), state: "ended", reserve_micro_usd: 1500000, evidence: {} },
-      { id: "fox", agent_id: LEDGER_AGENT, day: dayKey(), state: "ended", reserve_micro_usd: 200000, evidence: {} }];
+    const rows = [{ id: "old", agent_id: "retell", day: dayKey(), state: "ended", provider_cost: { combined_cost: 150 }, evidence: {} },
+      { id: "fox", agent_id: LEDGER_AGENT, day: dayKey(), state: "ended",
+        evidence: { providerAttempted: true, providerSeconds: 240 } }];
     const f = fixture(sql => sql.includes("SELECT id,agent_id") ? { rows } : undefined);
     const b = await f.store.budget("owner");
-    expect(b.occupiedMicroUsd).toBe(1700000); expect(b.remainingMicroUsd).toBe(3300000);
-    expect(f.query).toHaveBeenCalledWith(expect.stringContaining("chat_agata_sessions"), ["owner", dayKey()]);
+    expect(b.occupiedMicroUsd).toBe(1700000); expect(b.remainingMicroUsd).toBe(58300000);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining("chat_agata_sessions"), ["owner", dayKey().slice(0,7) + "-%"]);
   });
-  it("keeps yesterday's unknown and never calls it a midnight refund", async () => {
+  it("reports unknown as an estimate, not an individual startup block", async () => {
     const f = fixture(sql => sql.includes("SELECT id,agent_id") ? { rows: [{ id: "old", agent_id: LEDGER_AGENT,
-      day: "2000-01-01", state: "unknown", reserve_micro_usd: 266667, evidence: {} }] } : undefined);
-    expect(await f.store.budget("owner")).toMatchObject({ blockedByUnknown: true, remainingMicroUsd: 0,
-      activeSession: { persona: "hintfox", sessionId: "old" } });
+      day: dayKey(), state: "unknown", max_seconds: 300, evidence: { providerAttempted: true } }] } : undefined);
+    expect(await f.store.budget("owner")).toMatchObject({ blockedByUnknown: false, estimatedMicroUsd: 300000,
+      activeSession: null });
   });
   it("preserves unknown model commitments in settled Agata rows", async () => {
     const f = fixture(sql => sql.includes("SELECT id,agent_id") ? { rows: [{ day: dayKey(), state: "ended",
       reserve_micro_usd: 123, evidence: { modelRounds: { a: { state: "usage_unavailable" } } } }] } : undefined);
-    expect((await f.store.budget("owner")).blockedByUnknown).toBe(true);
+    expect((await f.store.budget("owner")).blockedByUnknown).toBe(false);
   });
   it("requires conversation ownership before inserting a hold", async () => {
     const f = fixture(() => undefined);
@@ -56,21 +55,18 @@ describe("Shared ledger admission and settlement", () => {
     expect(f.query).toHaveBeenCalledWith("SELECT pg_advisory_xact_lock(hashtextextended($1,66218))", ["owner"]);
     const insert = f.query.mock.calls.find(([sql]) => sql.includes("INSERT INTO chat_agata_sessions"))!;
     expect(insert[1][4]).toBe(digest(result.token));
-    expect(insert[1][4]).not.toBe(result.token); expect(insert[1][8]).toBe(heldCost(300));
+    expect(insert[1][4]).not.toBe(result.token); expect(insert[1][8]).toBe(0);
     expect(insert[1][6]).toBe(LEDGER_AGENT);
     expect(JSON.parse(insert[1][9])).toMatchObject({ persona: "hintfox", providerAttempted: false,
       phase: "prepared", modelBudgetRevision: 2 });
-    expect(result.budget.reservedSessionMicroUsd).toBe(266667);
+    expect(result.budget.reservedSessionMicroUsd).toBe(0);
   });
-  it.each([
-    { code: "AUDIO_BUSY", rows: [{ id: "agata", state: "active", day: dayKey(), evidence: {}, reserve_micro_usd: 500000 }] },
-    { code: "SHARED_VOICE_BUDGET_REACHED", rows: [{ state: "ended", day: dayKey(), evidence: {}, reserve_micro_usd: 4900000 }] },
-    { code: "USAGE_UNRECONCILED", rows: [{ state: "unknown", day: dayKey(), evidence: {}, reserve_micro_usd: 266667 }] },
-  ])("rejects $code before a provider attempt", async scenario => {
+  it("rejects the monthly threshold before a provider attempt", async () => {
     const f = fixture(sql => sql.startsWith("SELECT id FROM chat_conversations") ? { rows: [{}], rowCount: 1 }
-      : sql.includes("SELECT id,agent_id") ? { rows: scenario.rows } : undefined);
+      : sql.includes("SELECT id,agent_id") ? { rows: [{ agent_id: "retell", state: "ended", evidence: {},
+        provider_cost: { combined_cost: 6000 } }] } : undefined);
     await expect(f.store.prepare("owner", randomUUID(), { clientRequestId: randomUUID(), language: "ru",
-      consent: { budgetRevision: revision() } })).rejects.toThrow(scenario.code);
+      consent: { budgetRevision: revision() } })).rejects.toThrow("VOICE_MONTHLY_LIMIT_REACHED");
     expect(f.query.mock.calls.some(([sql]) => sql.startsWith("INSERT"))).toBe(false);
   });
   it("rejects reuse even with plenty of budget; never reissues ticket", async () => {
@@ -79,10 +75,10 @@ describe("Shared ledger admission and settlement", () => {
     await expect(f.store.prepare("owner", "c", { clientRequestId: randomUUID(), language: "ru",
       consent: { budgetRevision: revision() } })).rejects.toThrow("REQUEST_ALREADY_USED");
   });
-  it("rejects stale settings consent", async () => {
+  it("does not require the retired settings consent or revision", async () => {
     const f = fixture(sql => sql.startsWith("SELECT id FROM chat_conversations") ? { rows: [{}], rowCount: 1 } : undefined);
     await expect(f.store.prepare("owner", "c", { clientRequestId: randomUUID(), language: "ru",
-      consent: { budgetRevision: "0".repeat(64) } })).rejects.toThrow("BUDGET_REVISION_CHANGED");
+      consent: { budgetRevision: "0".repeat(64) } })).resolves.toHaveProperty("id");
   });
   it("ticket consumption and upstream admission require unexpired owner-bound phases", async () => {
     const f = fixture(() => undefined);
@@ -95,9 +91,9 @@ describe("Shared ledger admission and settlement", () => {
   });
   it.each([
     { attempted: false, seconds: null, state: "ended", cost: 0 },
-    { attempted: true, seconds: null, state: "unknown", cost: 266667 },
-    { attempted: true, seconds: NaN, state: "unknown", cost: 266667 },
-    { attempted: true, seconds: 321, state: "unknown", cost: 266667 },
+    { attempted: true, seconds: null, state: "ended", cost: 300000 },
+    { attempted: true, seconds: NaN, state: "ended", cost: 300000 },
+    { attempted: true, seconds: 321, state: "ended", cost: 267500 },
     { attempted: true, seconds: 12, state: "ended", cost: 10000 },
     { attempted: true, seconds: 0, state: "ended", cost: 0 },
   ])("settles conservatively $attempted / $seconds", async scenario => {
@@ -112,6 +108,19 @@ describe("Shared ledger admission and settlement", () => {
     const sql = f.query.mock.calls.find(([sql]) => sql.includes("prepared_expired"))![0];
     expect(sql).toContain("('prepared','attached')"); expect(sql).toContain("state='admitting'");
     expect(sql).not.toContain("'connecting'");
+  });
+  it("replaces an estimate with a late receipt and preserves the original close reason", async () => {
+    const current: any = { state: "ended", end_reason: "audio_interrupted",
+      evidence: { providerAttempted: true, usageKind: "estimated" } };
+    const f = fixture((sql, p) => {
+      if (sql.startsWith("SELECT * FROM chat_agata_sessions")) return { rows: [current] };
+      if (sql.includes("SET state=$3")) current.evidence = { ...current.evidence, ...JSON.parse(p[5]) };
+    });
+    await f.store.finish("owner", "id", "provider_receipt", 0);
+    await f.store.finish("owner", "id", "provider_receipt", 0);
+    const updates = f.query.mock.calls.filter(([sql]) => sql.includes("SET state=$3"));
+    expect(updates).toHaveLength(1);
+    expect(updates[0][1].slice(2,5)).toEqual(["ended", 0, "audio_interrupted"]);
   });
   it("Agata cannot operate on a HintFox ID", async () => {
     const store = new AgataStore({ query: async () => ({ rows: [{ agent_id: LEDGER_AGENT }] }) } as any);

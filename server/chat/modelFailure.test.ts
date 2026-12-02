@@ -87,7 +87,7 @@ describe("safe model failure evidence without network or retry", () => {
     expect(JSON.stringify(new ChatModelResponseError(raw as any).failure)).not.toContain("PRIVATE");
     expect(new ChatModelResponseError({kind:"error"},"PRIVATE_TEXT\nPRIVATE_TOKEN").request_id).toBeUndefined();
   });
-  it("persists safe failure metadata without releasing an unpriced model reservation", async () => {
+  it("persists safe failure metadata with an explicit estimate for unreported usage", async () => {
     const row={id:"session",conversation_id:"chat",reserve_micro_usd:40000,evidence:{
       retellReserveMicroUsd:10000,modelRounds:{reservation:{state:"held",committedMicro:30000,reserveMicro:30000}},
     }};
@@ -104,9 +104,9 @@ describe("safe model failure evidence without network or retry", () => {
         requestId:"req_fixture",responseState:"response.failed",
         failure:{kind:"response.failed",providerCode:"server_error",message:"PRIVATE_BODY"} as any,
       });
-      expect(saved.reserve).toBe(40000);
+      expect(saved.reserve).toBe(15120);
       expect(saved.evidence.modelRounds.reservation).toMatchObject({
-        state:"usage_unavailable",committedMicro:30000,responseState:"response.failed",
+        state:"usage_unavailable",committedMicro:5120,responseState:"response.failed",
         requestId:"req_fixture",failure:{kind:"response.failed",providerCode:"server_error"},
       });
       expect(JSON.stringify(saved)).not.toContain("PRIVATE_BODY");

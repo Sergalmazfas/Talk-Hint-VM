@@ -227,7 +227,7 @@ propose executable cards or claim any uncertain prior action succeeded. An inter
 unknown outcome unless visible saved evidence proves it. Explain that it must be checked, not repeated.
 Do not restart the interview: ask only one missing essential if needed.`;
     }
-    // Reserve BEFORE each API round, including searches and proposal correction.
+    // Register the accounting round before API. Chat voice holds no money here.
     // Finally persists receipts even when the consumer aborts after receiving usage.
     const reservation = meter ? await meter.reserve(quoteModelRound(body)) : undefined;
     let receipt: {usage?:unknown;requestId?:string;responseState?:string;failure?:ModelFailure}|undefined;

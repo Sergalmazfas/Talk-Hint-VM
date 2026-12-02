@@ -9,26 +9,36 @@ import { phoneContextSchema } from "../context";
 import { AgataStore } from "./store";
 import { AgataProvider } from "./provider";
 import { AgataBridge } from "./bridge";
-import { dailyLimit, sessionInput } from "./policy";
+import { sessionInput } from "./policy";
 import { RetellApiError, retellFailure } from "../../secretaryLab/retellApi";
 import { AgataWsTrace } from "./wsTrace";
+import { voiceLifecycle } from "../voiceLifecycle";
 
 export class AgataRuntime {
   readonly store: AgataStore;
   private active = new Map<string, AgataBridge>();
   constructor(pool: Pool, private chat: ChatService, readonly provider = new AgataProvider()) {
     this.store = new AgataStore(pool);
+    voiceLifecycle(pool).register("agata", (user, id) => this.stop(user, id));
   }
   async create(user: string, conversation: string, origin: string, raw: unknown) {
     const input = sessionInput.parse(raw);
     if (input.context !== undefined) phoneContextSchema.parse(input.context);
+    await this.chat.repo.messages(user, conversation);
+    if (!process.env.OPENAI_API_KEY || !process.env.RETELL_API_KEY) throw new ChatError("NOT_CONFIGURED", 503);
+    return voiceLifecycle(this.store.pool).start(user, input.clientRequestId,
+      () => this.createAfterClose(user, conversation, origin, raw));
+  }
+  private async createAfterClose(user: string, conversation: string, origin: string, raw: unknown) {
+    const input = sessionInput.parse(raw);
+    if (input.context !== undefined) phoneContextSchema.parse(input.context);
     // Check ownership BEFORE any provider request.
     await this.chat.repo.messages(user, conversation);
-    if (!dailyLimit()) throw new ChatError("AGATA_BUDGET_NOT_CONFIGURED", 503);
     const agent = await this.provider.configured(this.store, origin);
     const session = await this.store.admit(user, conversation, input.clientRequestId, agent, input.language, input.cardConfirmationVersion);
     if (input.context) await this.store.evidence(session.id, { context: input.context });
     try {
+      await this.store.evidence(session.id, { providerAttempted: true });
       const call = await this.provider.create(agent, session);
       if (!/^call_[A-Za-z0-9_-]+$/.test(call.call_id ?? "") || typeof call.access_token !== "string" ||
         !Array.isArray(call.ice_servers) || (call.agent_id && call.agent_id !== agent))
@@ -109,15 +119,12 @@ export class AgataRuntime {
     catch { throw new ChatError("AGATA_RECOVERY_UNAVAILABLE", 503); }
     if (call.call_id !== row.call_id || call.agent_id !== row.agent_id || call.call_type !== "web_call")
       throw new ChatError("AGATA_CALL_SCOPE_REJECTED", 403);
-    if (!["ended", "error", "not_connected"].includes(call.call_status))
-      return { state: "blocked" };
+    if (!["ended", "error", "not_connected"].includes(call.call_status)) return { state: "blocked" };
     const cost = call.call_cost?.combined_cost;
     if (!Number.isSafeInteger(call.duration_ms) || call.duration_ms < 0 ||
         typeof cost !== "number" || !Number.isFinite(cost) || cost < 0 ||
         (row.evidence?.joined === true && row.evidence?.modelBudgetRevision !== 2))
       return { state: "review_required" };
-    // settle retains conservative model commitments and is serialized with
-    // admission. Recheck afterwards: a concurrent admission must stay blocked.
     await this.store.settle(row, call);
     return { state: await this.store.unresolved(user) ? "blocked" : "ready" };
   }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createInput, dayKey, heldCost, latencyInput, limit, liveConfig, measuredDelay,
+import { createInput, dayKey, latencyInput, limit, liveConfig, measuredDelay,
   pcm, requireDev, revision, voiced } from "./policy";
 import { releaseReady } from "./release";
 import { digest } from "../agata/policy";
@@ -14,17 +14,14 @@ describe("HintFox policy, no provider or database", () => {
     expect(() => requireDev({ NODE_ENV: "development", REPLIT_DEPLOYMENT: "1" } as any)).toThrow("DEV_ONLY");
     expect(() => requireDev({ NODE_ENV: "development", REPLIT_DEPLOYMENT: "0" } as any)).not.toThrow();
   });
-  it("uses common $5 maximum; disabling or reducing Agata also reduces HintFox", () => {
-    vi.stubEnv("CHAT_AGATA_DAILY_USD", "5"); expect(limit()).toBe(5_000_000);
-    vi.stubEnv("CHAT_AGATA_DAILY_USD", "9"); expect(limit()).toBe(5_000_000);
-    vi.stubEnv("CHAT_AGATA_DAILY_USD", "0"); expect(limit()).toBe(0);
-    vi.stubEnv("CHAT_AGATA_DAILY_USD", "1"); expect(limit()).toBe(1_000_000);
+  it("uses common $60/month; the retired daily setting does not disable voice", () => {
+    for (const value of ["0", "1", "5", "9"]) {
+      vi.stubEnv("CHAT_AGATA_DAILY_USD", value); expect(limit()).toBe(60_000_000);
+    }
   });
-  it("reserves full duration plus close grace, not an extra wallet", () => {
-    expect(heldCost(300)).toBe(266667);
-    expect(heldCost(60)).toBe(66667);
+  it("keeps a stable monthly revision regardless of retired daily settings", () => {
     expect(dayKey()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    const before = revision(); vi.stubEnv("CHAT_AGATA_DAILY_USD", "0"); expect(revision()).not.toBe(before);
+    const before = revision(); vi.stubEnv("CHAT_AGATA_DAILY_USD", "0"); expect(revision()).toBe(before);
   });
   it("freezes exact model/voice/format, no tools or input schema invention", () => {
     const c = liveConfig("ru", { history: [{ role: "user", text: "Hello" }] });
@@ -44,10 +41,12 @@ describe("HintFox policy, no provider or database", () => {
     const bytes = Buffer.alloc(960); for (let i = 0; i < 960; i += 2) bytes.writeInt16LE(1000, i);
     expect(voiced(bytes)).toBe(true);
   });
-  it("requires explicit snapshotted consent; ignores neither unknown fields nor models", () => {
+  it("allows no consent, accepts legacy consent, still rejects unknown fields/models", () => {
     const body = { clientRequestId: randomUUID(), contractVersion: 1, language: "ru",
       consent: { accepted: true, budgetScope: "chat-voice-shared", budgetRevision: revision() } };
     expect(createInput.parse(body)).toEqual(body);
+    const { consent, ...direct } = body;
+    expect(createInput.parse(direct)).toEqual(direct);
     for (const value of [{ ...body, model: "other" }, { ...body, consent: {} }, { ...body, language: "xx" }])
       expect(createInput.safeParse(value).success).toBe(false);
   });

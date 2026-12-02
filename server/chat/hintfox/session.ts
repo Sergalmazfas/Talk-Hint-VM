@@ -38,6 +38,7 @@ export class HintFoxSession {
   private timers: Array<ReturnType<typeof setTimeout>> = [];
   private stageTimes: Record<string, number> = {};
   private historyFailed = false;
+  private settledWithoutUsage = false;
   constructor(readonly row: any, private ws: WebSocket, private store: HintFoxStore,
     private factory: LiveFactory = (c, receive) => new LiveTransport(c, receive),
     private authorize: () => Promise<void> = async () => {}) {}
@@ -147,8 +148,17 @@ export class HintFoxSession {
     if (e.type === "session.closed") {
       this.stage("usage");
       if (typeof e.usage?.seconds === "number" && Number.isFinite(e.usage.seconds) && e.usage.seconds >= 0 &&
-          e.usage.seconds <= MAX_SECONDS + 20) this.seconds = e.usage.seconds;
+          e.usage.seconds <= 86_400) this.seconds = e.usage.seconds;
       if (!this.closing) void this.stop("provider_ended");
+      else if (this.seconds !== null) {
+        // A late receipt replaces an estimate; it is not lost merely because the client already closed.
+        void this.closing.then(() => {
+          if (!this.settledWithoutUsage) return;
+          this.settledWithoutUsage = false;
+          return this.store.finish(this.row.user_id, this.row.id, "provider_receipt", this.seconds, this.stageTimes);
+        }).catch(() =>
+          this.diagnostic("session_error", { code: "SETTLEMENT_UNAVAILABLE" }));
+      }
       return;
     }
     if (this.closing) return;
@@ -219,11 +229,13 @@ export class HintFoxSession {
   private async finish(reason: string) {
     for (const t of this.timers) clearTimeout(t);
     this.ready = false;
-    const final = this.ai ? await this.ai.close() : false;
+    if (this.ai) await this.ai.close();
     this.flush("user"); this.flush("assistant"); await this.writes;
     if (this.historyFailed) reason = "HISTORY_UNAVAILABLE";
     this.stage("close");
-    await this.store.finish(this.row.user_id, this.row.id, reason, final ? this.seconds : null, this.stageTimes);
+    const seconds = this.seconds;
+    this.settledWithoutUsage = seconds === null;
+    await this.store.finish(this.row.user_id, this.row.id, reason, seconds, this.stageTimes);
     const row = await this.store.own(this.row.user_id, this.row.id);
     this.diagnostic("ended", { reason });
     this.send({ type: "ended", sessionId: this.row.id, reason, state: row.state,
