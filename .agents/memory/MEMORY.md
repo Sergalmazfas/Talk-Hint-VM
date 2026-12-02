@@ -29,6 +29,7 @@
 - [Production rollout / DB schema strategy](prod-rollout-strategy.md) — Reserved VM + managed PG: prod schema goes via Publish flow, NOT prod-migrate.ts; Twilio sig check force-enabled in prod.
 - [Проверка production-БД](production-db-identity.md) — отсутствие локального PROD_DATABASE_URL не доказывает недоступность; сначала узкая read-only сверка известного объекта.
 - [iOS XcodeGen source globbing](ios-xcodegen-sources.md) — new .swift files under ios/TalkHint auto-included via project.yml; no pbxproj edits, prefer one file per VC.
+- [Номера заданий Mac](ios-task-number-coordination.md) — перед новым номером сверять свежий origin: локальная папка отстаёт от параллельных поручений владельца.
 - [Web has no call history view](web-no-call-history.md) — only iOS renders /api/calls; talkhint/ui has Contacts + live-call only, React client has none.
 - [Write-health alerter conventions](write-health-alerter.md) — checkWriteHealthOnce return counts only failure alerts (not recoveries); recovery needs NEW writeSuccesses + sustained window.
 - [AirAtoma per-user webhook security](airatoma-per-user-webhook-security.md) — shared secret ONLY to env URL (never user URLs); SSRF guard rejects private IPv4 + all IPv6 literals before save.
