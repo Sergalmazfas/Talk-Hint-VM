@@ -117,7 +117,9 @@ final class ChatHintFoxVoiceTests: XCTestCase {
             let chat = try makeChat(harness)
             await HintFoxHarness.settle()
             let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
-            XCTAssertFalse(header.isEnabled, "\(String(describing: variant))")
+            // 010: the fox stays tappable and opaque; the tap only explains why.
+            XCTAssertFalse(header.voiceAvailable, "\(String(describing: variant))")
+            XCTAssertEqual(header.alpha, 1, accuracy: 0.001)
             XCTAssertTrue(header.orbHost.view.isHidden, "fox, never a ball, for HintFox")
             XCTAssertFalse(header.foxView.isHidden)
             header.sendActions(for: .touchUpInside)
@@ -697,7 +699,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         chat.hintFoxConsentFixture = { _, accept in accept() }
         await HintFoxHarness.settle()
         let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
-        XCTAssertTrue(header.isEnabled)
+        XCTAssertTrue(header.voiceAvailable)
         header.sendActions(for: .touchUpInside)
         await HintFoxHarness.settle()
         let socket = try XCTUnwrap(harness.sockets.first)

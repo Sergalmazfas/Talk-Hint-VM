@@ -313,6 +313,13 @@ REQUIRED_TESTS = {
         "testHintFoxIsTheFoxAndAgataIsTheOrb",
         "testReduceMotionDisablesAnimation",
         "testStatesMapToPictures",
+        "testCalmMotionRunsAndBlinks",
+        "testFoxHasNoSwayBreathingOrTranslucencyInAnyState",
+    ),
+    "ChatVoiceButtonTests": (
+        "testRightButtonWithAgataStartsRetellOnly",
+        "testRightButtonWithHintFoxStartsTheHintFoxClientAndStopsIt",
+        "testWithoutHintFoxVoiceTapShowsServerReasonWithoutNetworkOrMicrophone",
     ),
 }
 
