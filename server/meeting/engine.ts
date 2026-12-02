@@ -35,6 +35,7 @@ export class MeetingEngine {
   constructor(private store:MeetingStore,private provider:RealtimeTranslationProvider,private chat:Chat=providerChat){}
   private async textCall(owner:string,id:string,key:string,model:string,system:string,user:string,
     outputTokens:number,signal:AbortSignal,reserve?:number) {
+    if(signal.aborted)throw Error("TURN_INTERRUPTED_BEFORE_PROVIDER");
     const rate=textRates[model];
     if(!rate)throw Error("HINT_TARIFF_UNCONFIRMED");
     const inputBytes=Buffer.byteLength(system+user,"utf8")+1024; // message framing bound
@@ -79,12 +80,24 @@ export class MeetingEngine {
       const cards=suggestion.options?.length
         ? suggestion.options.slice(0,2).map(o=>({en:o.en,ru:o.translation}))
         : [{en:suggestion.en,ru:suggestion.translation}];
+      if(signal.aborted)return;
       await this.store.event(owner,id,{turnId,speaker:"system",kind:"hint",
         target:JSON.stringify(cards),delivery:"proposed",serverTiming:{hintReady:Date.now()}});
-      emit({type:"hint",turnId,cards});
+      emit({type:"hint",turnId,cards,model:HINT_MODEL});
     }catch{
       emit({type:"hint_error",turnId,message:"Подсказка недоступна. Перевод работает отдельно; повторного платного запроса нет."});
     }
+  }
+  /** Meeting-only admission. Source is read from this meeting's journal, never
+   * trusted from the browser; no telephone state, /ui or voice output involved. */
+  async suggest(owner:string,id:string,turnId:string,emit:Emit,signal:AbortSignal) {
+    if(!MEETING_HINT_ENABLED)throw Error("HINT_STAGE_NOT_ENABLED");
+    if(!/^[0-9a-f-]{36}$/i.test(turnId))throw Error("INVALID_TURN");
+    const report=await this.store.report(owner,id) as any;
+    if(report.meeting.status!=="active"||!report.meeting.config.hints)throw Error("HINT_STAGE_NOT_ENABLED");
+    const guest=report.events.filter((e:any)=>e.speaker==="guest"&&e.kind==="self").at(-1);
+    if(!guest||guest.turn_id!==turnId||!guest.source_text?.trim())throw Error("HINT_STALE_TURN");
+    await this.hint(owner,id,turnId,guest.source_text,report.meeting.config,emit,signal);
   }
   async turn(owner:string,id:string,input:any,emit:Emit,signal:AbortSignal) {
     const {turnId,speaker}=input;
@@ -106,7 +119,6 @@ export class MeetingEngine {
     if(signal.aborted)local.abort();
     const timeout=setTimeout(()=>local.abort(),35_000);
     let expiry:ReturnType<typeof setTimeout>|undefined;
-    let hintTask:Promise<void>|undefined;
     try {
       if(local.signal.aborted)throw Error("TURN_INTERRUPTED_BEFORE_PROVIDER");
       const meeting=await this.store.get(owner,id);
@@ -182,7 +194,6 @@ export class MeetingEngine {
               sourceTask=(async()=>{
                 await this.store.event(owner,id,{turnId,speaker,kind:"self",source,delivery:"transcribed",sourceItemId});
                 emit({type:"source",turnId,speaker,text:source});
-                if(speaker==="guest")hintTask=this.hint(owner,id,turnId,source,config,emit,local.signal);
                 return speaker==="owner"
                   ? this.classify(owner,id,`${id}:${turnId}:language`,source,local.signal):null;
               })().catch(e=>{sourceError=e;return null;});
@@ -214,7 +225,6 @@ export class MeetingEngine {
         responseId:result.metrics.responseId,sourceItemId:result.metrics.sourceItemId,
         message:result.decision==="repeat"?"Язык или точность перевода не подтверждены. Повторите фразу.":undefined});
       // Preserve original transcript only, never Hint text, for future context.
-      await hintTask;
     }catch(e){
       if(reserved&&!settled)await this.store.settle(owner,id,key,null);
       throw e;

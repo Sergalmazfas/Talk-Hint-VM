@@ -56,7 +56,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     var isHintFoxVoiceRunning: Bool { hintFoxStarted && hintFoxVoice.isRunning }
     #if DEBUG
     /// Offline fixtures only (URLProtocol-style transport, fake WS/audio/permission).
-    /// Never set by app code; without it HintFox needs the Dev build and Dev origin.
+    /// Never set by app code; without it HintFox needs the Dev build on the Dev origin (v1)
+    /// or the release build on talkhint.app (009 production owner pilot, v2).
     var hintFoxFixtureDependencies: ChatHintFoxDependencies?
     var hintFoxConsentFixture: ((ChatHintFoxBudget, @escaping () -> Void) -> Void)?
     var hintFoxPreviousSessionFixture: ((@escaping () -> Void) -> Void)?
@@ -733,22 +734,29 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         guard agataHeader.persona == .agata else { return }
         toggleAgataVoice()
     }
-    /// Origin/build gate for HintFox: the Dev app on its Dev origin only.
-    private var hintFoxClientEnabled: Bool {
+    /// Origin/build gate for HintFox (009): the Dev contract only in the Dev app on its Dev
+    /// origin; the production owner pilot only in the release app on talkhint.app.
+    /// The baseURL is never switched; the server capability is still required.
+    private func hintFoxClientEnabled(for contract: ChatHintFoxSessionContract) -> Bool {
         #if DEBUG
         if hintFoxFixtureDependencies != nil { return true }
         #endif
-        return ChatVoiceClientPolicy.currentBuild == .development
-            && ChatVoiceClientPolicy.allows(origin: AppConfig.baseURL, build: .development)
+        // Same rule as `ChatHintFoxSessionContract.allowsClient`, spelled out for the source checks.
+        return ChatVoiceClientPolicy.currentBuild == contract.clientBuild
+            && ChatVoiceClientPolicy.allows(origin: AppConfig.baseURL, build: contract.clientBuild)
     }
-    /// available alone is not enough in 008: contract v1, talkhint-live-ws, development.
-    private var hintFoxSupported: Bool {
-        hintFoxClientEnabled && capabilities?.hintFoxVoice?.available == true
-            && capabilities?.hintFoxVoice?.supportsV1 == true
+    /// The contract the CURRENT capability grants this app, or nil. `available` alone is
+    /// never enough: exact v1/development or v2/production/ownerPilot (see `sessionContract`).
+    private var hintFoxContract: ChatHintFoxSessionContract? {
+        guard capabilities?.hintFoxVoice?.available == true,
+              let contract = capabilities?.hintFoxVoice?.sessionContract,
+              hintFoxClientEnabled(for: contract) else { return nil }
+        return contract
     }
+    private var hintFoxSupported: Bool { hintFoxContract != nil }
     private func toggleHintFoxVoice() {
         if isHintFoxVoiceRunning { hintFoxVoice.stop(reason: "user"); return }
-        guard hintFoxSupported, isCurrentOwner, presentedViewController == nil,
+        guard let contract = hintFoxContract, isCurrentOwner, presentedViewController == nil,
               let conversation = currentConversation else { return }
         // Agata, dictation or a phone call own audio: explain, never start a second voice.
         guard !agataVoice.isRunning, !agataVoice.isRecovering, !dictation.isBusy,
@@ -759,17 +767,27 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         view.endEditing(true)
         let id = conversation.id
         hintFoxStarted = true
-        hintFoxVoice.tap(conversationId: id, maxSeconds: capabilities?.hintFoxVoice?.maxSeconds ?? 300,
+        // 009: the contract is frozen now, before the first await. A capability refreshed
+        // later must still grant exactly this contract, otherwise the snapshot is dead.
+        hintFoxVoice.tap(conversationId: id, contract: contract,
+            maxSeconds: capabilities?.hintFoxVoice?.maxSeconds ?? 300,
             valid: { [weak self] in
                 guard let self else { return false }
                 return self.isCurrentOwner && self.currentConversation?.id == id
-                    && SessionStore.shared.chatVoicePersona == .hintFox && self.hintFoxSupported
+                    && SessionStore.shared.chatVoicePersona == .hintFox && self.hintFoxContract == contract
             })
+    }
+    /// 009: capability reloaded/withdrawn/changed while a HintFox snapshot is alive →
+    /// stop at once (local audio first). Never starts or swaps to another version.
+    private func reconcileHintFoxSnapshot() {
+        guard hintFoxStarted, let running = hintFoxVoice.contract, hintFoxContract != running else { return }
+        hintFoxVoice.stop(reason: "user")
     }
     /// Header orb follows the locally chosen voice. Agata keeps the existing voice gates;
     /// HintFox stays inactive until the server announces a supported hintFoxVoice.
     func updateHeaderVoice() {
         let persona = SessionStore.shared.chatVoicePersona
+        reconcileHintFoxSnapshot()
         if persona != agataHeader.persona {
             if persona != .hintFox, hintFoxStarted { hintFoxVoice.stop(reason: "persona_changed") }
             agataHeader.setActive(persona == .agata && agataVoice.isRunning)
@@ -814,8 +832,15 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             self.messages = ChatOutbox.merge(self.messages, [message])
             self.renderMessages()
         }
-        voice.onEnded = { [weak self] _ in
+        voice.onEnded = { [weak self] error in
             guard let self else { return }
+            if error?.revokesAccess == true {
+                // 009: the server withdrew the voice (pilot off, owner-only, upgrade needed).
+                // The fox goes inactive until the next normal capability load; no restart.
+                // Captions and saved messages stay.
+                self.capabilities?.hintFoxVoice = nil
+                self.updateHeaderVoice()
+            }
             // Unsaved captions are labelled, never shown as saved; history is the source of truth.
             self.hintFoxTranscript.markUnsaved()
             self.renderMessages()

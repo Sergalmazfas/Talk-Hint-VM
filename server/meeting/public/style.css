@@ -25,7 +25,15 @@ textarea{display:block;width:100%;margin-top:8px;padding:12px;font:inherit;borde
 .guest-live{padding:23px;border-radius:13px;background:#eee7fe;margin-bottom:16px}
 #guestText{font-size:30px;font-weight:750;line-height:1.22;color:#1c162e;margin:15px 0}
 #guestTranslation{font-size:18px}
-.hint-card{padding:20px;border:1px solid var(--line);border-radius:12px;margin-top:13px}
+.hints{display:flex;flex-direction:column;min-height:560px}
+#liveHint{display:flex;flex-direction:column;flex:1;min-height:400px}
+.hints:has(#liveHint:not([hidden])) .loop{display:none}
+.hint-tray{margin-top:auto;background:#f3edff;border:1px solid #c9bcff;border-radius:16px;padding:10px 12px;max-height:38vh;overflow:auto;animation:hint-rise .22s ease-out}
+.hint-tag{display:flex;justify-content:space-between;gap:12px;color:#7850dc;font-size:13px;font-weight:650}
+.hint-tag small{font-size:11px;color:#458663}
+@keyframes hint-rise{from{transform:translateY(48px);opacity:0}to{transform:translateY(0);opacity:1}}
+.hint-card{padding:12px 0 4px}
+.hint-card+.hint-card{border-top:1px solid #c9bcff;margin-top:10px}
 .hint-card p{font-size:26px;line-height:1.2;font-weight:750;color:#211d31;margin-bottom:9px}
 .hint-card small{font-size:17px;color:var(--muted)}
 .dimmed #hintCards{opacity:.35}

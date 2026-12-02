@@ -45,7 +45,7 @@ function fixture(admitted=false){
     constructor(){worklets.push(this);}
   },audioBuses:()=>buses,crypto:{randomUUID},Float32Array,Int16Array,Uint8Array,
   TextDecoder,AbortController,performance:{now:()=>1000},atob,btoa,setTimeout,clearTimeout};
-  const api=vm.runInNewContext(script+`\n;({play,turn,poll,capture,stopPlayers,startMeeting,endMeeting,
+  const api=vm.runInNewContext(script+`\n;({play,turn,poll,capture,stopPlayers,startMeeting,endMeeting,hideHint,requestHint,
     setMeeting(value){meeting=value;connectionHealthy=true;},setLatest(v){latestGuest=v;},
     healthy(){return connectionHealthy;}})`,scope);
   return {api,scope,buses,buffers,worklets,net,confirm,browser};
@@ -63,6 +63,54 @@ afterEach(()=>{
   vi.useRealTimers();vi.restoreAllMocks();
 });
 describe("actual meeting UI script, offline only",()=>{
+  it("requests Hint on source before the RU translation stream is allowed to finish",async()=>{
+    const f=fixture();await flush();f.api.setMeeting({...meeting,config:{hints:true,guestVoice:false}});
+    let finish=()=>{};
+    f.net.mockImplementation(async(path:string,options:any)=>{
+      if(path.endsWith("/hint")){
+        const {turnId:t}=JSON.parse(options.body);
+        return response({events:[{type:"hint",turnId:t,cards:[{en:"Could you clarify?",ru:"Уточните?"}]}]});
+      }
+      if(path.endsWith("/turn"))return new Response(new ReadableStream({
+        start(controller){
+          const encode=(e:any)=>new TextEncoder().encode(JSON.stringify(e)+"\n");
+          controller.enqueue(encode({type:"source",text:"Please confirm the document."}));
+          finish=()=>{
+            controller.enqueue(encode({type:"translation",decision:"translation",text:"Подтвердите документ.",audio:""}));
+            controller.enqueue(encode({type:"done"}));controller.close();
+          };
+        },
+      }));
+      return response({saved:true});
+    });
+    const pending=f.api.turn("guest",new Float32Array([.8]),500);
+    await flush();
+    expect(f.net.mock.calls.some(c=>c[0].endsWith("/hint"))).toBe(true);
+    expect(document.getElementById("guestTranslation")!.textContent).toBe("");
+    expect(document.getElementById("hintCards")!.textContent).toContain("Could you clarify?");
+    finish();await pending;expect(f.buffers).toHaveLength(0);
+  });
+  it("renders only the newest bottom card, never speaks it, and dismisses it on owner speech",async()=>{
+    const f=fixture();await flush();f.api.setMeeting({...meeting,config:{hints:true,guestVoice:false}});
+    let late:(v:any)=>void=()=>{};
+    f.net.mockImplementation(async(path:string,options:any)=>{
+      if(path.endsWith("/hint")){
+        const {turnId:t}=JSON.parse(options.body);
+        if(t===turnId)return new Promise(r=>{late=r;});
+        return response({events:[{type:"hint",turnId:t,cards:[{en:"Please clarify.",ru:"Уточните."},{en:"Please repeat.",ru:"Повторите."}]}]});
+      }
+      return response({saved:true});
+    });
+    f.api.setLatest(turnId);const old=f.api.requestHint(id,turnId,500,0);await flush();
+    f.api.hideHint();const fresh=randomUUID();f.api.setLatest(fresh);
+    await f.api.requestHint(id,fresh,500,0);
+    expect(document.getElementById("hintTray")!.hidden).toBe(false);
+    expect(document.querySelectorAll(".hint-card")).toHaveLength(2);
+    late(response({events:[{type:"hint",turnId,cards:[{en:"STALE",ru:"Старое"}]}]}));await old;
+    expect(document.getElementById("hintCards")!.textContent).not.toContain("STALE");
+    expect(f.buffers).toHaveLength(0);
+    f.api.hideHint();expect(document.getElementById("hintTray")!.hidden).toBe(true);
+  });
   it.each([
     ["Мой адрес 215 Main Street.","My address is 215 Main Street."],
     ["Срок подачи завтра.","The filing deadline is tomorrow."],

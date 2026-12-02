@@ -72,13 +72,20 @@ struct ChatHintFoxHTTP {
         return budget
     }
 
-    /// Strict body from the contract; nothing else.
+    /// Strict body from the contract; nothing else (server JSON is strict). The version is
+    /// the frozen session snapshot's: 1 for Dev, 2 for the production pilot. Never
+    /// ownerPilot, environment, model/voice or a client budget.
     static func prepareBody(_ consent: ChatHintFoxConsent) -> [String: Any] {
         ["clientRequestId": consent.clientRequestId.uuidString.lowercased(),
-         "contractVersion": ChatHintFoxContract.contractVersion,
+         "contractVersion": consent.contract.contractVersion,
          "language": consent.language,
          "consent": ["accepted": true, "budgetScope": consent.budgetScope,
                      "budgetRevision": consent.budgetRevision]]
+    }
+
+    /// `X-TalkHint-Voice-Revision`: 9 for production, 8 for Dev — same snapshot as the body.
+    static func prepareHeaders(_ consent: ChatHintFoxConsent) -> [String: String] {
+        ["X-TalkHint-Voice-Revision": String(consent.contract.clientRevision)]
     }
 
     func prepare(_ consent: ChatHintFoxConsent) async throws -> ChatHintFoxPrepared {
@@ -86,12 +93,18 @@ struct ChatHintFoxHTTP {
             throw ChatHintFoxError.protocolViolation("CONVERSATION_INVALID")
         }
         let (data, status) = try await send("/api/chat-v1/conversations/\(consent.conversationId)/hintfox/sessions",
-            method: "POST", body: Self.prepareBody(consent),
-            headers: ["X-TalkHint-Voice-Revision": String(ChatHintFoxContract.clientRevision)])
-        guard status == 201, let prepared = try? JSONDecoder().decode(ChatHintFoxPrepared.self, from: data) else {
-            throw ChatHintFoxError.protocolViolation("PREPARE_INVALID")
+            method: "POST", body: Self.prepareBody(consent), headers: Self.prepareHeaders(consent))
+        guard status == 201, let prepared = ChatHintFoxPrepared.decode(data) else {
+            throw ChatHintFoxPrepareRejected(sessionId: status == 201 ? ChatHintFoxPrepared.sessionId(in: data) : nil)
         }
-        try prepared.validate(for: consent)
+        do {
+            try prepared.validate(for: consent)
+        } catch {
+            // Wrong environment/pilot/version/identity: never connect, but the server did
+            // prepare (and reserve) a session — hand its id back so it is stopped.
+            throw ChatHintFoxPrepareRejected(sessionId: ChatHintFoxContract.isUUID(prepared.sessionId)
+                                             ? prepared.sessionId.lowercased() : nil)
+        }
         return prepared
     }
 
@@ -120,6 +133,12 @@ struct ChatHintFoxHTTP {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard object?["saved"] as? Bool == true else { throw ChatHintFoxError.protocolViolation("LATENCY_NOT_SAVED") }
     }
+}
+
+/// A 201 that failed the contract checks. Reported as PREPARE_INVALID; the session id
+/// (if the server gave one) is used only for the safe server stop/reconcile.
+struct ChatHintFoxPrepareRejected: Error {
+    let sessionId: String?
 }
 
 /// One monotonic device clock for speech end, render and reports (mach uptime base,

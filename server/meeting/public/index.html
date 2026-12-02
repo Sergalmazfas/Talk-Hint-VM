@@ -56,7 +56,10 @@
         <h2>Подсказки</h2>
         <div id="liveHint" hidden>
           <div class="guest-live"><span class="eyebrow">ЖИВАЯ РЕЧЬ СОБЕСЕДНИКА</span><p id="guestText"></p><p id="guestTranslation"></p></div>
-          <div id="hintCards"></div><p id="hintStatus" role="status"></p>
+          <section id="hintTray" class="hint-tray" aria-label="Hint · ответить собеседнику" hidden>
+            <div class="hint-tag"><span>✧ Hint</span><small>● live · только текст</small></div>
+            <div id="hintCards" aria-live="polite"></div>
+          </section><p id="hintStatus" role="status"></p>
         </div>
         <div class="empty">
           <div class="mark" aria-hidden="true">···</div>

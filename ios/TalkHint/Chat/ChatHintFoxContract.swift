@@ -1,8 +1,10 @@
 import Foundation
 
-/// HintFox voice v1 (docs/hintfox-voice-v1.md). Pure values and validation only:
+/// HintFox voice v1 (docs/hintfox-voice-v1.md) and the 009 owner-only production
+/// pilot v2 (docs/hintfox-production-pilot.md). Pure values and validation only:
 /// nothing here opens a network connection, the microphone or the speaker.
 enum ChatHintFoxContract {
+    /// 008 Dev values (v1). Production v2 lives in `ChatHintFoxSessionContract.production`.
     static let contractVersion = 1
     static let transport = "talkhint-live-ws"
     static let environment = "development"
@@ -41,20 +43,96 @@ enum ChatHintFoxContract {
     }
 }
 
-extension ChatCapabilities.HintFoxVoice {
-    /// 008: the client only acts on an exact, supported v1 Dev announcement.
-    /// Missing fields, false, production, another transport or contract → nothing starts.
-    var supportsV1: Bool {
-        available
-            && contractVersion == ChatHintFoxContract.contractVersion
-            && transport == ChatHintFoxContract.transport
-            && environment == ChatHintFoxContract.environment
-            && (model == nil || model == ChatHintFoxContract.model)
-            && (voice == nil || voice == ChatHintFoxContract.voice)
-            && (budgetScope == nil || budgetScope == ChatHintFoxContract.budgetScope)
-            && (clientRevisionRequired ?? ChatHintFoxContract.clientRevision) <= ChatHintFoxContract.clientRevision
-            && (maxSeconds ?? 300) > 0 && (maxSeconds ?? 300) <= 300
+/// 009: exactly two allowed contracts. Everything a session sends or checks
+/// (header, prepare body, start, prepare/ready identity) comes from ONE frozen value
+/// taken at tap time — never from the current, possibly refreshed, capability.
+struct ChatHintFoxSessionContract: Equatable {
+    let environment: String
+    let contractVersion: Int
+    let ownerPilot: Bool
+    /// Value of `X-TalkHint-Voice-Revision` and the capability's `clientRevisionRequired`.
+    let clientRevision: Int
+
+    /// 008 Dev: v1 / development / revision 8 / never a pilot.
+    static let development = ChatHintFoxSessionContract(environment: "development", contractVersion: 1,
+                                                        ownerPilot: false, clientRevision: 8)
+    /// 009 production owner pilot: v2 / production / ownerPilot / revision 9.
+    static let production = ChatHintFoxSessionContract(environment: "production", contractVersion: 2,
+                                                       ownerPilot: true, clientRevision: 9)
+
+    var isProduction: Bool { self == .production }
+
+    /// The app build/origin that may run this contract. Dev never runs in the release
+    /// app on talkhint.app; the production pilot never runs on a Dev origin.
+    var clientBuild: ChatVoiceClientPolicy.Build { isProduction ? .productionOwnerPilot : .development }
+
+    func allowsClient(build: ChatVoiceClientPolicy.Build, origin: URL) -> Bool {
+        build == clientBuild && ChatVoiceClientPolicy.allows(origin: origin, build: build)
     }
+
+    /// The three identity fields of a 201 prepare or a WS `ready` (raw JSON values).
+    /// Production: all three present and exact. Dev (008 compatibility): each may be absent,
+    /// but when present it must not contradict v1 / development / no pilot.
+    func matches(contractVersion version: Any?, environment env: Any?, ownerPilot pilot: Any?) -> Bool {
+        if isProduction {
+            return ChatHintFoxStrict.int(version) == contractVersion
+                && env as? String == environment
+                && ChatHintFoxStrict.bool(pilot) == true
+        }
+        return (version == nil || ChatHintFoxStrict.int(version) == contractVersion)
+            && (env == nil || env as? String == environment)
+            && (pilot == nil || ChatHintFoxStrict.bool(pilot) == false)
+    }
+}
+
+/// JSONSerialization turns both `true` and `1` into NSNumber; `as? Int` / `as? Bool`
+/// would accept either. The 009 identity fields are checked by their real JSON type.
+enum ChatHintFoxStrict {
+    static func bool(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+    static func int(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !CFNumberIsFloatType(number) else { return nil }
+        return number.intValue
+    }
+}
+
+extension ChatCapabilities.HintFoxVoice {
+    /// 009: the single supported contract this announcement grants, or nil.
+    /// Missing fields, false, an unknown environment/version/transport/voice, a newer
+    /// required revision, production v1, production v2 without a real `ownerPilot:true`,
+    /// development v2 → nil: no HintFox API, WS, permission prompt or microphone.
+    var sessionContract: ChatHintFoxSessionContract? {
+        guard available, transport == ChatHintFoxContract.transport,
+              (maxSeconds ?? 300) > 0, (maxSeconds ?? 300) <= 300,
+              (idleTimeoutSeconds ?? 30) > 0 else { return nil }
+        let dev = ChatHintFoxSessionContract.development, pilot = ChatHintFoxSessionContract.production
+        if environment == dev.environment, contractVersion == dev.contractVersion {
+            // 008 Dev, unchanged: optional model/voice/scope must match when present.
+            // ownerPilot is new: absent or false is fine; true or a non-bool contradicts Dev.
+            guard (model == nil || model == ChatHintFoxContract.model)
+                    && (voice == nil || voice == ChatHintFoxContract.voice)
+                    && (budgetScope == nil || budgetScope == ChatHintFoxContract.budgetScope)
+                    && (clientRevisionRequired ?? dev.clientRevision) <= dev.clientRevision
+                    && !ownerPilotMalformed && ownerPilot != true else { return nil }
+            return dev
+        }
+        if environment == pilot.environment, contractVersion == pilot.contractVersion {
+            // Production pilot: every field present and exact. Server-issued, never a local switch.
+            guard ownerPilot == true, !ownerPilotMalformed,
+                  clientRevisionRequired == pilot.clientRevision,
+                  model == ChatHintFoxContract.model, voice == ChatHintFoxContract.voice,
+                  budgetScope == ChatHintFoxContract.budgetScope,
+                  maxSeconds != nil, idleTimeoutSeconds != nil else { return nil }
+            return pilot
+        }
+        return nil
+    }
+
+    /// 008 name kept: exact v1 Dev announcement.
+    var supportsV1: Bool { sessionContract == .development }
 }
 
 struct ChatHintFoxBudget: Decodable, Equatable {
@@ -101,6 +179,9 @@ struct ChatHintFoxConsent: Equatable {
     let language: String
     let clientRequestId: UUID
     let generation: Int
+    /// 009: frozen at tap time, before the first await. Header, body, start and
+    /// prepare/ready checks all come from here.
+    var contract: ChatHintFoxSessionContract = .development
 }
 
 struct ChatHintFoxPrepared: Decodable {
@@ -124,6 +205,32 @@ struct ChatHintFoxPrepared: Decodable {
     let idleTimeoutSeconds: Int
     let audio: Audio
     let budget: ChatHintFoxBudget
+    /// 009 identity, raw JSON values (checked strictly by type in `validate`).
+    var contractVersion: Any? = nil
+    var environment: Any? = nil
+    var ownerPilot: Any? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionId, conversationId, state, model, voice, transport, socketPath, connectToken, expiresAt,
+             maxSeconds, idleTimeoutSeconds, audio, budget
+    }
+
+    /// The 008 fields via JSONDecoder, the 009 identity via JSONSerialization
+    /// (so `true` is never read as `1` and vice versa).
+    static func decode(_ data: Data) -> ChatHintFoxPrepared? {
+        guard var prepared = try? JSONDecoder().decode(ChatHintFoxPrepared.self, from: data),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        prepared.contractVersion = object["contractVersion"]
+        prepared.environment = object["environment"]
+        prepared.ownerPilot = object["ownerPilot"]
+        return prepared
+    }
+
+    /// Only the session id of a 201 body, so a rejected prepare can still be stopped.
+    static func sessionId(in data: Data) -> String? {
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (object?["sessionId"] as? String).flatMap { ChatHintFoxContract.isUUID($0) ? $0.lowercased() : nil }
+    }
 
     func validate(for consent: ChatHintFoxConsent) throws {
         let iso = ISO8601DateFormatter()
@@ -136,7 +243,9 @@ struct ChatHintFoxPrepared: Decodable {
               expiresAt.hasSuffix("Z"), (iso.date(from: expiresAt) ?? fractional.date(from: expiresAt)) != nil,
               (1...300).contains(maxSeconds), idleTimeoutSeconds > 0,
               audio == Audio(encoding: "pcm16le", sampleRateHz: ChatHintFoxContract.sampleRate, channels: 1, frameMs: 20),
-              budget.scope == consent.budgetScope, budget.isValid else {
+              budget.scope == consent.budgetScope, budget.isValid,
+              consent.contract.matches(contractVersion: contractVersion, environment: environment,
+                                       ownerPilot: ownerPilot) else {
             throw ChatHintFoxError.protocolViolation("PREPARE_INVALID")
         }
     }
@@ -163,6 +272,13 @@ enum ChatHintFoxError: Error, Equatable {
     case transportLost
     case audio(String)
     case cancelled
+
+    /// 009: the server withdrew the voice permission (flag off, owner removed, contract
+    /// changed). The fox goes inactive until capabilities are loaded again; never a restart.
+    var revokesAccess: Bool {
+        ["HINTFOX_ACCESS_REVOKED", "HINTFOX_DISABLED", "OWNER_ONLY", "DEV_ONLY", "CLIENT_UPGRADE_REQUIRED"]
+            .contains(code)
+    }
 
     var code: String {
         switch self {
@@ -199,6 +315,7 @@ enum ChatHintFoxError: Error, Equatable {
             case "SHARED_VOICE_BUDGET_REACHED": return "budgetReached"
             case "TOKEN_EXPIRED_OR_USED": return "tokenExpired"
             case "CLIENT_UPGRADE_REQUIRED": return "upgradeRequired"
+            case "HINTFOX_ACCESS_REVOKED": return "accessRevoked"
             case "HINTFOX_DISABLED", "NOT_CONFIGURED", "OWNER_ONLY", "DEV_ONLY": return "disabled"
             case "CHAT_STORAGE_UNAVAILABLE", "HISTORY_UNAVAILABLE": return "historyUnavailable"
             case "INTERRUPTED_RESTART_REQUIRED": return "interruptedRestart"

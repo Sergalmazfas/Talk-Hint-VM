@@ -147,11 +147,22 @@ describe("bounded meeting engine, no real providers",()=>{
   });
   it("reuses actual shared Brain and produces only a real returned card",async()=>{
     const f=setup({hints:true});await f.run("guest");
+    expect(f.chat).not.toHaveBeenCalled();
+    f.store.report=vi.fn(async()=>({meeting:{status:"active",config:{hints:true,goal:""}},
+      events:[{speaker:"guest",kind:"self",turn_id:turnId,source_text:"Could you confirm the filing date?"}]}));
+    await f.engine.suggest(owner,id,turnId,e=>f.events.push(e),new AbortController().signal);
     expect(f.events.find(e=>e.type==="hint").cards).toEqual([{en:"Could you clarify that?",ru:"Можете уточнить?"}]);
     const body=f.chat.mock.calls[0][0];
     expect(body.messages[0].content).toContain("never guess unknown facts");
     expect(f.provider.startSession.mock.calls[0][0].outputMode).toBe("text");
     expect(f.events.find(e=>e.type==="translation").speaker).toBe("guest");
+  });
+  it("rejects stale or foreign source before reserving money",async()=>{
+    const f=setup();
+    f.store.report=vi.fn(async()=>({meeting:{status:"active",config:{hints:true}},
+      events:[{speaker:"guest",kind:"self",turn_id:"another",source_text:"new turn"}]}));
+    await expect(f.engine.suggest(owner,id,turnId,()=>{},new AbortController().signal)).rejects.toThrow("STALE");
+    expect(f.store.reserve).not.toHaveBeenCalled();expect(f.chat).not.toHaveBeenCalled();
   });
   it("already aborted request cannot leak a ready provider session",async()=>{
     const f=setup();const controller=new AbortController();controller.abort();

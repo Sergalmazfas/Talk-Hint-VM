@@ -3,8 +3,10 @@ import { createHash } from "node:crypto";
  * $20 synthetic Dev campaign uses its own durable CLI ledger; it does not
  * authorize enabling paid UI sessions or changing product meeting caps. */
 export const PAID_LAUNCH_APPROVED = false;
-// Owner chose translation first. Enabling Hint is a separate stage, even if its tariff becomes known.
-export const MEETING_HINT_ENABLED = false;
+// Stage C is explicitly approved for Dev only. Production cannot enable this
+// route even if someone copies the environment flag there.
+export const MEETING_HINT_ENABLED = process.env.NODE_ENV === "development" &&
+  process.env.REPLIT_DEPLOYMENT !== "1" && process.env.MEETING_HINT_ENABLED === "true";
 export const MEETING_MODEL = "gpt-realtime";
 export const LANGUAGE_MODEL = "gpt-4o-mini";
 export const HINT_MODEL = process.env.HINT_MODEL || "gpt-5.6-terra";
@@ -35,6 +37,9 @@ export const LANGUAGE_RESERVE_MICRO = 20_000 * .15 + 128 * .6;
 export const LANGUAGE_RESERVE_CEIL = Math.ceil(LANGUAGE_RESERVE_MICRO);
 export const TEXT_TARIFFS: Record<string, [number,number]> = {
   "gpt-4o-mini":[.15,.6],"gpt-4.1-mini":[.4,1.6],
+  // Official model page checked for stage C; uncached + 1.25x cache-write
+  // bound is applied to the input rate below. Never change the working model.
+  "gpt-5.6-terra":[2.5,12],
 };
 export const CONFIGURATION_ID = createHash("sha256").update(JSON.stringify({
   tariffs:TARIFFS,hintModel:HINT_MODEL,hintEnabled:MEETING_HINT_ENABLED,seconds:MEETING_SECONDS,meetingCap:MEETING_CAP_MICRO,

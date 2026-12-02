@@ -4,6 +4,7 @@ import { CONFIGURATION_ID, HINT_MODEL, MEETING_HINT_ENABLED, MEETING_CAP_MICRO, 
   REHEARSAL_CAP_MICRO, TARIFFS, TEXT_TARIFFS, TRANSLATION_RESERVE_MICRO, LANGUAGE_RESERVE_CEIL } from "./config";
 import type { MeetingEngine } from "./engine";
 import type { MeetingStore } from "./store";
+import { isChatVoiceOwner } from "../chat/voiceAccess";
 type Dependencies={store:MeetingStore;engine:MeetingEngine;paidApproved:boolean;databaseReady:()=>Promise<boolean>};
 const uuid=(s:unknown):s is string=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const dev=()=>process.env.NODE_ENV==="development"&&process.env.REPLIT_DEPLOYMENT!=="1";
@@ -22,7 +23,8 @@ export function registerMeetingApi(app:Express,resolve:()=>Promise<Dependencies>
       paidApproved:d.paidApproved,databaseReady,paidReady:d.paidApproved&&databaseReady,configurationId:CONFIGURATION_ID,
       tariffs:TARIFFS,hintModel:HINT_MODEL,hintTariffReady:(await import("./engine")).hintTariffReady(),
       hintStageEnabled:MEETING_HINT_ENABLED,
-      hintTariff:TEXT_TARIFFS[HINT_MODEL]?{textIn:TEXT_TARIFFS[HINT_MODEL][0],textOut:TEXT_TARIFFS[HINT_MODEL][1],
+      hintTariff:TEXT_TARIFFS[HINT_MODEL]?{textIn:HINT_MODEL==="gpt-5.6-terra"?2:TEXT_TARIFFS[HINT_MODEL][0],
+        inputBound:TEXT_TARIFFS[HINT_MODEL][0],textOut:TEXT_TARIFFS[HINT_MODEL][1],
         source:`https://developers.openai.com/api/docs/models/${HINT_MODEL}`}:null,
       meetingCapMicro:MEETING_CAP_MICRO,rehearsalCapMicro:REHEARSAL_CAP_MICRO,maxSeconds:MEETING_SECONDS,
       translationReserveMicro:TRANSLATION_RESERVE_MICRO,languageReserveMicro:LANGUAGE_RESERVE_CEIL,
@@ -47,6 +49,32 @@ export function registerMeetingApi(app:Express,resolve:()=>Promise<Dependencies>
   }));
   app.get(`${base}/sessions`,wrap(async(req,res,d)=>{
     res.set("Cache-Control","no-store").json({sessions:await d.store.list(owner(req))});
+  }));
+  app.post(`${base}/sessions/:id/hint`,wrap(async(req,res,d)=>{
+    if(!isChatVoiceOwner(req.user?.email))return res.status(403).json({error:"HINT_OWNER_ONLY"});
+    if(!MEETING_HINT_ENABLED)return res.status(403).json({error:"HINT_STAGE_NOT_ENABLED"});
+    if(!uuid(req.body?.turnId))return res.status(400).json({error:"INVALID_TURN"});
+    // A synthetic grant is made by the separately capped CLI, not by this
+    // endpoint. An existing active session/consent is mandatory.
+    const identity=owner(req),meetingId=id(req);
+    await d.store.get(identity,meetingId);
+    const controller=new AbortController(),close=()=>controller.abort();
+    const timer=setTimeout(close,20_000);
+    res.on("close",close);
+    const events:object[]=[];
+    try {
+      await d.engine.suggest(identity,meetingId,req.body.turnId,e=>events.push(e),controller.signal);
+      if(!res.destroyed)res.set("Cache-Control","no-store").json({events});
+    }finally{clearTimeout(timer);res.off("close",close);}
+  }));
+  app.post(`${base}/sessions/:id/hint-receipt`,wrap(async(req,res,d)=>{
+    if(!isChatVoiceOwner(req.user?.email))return res.status(403).json({error:"HINT_OWNER_ONLY"});
+    const b=req.body;
+    if(!uuid(b?.turnId)||!Number.isFinite(b.latencyMs)||b.latencyMs<0||b.latencyMs>120000)
+      return res.status(400).json({error:"INVALID_RECEIPT"});
+    await d.store.event(owner(req),id(req),{turnId:b.turnId,speaker:"system",kind:"hint",
+      delivery:"displayed",latencyMs:b.latencyMs,clientTiming:{method:"speech_end_to_paint_v1"}});
+    res.json({saved:true});
   }));
   app.post(`${base}/sessions/:id/turn`,wrap(async(req,res,d)=>{
     if(!d.paidApproved)return res.status(403).json({error:"MEETING_PAID_START_NOT_APPROVED"});

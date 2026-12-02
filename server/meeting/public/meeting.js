@@ -5,6 +5,38 @@ let readiness=null,meeting=null,pendingStart=false,startEpoch=0,runEpoch=0,pause
 let captures=[],players=[],inflight=new Set(),pollTimer=null,deadlineTimer=null;
 let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false,routeEpoch=0;
 let approvals=new Set();
+let hintController=null;
+function hideHint(){
+  hintController?.abort();hintController=null;
+  latestGuest=null;
+  $("hintTray").hidden=true;$("hintCards").replaceChildren();$("hintStatus").textContent="";
+}
+async function requestHint(id,turnId,speechEnd,epoch){
+  if(!meeting?.config?.hints&&!$("hintEnabled").checked)return;
+  const controller=new AbortController();hintController?.abort();hintController=controller;
+  const current=()=>meeting?.id===id&&runEpoch===epoch&&latestGuest===turnId&&!controller.signal.aborted;
+  $("hintStatus").textContent="Hint думает…";
+  try{
+    const result=await request(`/sessions/${id}/hint`,{turnId},controller.signal);
+    if(!current())return;
+    const event=result.events?.find(e=>e.type==="hint"&&e.turnId===turnId);
+    if(!event){$("hintStatus").textContent="Подсказка недоступна; перевод работает отдельно.";return;}
+    $("hintCards").replaceChildren(...event.cards.slice(0,2).map(card=>{
+      const c=elem("article",null,"hint-card");c.append(elem("p",card.en),elem("small",card.ru));return c;
+    }));
+    $("hintTray").hidden=false;$("hintStatus").textContent="";
+    // Device monotonic times: includes VAD silence, STT, independent Hint
+    // request, network and a paint opportunity. Never a TTS/playback receipt.
+    afterPreviewPaint(()=>{
+      if(!current()||$("hintTray").hidden)return;
+      const painted=performance.now(),latencyMs=Math.max(0,painted-speechEnd);
+      $("hintTray").dataset.latencyMs=String(Math.round(latencyMs));
+      void request(`/sessions/${id}/hint-receipt`,{turnId,latencyMs}).catch(()=>{});
+    });
+  }catch{
+    if(current())$("hintStatus").textContent="Hint недоступен. Перевод не остановлен; платного повтора нет.";
+  }finally{if(hintController===controller)hintController=null;}
+}
 // Missing/uncertain server entity classification is fail-closed. Local checks
 // backstop explicit digits and entities invented in the translated text.
 function needsApproval(source,target,classified){
@@ -58,7 +90,7 @@ async function readinessCheck(){
     const calc=document.createElement("p");
     calc.textContent=`На одну реплику: резерв ${money(readiness.translationReserveMicro)} = полный контекст Realtime 32 000 × $32/1M + максимум 2048 × $64/1M + верхняя граница STT $0.12. Для языка и проверки чисел, имён и сроков владельца ещё до ${money(readiness.languageReserveMicro)}, в том числе при выключенном «Авто». Это не средняя цена и не счёт провайдера. После ответа освобождается только доказанная часть; STT учитывается по верхней границе. Оба направления используют один бюджет.`;
     const warning=document.createElement("p");
-    warning.textContent=`Провайдер пометил исходные модели deprecated; автоматической замены нет. Hint: ${readiness.hintModel}. ${!readiness.hintStageEnabled?"Этап В отложен владельцем: Hint выключен.":readiness.hintTariffReady?`За 1M токенов: вход $${readiness.hintTariff.textIn}, выход $${readiness.hintTariff.textOut}; резерв отдельно.`:"Тариф не подтверждён — Hint заблокирован, другую модель не подставляем."}`;
+    warning.textContent=`Провайдер пометил исходные модели deprecated; автоматической замены нет. Hint: ${readiness.hintModel}. ${!readiness.hintStageEnabled?"Hint выключен в этой среде.":readiness.hintTariffReady?`За 1M токенов: вход $${readiness.hintTariff.textIn}, выход $${readiness.hintTariff.textOut}; входной резерв до $${readiness.hintTariff.inputBound??readiness.hintTariff.textIn} с учётом записи кэша. Подсказки и перевод используют общий бюджет.`:"Тариф не подтверждён — Hint заблокирован, другую модель не подставляем."}`;
     $("tariffs").append(calc,warning);
   }catch{notice("Не удалось проверить бюджет. Платный Start закрыт.");}
   refreshButtons();
@@ -144,7 +176,8 @@ async function turn(speaker,samples,speechEnd){
   if(!meeting||!connectionHealthy||audioBuses()?.checkingDevices||(speaker==="owner"&&paused))return;
   if(inflight.has(speaker)){notice("Предыдущая реплика ещё обрабатывается. Повторите после ответа.");return;}
   const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,ownerGeneration=startEpoch,routingGeneration=routeEpoch;
-  if(speaker==="guest")latestGuest=turnId;
+  if(speaker==="guest"){hideHint();latestGuest=turnId;}
+  else hideHint();
   inflight.add(speaker);
   const ui=bubble(speaker);let discarded=false,sourceText="";
   ui.stop.onclick=()=>{discarded=true;stopPlayers("owner");ui.delivery.textContent="Отменено. Поздний ответ не будет озвучен.";};
@@ -162,12 +195,11 @@ async function turn(speaker,samples,speechEnd){
       if(ev.type==="source"){
         sourceText=ev.text;
         ui.source.textContent=ev.text;
-        if(speaker==="guest"&&latestGuest===turnId)$("guestText").textContent=ev.text;
-      }else if(ev.type==="hint"&&latestGuest===turnId){
-        $("hintCards").replaceChildren(...ev.cards.slice(0,2).map(card=>{
-          const c=elem("article",null,"hint-card");c.append(elem("p",card.en),elem("small",card.ru));return c;
-        }));$("hintStatus").textContent="";
-      }else if(ev.type==="hint_error"&&latestGuest===turnId)$("hintStatus").textContent=ev.message;
+        if(speaker==="guest"&&latestGuest===turnId){
+          $("guestText").textContent=ev.text;$("guestTranslation").textContent="";
+          void requestHint(id,turnId,speechEnd,epoch);
+        }
+      }
       else if(ev.type==="translation"){
         ui.target.textContent=ev.text;
         if(speaker==="guest"&&latestGuest===turnId)$("guestTranslation").textContent=ev.text;
@@ -249,7 +281,7 @@ function capture(source,ctx,speaker){
     const rms=Math.sqrt(frame.reduce((sum,x)=>sum+x*x,0)/Math.max(1,frame.length));
     const now=performance.now(),voiced=rms>.012;
     if(voiced){
-      if(!speaking){speaking=true;pieces=prefix;prefix=[];count=pieces.reduce((s,x)=>s+x.length,0);
+      if(!speaking){hideHint();speaking=true;pieces=prefix;prefix=[];count=pieces.reduce((s,x)=>s+x.length,0);
         if(speaker==="owner"){++startEpoch;$("liveHint").classList.add("dimmed");stopPlayers("owner");}
         else stat("Говорит собеседник");
       }
@@ -272,6 +304,7 @@ function capture(source,ctx,speaker){
   captures.push(r);
 }
 function closeCaptures(){
+  hideHint();
   for(const c of captures){c.reset();c.node.port.onmessage=null;
     try{c.source.disconnect(c.node);c.node.disconnect();}catch{}}
   captures=[];$("liveHint").classList.remove("dimmed");
@@ -361,12 +394,13 @@ $("pastEnd").addEventListener("click",async()=>{
 $("export").addEventListener("click",()=>{const id=$("export").dataset.meetingId;if(id)window.location.assign(`${BASE}/sessions/${id}/export`);});
 document.addEventListener("meeting-audio-off",()=>void endMeeting());
 document.addEventListener("meeting-audio-recheck",()=>{
+  hideHint();
   ++routeEpoch;++startEpoch;stopPlayers();
   for(const c of captures)c.reset();
 });
 document.addEventListener("meeting-pause",ev=>{
   paused=ev.detail;
-  if(paused){++startEpoch;stopPlayers("owner");for(const c of captures)if(c.source===audioBuses()?.ownerSource)c.reset();}
+  if(paused){hideHint();++startEpoch;stopPlayers("owner");for(const c of captures)if(c.source===audioBuses()?.ownerSource)c.reset();}
 });
 window.addEventListener("pagehide",()=>void endMeeting());
 void readinessCheck();

@@ -42,6 +42,10 @@ struct ChatCapabilities: Decodable {
         var environment: String? = nil
         var budgetScope: String? = nil
         var clientRevisionRequired: Int? = nil
+        /// 009: server-issued owner pilot flag; a real JSON bool only.
+        var ownerPilot: Bool? = nil
+        /// Present but not a bool (e.g. "true" or 1): never a permission.
+        var ownerPilotMalformed = false
         init(available: Bool) { self.available = available }
         init(from decoder: Decoder) throws {
             if let flag = try? decoder.singleValueContainer().decode(Bool.self) {
@@ -61,10 +65,14 @@ struct ChatCapabilities: Decodable {
             environment = try? c.decodeIfPresent(String.self, forKey: .environment)
             budgetScope = try? c.decodeIfPresent(String.self, forKey: .budgetScope)
             clientRevisionRequired = try? c.decodeIfPresent(Int.self, forKey: .clientRevisionRequired)
+            if c.contains(.ownerPilot), !((try? c.decodeNil(forKey: .ownerPilot)) ?? false) {
+                ownerPilot = try? c.decode(Bool.self, forKey: .ownerPilot)
+                ownerPilotMalformed = ownerPilot == nil
+            }
         }
         private enum Keys: String, CodingKey {
             case available, reason, contractVersion, transport, model, voice, maxSeconds,
-                 idleTimeoutSeconds, environment, budgetScope, clientRevisionRequired
+                 idleTimeoutSeconds, environment, budgetScope, clientRevisionRequired, ownerPilot
         }
     }
     var hintFoxVoice: HintFoxVoice? = nil

@@ -110,6 +110,13 @@ final class ChatHintFoxSession {
         var prepared: ChatHintFoxPrepared
         switch result {
         case .failure(let error):
+            if let rejected = error as? ChatHintFoxPrepareRejected {
+                // 201 that contradicts the frozen snapshot: no socket, no audio; the
+                // prepared reservation is stopped (best effort), never retried.
+                sessionId = rejected.sessionId
+                if closed { remoteCleanup() } else { fail(.protocolViolation("PREPARE_INVALID")) }
+                return
+            }
             guard !closed else { return }
             if let known = error as? ChatHintFoxError { fail(known) }
             else { fail(.server("PREPARE_LOST")) } // Lost response: next tap finds it via budget.
@@ -151,7 +158,8 @@ final class ChatHintFoxSession {
         guard live, !opened, let sessionId else { return }
         opened = true
         // Start immediately after 101 (contract: within 5 s). Only now may paid upstream begin.
-        send(["type": "start", "contractVersion": ChatHintFoxContract.contractVersion, "sessionId": sessionId])
+        // Version from the frozen snapshot: 1 for Dev, 2 for the production pilot.
+        send(["type": "start", "contractVersion": consent.contract.contractVersion, "sessionId": sessionId])
         schedule(after: deps.readyTimeoutSeconds) { [weak self] in
             guard let self, !self.ready else { return }
             self.fail(.server("LIVE_NOT_READY"))
@@ -208,7 +216,11 @@ final class ChatHintFoxSession {
               object["model"] as? String == ChatHintFoxContract.model,
               object["voice"] as? String == ChatHintFoxContract.voice,
               object["inputSampleRateHz"] as? Int == ChatHintFoxContract.sampleRate,
-              object["outputSampleRateHz"] as? Int == ChatHintFoxContract.sampleRate else {
+              object["outputSampleRateHz"] as? Int == ChatHintFoxContract.sampleRate,
+              // 009: production ready must carry 2 / production / ownerPilot:true;
+              // Dev may omit them (008) but never contradict v1 / development.
+              consent.contract.matches(contractVersion: object["contractVersion"],
+                                       environment: object["environment"], ownerPilot: object["ownerPilot"]) else {
             fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
         }
         ready = true
@@ -297,6 +309,7 @@ final class ChatHintFoxSession {
             case 409: code = "AUDIO_BUSY"
             case 503: code = "HINTFOX_DISABLED"
             case 401: code = "UNAUTHORIZED"
+            case 403: code = "OWNER_ONLY"
             default: code = "HTTP_\(status)"
             }
             fail(.http(status, code)); return

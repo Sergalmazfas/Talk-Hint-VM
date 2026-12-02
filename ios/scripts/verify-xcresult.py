@@ -297,6 +297,18 @@ REQUIRED_TESTS = {
         "testLightDarkLargeTextChatStaysVisibleDuringFixtureConversation",
         "testInstallOverKeepsChatsSettingsAndSelectionReadable",
     ),
+    # 009: owner-only production pilot (v2) beside the unchanged Dev v1, fixtures only.
+    "ChatHintFoxPilotTests": (
+        "testCapabilityGrantsOnlyExactDevV1OrProductionPilotV2",
+        "testIncompatibleCapabilitiesMakeNoHintFoxTrafficPermissionOrAgataFallback",
+        "testProductionPilotFullPathUsesRevision9BodyStartAndReady2",
+        "testDevContractStillUsesRevision8BodyStartAndReady1",
+        "testPrepareIdentityMismatchStopsPreparedSessionWithoutSocket",
+        "testReadyIdentityMismatchStopsBeforePCM",
+        "testRefreshedCapabilityCannotMixVersionsAcrossAwaits",
+        "testPilotRefusalsAndAccessRevokedReleaseAudioWithoutPaidReconnect",
+        "testAccessRevokedDisablesFoxInChatUntilCapabilitiesReload",
+    ),
     "ChatHintFoxTests": (
         "testHintFoxIsTheFoxAndAgataIsTheOrb",
         "testReduceMotionDisablesAnimation",
