@@ -81,14 +81,22 @@ struct ChatHintFoxSessionContract: Equatable {
     /// Production: all three present and exact. Dev (008 compatibility): each may be absent,
     /// but when present it must not contradict v1 / development / no pilot.
     func matches(contractVersion version: Any?, environment env: Any?, ownerPilot pilot: Any?) -> Bool {
+        mismatch(contractVersion: version, environment: env, ownerPilot: pilot) == nil
+    }
+
+    /// 015: the same check as `matches`, naming the first field that fails
+    /// ("contractVersion" / "environment" / "ownerPilot"), nil when all three pass.
+    func mismatch(contractVersion version: Any?, environment env: Any?, ownerPilot pilot: Any?) -> String? {
         if isProduction {
-            return ChatHintFoxStrict.int(version) == contractVersion
-                && env as? String == environment
-                && ChatHintFoxStrict.bool(pilot) == true
+            if ChatHintFoxStrict.int(version) != contractVersion { return "contractVersion" }
+            if env as? String != environment { return "environment" }
+            if ChatHintFoxStrict.bool(pilot) != true { return "ownerPilot" }
+            return nil
         }
-        return (version == nil || ChatHintFoxStrict.int(version) == contractVersion)
-            && (env == nil || env as? String == environment)
-            && (pilot == nil || ChatHintFoxStrict.bool(pilot) == false)
+        if !(version == nil || ChatHintFoxStrict.int(version) == contractVersion) { return "contractVersion" }
+        if !(env == nil || env as? String == environment) { return "environment" }
+        if !(pilot == nil || ChatHintFoxStrict.bool(pilot) == false) { return "ownerPilot" }
+        return nil
     }
 }
 
@@ -256,7 +264,9 @@ enum ChatHintFoxError: Error, Equatable {
     case http(Int, String)
     /// Server WS error frame or a client-side protocol check.
     case server(String)
-    case protocolViolation(String)
+    /// 015: `check` names the exact rule a server frame failed (e.g. `ready.ownerPilot`),
+    /// so a real-device LIVE_PROTOCOL_ERROR is never anonymous. Never carries frame content.
+    case protocolViolation(String, check: String? = nil)
     case permissionDenied
     case audioBusy
     case transportLost
@@ -272,13 +282,22 @@ enum ChatHintFoxError: Error, Equatable {
 
     var code: String {
         switch self {
-        case .http(_, let code), .server(let code), .protocolViolation(let code), .audio(let code): return code
+        case .http(_, let code), .server(let code), .protocolViolation(let code, _), .audio(let code): return code
         case .permissionDenied: return "MICROPHONE_DENIED"
         case .audioBusy: return "AUDIO_BUSY"
         case .transportLost: return "TRANSPORT_LOST"
         case .cancelled: return "CANCELLED"
         }
     }
+
+    /// 015: the protocol check that failed, if this is a protocol violation that names one.
+    var check: String? {
+        if case .protocolViolation(_, let check) = self { return check }
+        return nil
+    }
+
+    /// 015: code as shown on screen: `LIVE_PROTOCOL_ERROR / ready.ownerPilot`.
+    var displayCode: String { check.map { "\(code) / \($0)" } ?? code }
 
     /// Localized key in HintFox.strings. Every failure is explained; none retries.
     var messageKey: String {
@@ -337,10 +356,46 @@ enum ChatHintFoxText {
     /// explanation AND the technical code, so a real-device failure is never anonymous.
     static func ended(_ error: ChatHintFoxError?) -> String {
         guard let error, error != .cancelled else { return get("ended") }
-        return String(format: get("errorCode"), get(error.messageKey), error.code)
+        return String(format: get("errorCode"), get(error.messageKey), error.displayCode)
     }
     /// 014: why a tap could not start, with the code (no network, no microphone happened).
     static func refused(_ code: String) -> String {
         ended(.http(0, code))
+    }
+}
+
+/// 015: pure checks of server WS frames. Each returns the name of the FIRST failing rule
+/// (`ready.ownerPilot`, `reset.epoch`, …) or nil. The rules are exactly the 008/009 ones —
+/// this only names them; nothing here is relaxed.
+enum ChatHintFoxFrameCheck {
+    static let frameJSON = "frame.json"
+
+    /// `ready`: only once, after open; 009 identity, session, model, voice, both sample rates.
+    static func ready(_ object: [String: Any], sessionId: String?, contract: ChatHintFoxSessionContract,
+                      alreadyReady: Bool, opened: Bool) -> String? {
+        if alreadyReady { return "ready.duplicate" }
+        if !opened { return "ready.beforeOpen" }
+        if let field = contract.mismatch(contractVersion: object["contractVersion"],
+                                         environment: object["environment"], ownerPilot: object["ownerPilot"]) {
+            return "ready.\(field)"
+        }
+        if sessionId == nil || object["sessionId"] as? String != sessionId { return "ready.sessionId" }
+        if object["model"] as? String != ChatHintFoxContract.model { return "ready.model" }
+        if object["voice"] as? String != ChatHintFoxContract.voice { return "ready.voice" }
+        if object["inputSampleRateHz"] as? Int != ChatHintFoxContract.sampleRate { return "ready.inputRate" }
+        if object["outputSampleRateHz"] as? Int != ChatHintFoxContract.sampleRate { return "ready.outputRate" }
+        return nil
+    }
+
+    /// `playback.reset`: the epoch must be an integer that moves strictly forward.
+    static func reset(_ object: [String: Any], currentEpoch: Int) -> String? {
+        guard let next = object["epoch"] as? Int, next > currentEpoch else { return "reset.epoch" }
+        return nil
+    }
+
+    /// `ended`: must name this session.
+    static func ended(_ object: [String: Any], sessionId: String?) -> String? {
+        guard sessionId != nil, object["sessionId"] as? String == sessionId else { return "ended.sessionId" }
+        return nil
     }
 }

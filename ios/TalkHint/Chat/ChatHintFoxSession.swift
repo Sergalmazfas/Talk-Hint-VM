@@ -195,7 +195,7 @@ final class ChatHintFoxSession {
         guard text.utf8.count <= ChatHintFoxContract.maxTextFrameBytes,
               let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               let type = object["type"] as? String else {
-            fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
+            violation(ChatHintFoxFrameCheck.frameJSON); return
         }
         switch type {
         case "ready": handleReady(object)
@@ -203,7 +203,7 @@ final class ChatHintFoxSession {
         case "playback.reset": handleReset(object)
         case "ping":
             guard let id = object["id"] as? String, ChatHintFoxContract.isUUID(id) else {
-                fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
+                violation("ping.id"); return
             }
             send(["type": "pong", "id": id])
         case "state":
@@ -219,7 +219,7 @@ final class ChatHintFoxSession {
             if object["fatal"] as? Bool == false { return }
             fail(.server(code))
         case "ended":
-            guard (object["sessionId"] as? String) == sessionId else { fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return }
+            if let check = ChatHintFoxFrameCheck.ended(object, sessionId: sessionId) { violation(check); return }
             stopReason = (object["reason"] as? String).flatMap { ChatHintFoxHTTP.validCode($0) ? $0 : nil }
             log.record("server.ended", "reason=\(stopReason ?? "none")")
             // 014: an unconfirmed usage receipt is the server's accounting estimate,
@@ -231,18 +231,13 @@ final class ChatHintFoxSession {
     }
 
     private func handleReady(_ object: [String: Any]) {
-        guard !ready, opened,
-              object["sessionId"] as? String == sessionId,
-              object["model"] as? String == ChatHintFoxContract.model,
-              object["voice"] as? String == ChatHintFoxContract.voice,
-              object["inputSampleRateHz"] as? Int == ChatHintFoxContract.sampleRate,
-              object["outputSampleRateHz"] as? Int == ChatHintFoxContract.sampleRate,
-              // 009: production ready must carry 2 / production / ownerPilot:true;
-              // Dev may omit them (008) but never contradict v1 / development.
-              request.contract.matches(contractVersion: object["contractVersion"],
-                                       environment: object["environment"], ownerPilot: object["ownerPilot"]) else {
-            log.record("ready.rejected")
-            fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
+        // 009: production ready must carry 2 / production / ownerPilot:true;
+        // Dev may omit them (008) but never contradict v1 / development.
+        // 015: the failing rule is named in the stage log and on screen.
+        if let check = ChatHintFoxFrameCheck.ready(object, sessionId: sessionId, contract: request.contract,
+                                                  alreadyReady: ready, opened: opened) {
+            log.record("ready.rejected", "check=\(check)")
+            violation(check); return
         }
         ready = true
         readyAtMs = deps.clock()
@@ -281,14 +276,15 @@ final class ChatHintFoxSession {
     }
 
     private func handleDelta(_ object: [String: Any]) {
-        guard ready, let seq = object["seq"] as? Int, let epoch = object["epoch"] as? Int,
+        guard ready else { violation("delta.beforeReady"); return }
+        guard let seq = object["seq"] as? Int, let epoch = object["epoch"] as? Int,
               let base64 = object["audio"] as? String else {
-            fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
+            violation("delta.fields"); return
         }
-        guard seq > lastInSeq else { fail(.protocolViolation("INVALID_SEQUENCE")); return }
+        guard seq > lastInSeq else { violation("delta.seq", code: "INVALID_SEQUENCE"); return }
         lastInSeq = seq
-        guard epoch <= self.epoch else { fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return }
-        guard let pcm = ChatHintFoxPCM.decodeDelta(base64) else { fail(.protocolViolation("INVALID_AUDIO")); return }
+        guard epoch <= self.epoch else { violation("delta.epoch"); return }
+        guard let pcm = ChatHintFoxPCM.decodeDelta(base64) else { violation("delta.audio", code: "INVALID_AUDIO"); return }
         // Old-epoch audio after a reset, or anything after our interrupt before the reset: not played.
         guard epoch == self.epoch, !awaitingReset else { return }
         guard let audio, audio.enqueue(pcm) else {
@@ -298,9 +294,8 @@ final class ChatHintFoxSession {
     }
 
     private func handleReset(_ object: [String: Any]) {
-        guard let next = object["epoch"] as? Int, next > epoch else {
-            fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return
-        }
+        if let check = ChatHintFoxFrameCheck.reset(object, currentEpoch: epoch) { violation(check); return }
+        guard let next = object["epoch"] as? Int else { return }
         epoch = next
         awaitingReset = false
         audio?.flush()
@@ -310,7 +305,7 @@ final class ChatHintFoxSession {
         guard let segment = object["segmentId"] as? String, ChatHintFoxContract.isUUID(segment),
               let role = object["role"] as? String, ["user", "assistant"].contains(role),
               let text = object["text"] as? String, text.count <= ChatHintFoxContract.maxTranscriptCharacters else {
-            fail(.protocolViolation("LIVE_INVALID_TRANSCRIPT")); return
+            violation("partial.fields", code: "LIVE_INVALID_TRANSCRIPT"); return
         }
         onEvent?(.partial(segmentId: segment.lowercased(), role: role, text: text))
     }
@@ -322,7 +317,7 @@ final class ChatHintFoxSession {
               let role = object["role"] as? String, ["user", "assistant"].contains(role),
               let text = object["text"] as? String, text.count <= ChatHintFoxContract.maxTranscriptCharacters,
               object["source"] as? String == "hintfox_voice" else {
-            fail(.protocolViolation("LIVE_INVALID_TRANSCRIPT")); return
+            violation("saved.fields", code: "LIVE_INVALID_TRANSCRIPT"); return
         }
         let completeness = object["completeness"] as? String ?? "uncertain"
         let playback = object["playback"] as? String ?? "unverified"
@@ -426,6 +421,14 @@ final class ChatHintFoxSession {
         finish(error: nil, notifyServer: true)
     }
 
+    /// 015: a server frame broke the contract. Records frame type + rule (never the frame's
+    /// content, tokens or chat text) and stops visibly with `CODE / rule` on screen.
+    private func violation(_ check: String, code: String = "LIVE_PROTOCOL_ERROR") {
+        guard !closed else { return }
+        log.record("protocol.violation", "code=\(code) check=\(check)")
+        fail(.protocolViolation(code, check: check))
+    }
+
     private func fail(_ error: ChatHintFoxError) {
         guard !closed else { return }
         finish(error: error, notifyServer: true)
@@ -434,7 +437,8 @@ final class ChatHintFoxSession {
     private func finish(error: ChatHintFoxError?, notifyServer: Bool) {
         guard !closed else { return }
         closed = true
-        log.record("session.end", "code=\(error?.code ?? "none") reason=\(stopReason ?? "none") appends=\(outSeq)")
+        let check = error?.check.map { " check=\($0)" } ?? ""
+        log.record("session.end", "code=\(error?.code ?? "none")\(check) reason=\(stopReason ?? "none") appends=\(outSeq)")
         releaseLocal()
         if let socket {
             if notifyServer, opened { send(["type": "stop", "reason": stopReason ?? "user"]) }
