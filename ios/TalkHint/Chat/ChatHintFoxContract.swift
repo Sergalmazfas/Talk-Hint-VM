@@ -24,8 +24,10 @@ enum ChatHintFoxContract {
     /// 20 ms of PCM16LE mono 24 kHz.
     static let frameBytes = 960
     static let maxTextFrameBytes = 65_536
-    /// Bounded playback queue: never more than 500 ms of speech waiting.
-    static let playbackLimitBytes = 24_000
+    /// Bounded playback queue: up to 60 s of speech waiting (016). Live sends a reply
+    /// faster than real time, so 500 ms overflowed on production; only a real leak beyond
+    /// 60 s is PLAYBACK_OVERFLOW. Interrupt / playback.reset still flush it at once.
+    static let playbackLimitBytes = 2_880_000
     static let maxTranscriptCharacters = 6_000
     static let stopReasons: Set<String> = ["user", "background", "audio_interruption", "persona_changed"]
 

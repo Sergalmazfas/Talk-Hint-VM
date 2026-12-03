@@ -511,12 +511,12 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertEqual(box.run.phases.last, .speaking)
         // Seq must increase; epoch cannot jump ahead without reset.
         socket.server(delta(5)); XCTAssertTrue(box.run.voice.isRunning)
-        // Fill beyond 500 ms: 25 × 20 ms + 1 → explicit stop.
-        for seq in 6..<40 where box.run.voice.isRunning { socket.server(delta(seq)) }
+        // 016: fill beyond 60 s: 3000 × 20 ms + 1 → explicit stop.
+        for seq in 6..<3_100 where box.run.voice.isRunning { socket.server(delta(seq)) }
         XCTAssertFalse(box.run.voice.isRunning)
         XCTAssertEqual(box.run.statuses.last ?? nil, text("playbackOverflow"))
         XCTAssertTrue(audio.stopped)
-        XCTAssertLessThanOrEqual(audio.buffer.capacity, 12_000)
+        XCTAssertEqual(audio.buffer.capacity, 1_440_000)
         await HintFoxHarness.settle()
         // Protocol violations stop visibly too.
         for (frame, key) in [(delta(0), "protocolError"),                       // repeated seq
@@ -531,11 +531,85 @@ final class ChatHintFoxVoiceTests: XCTestCase {
             XCTAssertEqual(b.run.statuses.last ?? nil, text(key))
             await HintFoxHarness.settle()
         }
-        // Real buffer bound: exactly 500 ms fits, one more sample does not.
+        // Real buffer bound: exactly 60 s fits, one more sample does not.
         let buffer = ChatHintFoxPlaybackBuffer()
-        for _ in 0..<25 { XCTAssertTrue(buffer.enqueue(HintFoxFixture.pcm(1))) }
+        for _ in 0..<3_000 { XCTAssertTrue(buffer.enqueue(HintFoxFixture.pcm(1))) }
         XCTAssertFalse(buffer.enqueue(HintFoxFixture.pcm(1, samples: 1)))
-        XCTAssertEqual(buffer.queuedSamples, 12_000)
+        XCTAssertEqual(buffer.queuedSamples, 1_440_000)
+    }
+
+    /// 016: Live sends a reply faster than real time — 10 s of speech arriving within
+    /// 100 ms of playback is queued and played, never PLAYBACK_OVERFLOW.
+    func testFastLiveBurstOfTenSecondsPlaysWithoutOverflow() async throws {
+        XCTAssertEqual(ChatHintFoxContract.playbackLimitBytes, 2_880_000)
+        let harness = HintFoxHarness()
+        let (box, socket, audio) = try await startToReady(harness)
+        // 500 × 20 ms = 10 s arrive while only 100 ms (5 × 20 ms) is rendered.
+        for seq in 0..<500 {
+            socket.server(delta(seq))
+            if seq % 100 == 99 { audio.render(frames: 480, at: harness.now); harness.now += 20 }
+        }
+        XCTAssertTrue(box.run.voice.isRunning, "\(box.run.statuses)")
+        XCTAssertFalse(audio.stopped)
+        XCTAssertEqual(audio.queuedMs, 10_000 - 100)
+        XCTAssertFalse(box.run.statuses.contains(text("playbackOverflow")))
+        // The rest of the queue plays out through the real render callback.
+        var out = [Float](repeating: 0, count: 240_000 - 2_400)
+        out.withUnsafeMutableBufferPointer { audio.buffer.render(into: $0.baseAddress!, frames: $0.count, startMono: harness.now) }
+        XCTAssertTrue(out.allSatisfy { $0 > 0 })
+        XCTAssertEqual(audio.queuedMs, 0)
+        XCTAssertTrue(box.run.voice.isRunning)
+        box.run.voice.stop(reason: "user")
+        await HintFoxHarness.settle()
+        withExtendedLifetime(harness) {}
+    }
+
+    /// 016: barge-in over a long (30 s) queue — the queue is flushed at once, the old
+    /// reply never sounds again, and only the new epoch plays after playback.reset.
+    func testInterruptDuringLongQueueIsSilentAtOnce() async throws {
+        let harness = HintFoxHarness()
+        let (box, socket, audio) = try await startToReady(harness)
+        for seq in 0..<1_500 { socket.server(delta(seq)) }
+        XCTAssertEqual(audio.queuedMs, 30_000)
+        audio.render(frames: 480, at: harness.now)
+        harness.now += 20
+        for i in 0..<16 { audio.capture(HintFoxFixture.pcm(9000), end: harness.now + Int64(i * 20)) }
+        XCTAssertEqual(audio.queuedMs, 0)
+        XCTAssertGreaterThanOrEqual(audio.flushes, 1)
+        XCTAssertEqual(socket.types.filter { $0 == "interrupt" }.count, 1)
+        // Silence right after the interrupt: nothing of the old reply is rendered.
+        var out = [Float](repeating: 1, count: 4_800)
+        out.withUnsafeMutableBufferPointer { audio.buffer.render(into: $0.baseAddress!, frames: $0.count, startMono: harness.now) }
+        XCTAssertTrue(out.allSatisfy { $0 == 0 })
+        XCTAssertEqual(audio.outputLevel, 0)
+        // Old-epoch audio still in flight is dropped.
+        socket.server(delta(1_500))
+        XCTAssertEqual(audio.queuedMs, 0)
+        socket.server(["type": "playback.reset", "epoch": 1])
+        XCTAssertEqual(audio.queuedMs, 0)
+        socket.server(delta(1_501, epoch: 1))
+        XCTAssertEqual(audio.queuedMs, 20)
+        XCTAssertTrue(box.run.voice.isRunning)
+        box.run.voice.stop(reason: "user")
+        await HintFoxHarness.settle()
+        withExtendedLifetime(harness) {}
+    }
+
+    /// 016: playback.reset over a long queue flushes it at once too.
+    func testPlaybackResetFlushesLongQueue() async throws {
+        let harness = HintFoxHarness()
+        let (box, socket, audio) = try await startToReady(harness)
+        for seq in 0..<1_000 { socket.server(delta(seq)) }
+        XCTAssertEqual(audio.queuedMs, 20_000)
+        socket.server(["type": "playback.reset", "epoch": 1])
+        XCTAssertEqual(audio.queuedMs, 0)
+        var out = [Float](repeating: 1, count: 2_400)
+        out.withUnsafeMutableBufferPointer { audio.buffer.render(into: $0.baseAddress!, frames: $0.count, startMono: harness.now) }
+        XCTAssertTrue(out.allSatisfy { $0 == 0 })
+        XCTAssertTrue(box.run.voice.isRunning)
+        box.run.voice.stop(reason: "user")
+        await HintFoxHarness.settle()
+        withExtendedLifetime(harness) {}
     }
 
     func testQueuedOnlyInterruptKeepsConnectionAndResetChangesEpoch() async throws {
