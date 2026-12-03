@@ -18,8 +18,6 @@
 "prepareLost" = "The server response was lost. Tap again to start a new conversation.";
 "ended" = "HintFox voice ended";
 "error" = "HintFox voice is unavailable. Text chat is available.";
-"notePartial" = "HintFox · live caption, may change";
-"noteSaved" = "HintFox · voice; the caption may be incomplete and does not prove all audio was heard";
 "noteInterrupted" = "HintFox · answer interrupted; the caption may differ from what was heard";
 "noteUnsaved" = "HintFox · not saved to history";
 "microphoneRevoked" = "No microphone access (Settings → TalkHint → Microphone). HintFox stopped; the microphone is off.";

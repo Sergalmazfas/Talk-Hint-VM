@@ -18,8 +18,6 @@
 "prepareLost" = "Se perdió la respuesta del servidor. Toca de nuevo para empezar una conversación nueva.";
 "ended" = "La voz de HintFox terminó";
 "error" = "La voz de HintFox no está disponible. El chat de texto está disponible.";
-"notePartial" = "HintFox · subtítulo en curso, puede cambiar";
-"noteSaved" = "HintFox · voz; el subtítulo puede estar incompleto y no prueba que se oyó todo el audio";
 "noteInterrupted" = "HintFox · respuesta interrumpida; el subtítulo puede no coincidir con lo oído";
 "noteUnsaved" = "HintFox · no se guardó en el historial";
 "microphoneRevoked" = "Sin acceso al micrófono (Ajustes → TalkHint → Micrófono). HintFox se detuvo; el micrófono está apagado.";

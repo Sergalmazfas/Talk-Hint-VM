@@ -68,13 +68,48 @@ struct ChatHintFoxTranscript: Equatable {
         }
     }
 
-    /// Caption under a HintFox voice line. Text is a model caption, not proof of heard audio.
+    /// Note under a HintFox voice line, only for exceptional states (not saved / interrupted).
+    /// Ordinary live and saved voice lines carry just the small waveform icon.
     static func noteKey(for message: ChatMessage) -> String? {
-        guard message.voiceSource?.persona == "hintfox" else { return nil }
-        switch message.status {
-        case "voice_partial": return "notePartial"
-        case "voice_unsaved": return "noteUnsaved"
-        default: return message.voiceSource?.playback == "interrupted" ? "noteInterrupted" : "noteSaved"
+        guard isHintFoxVoice(message) else { return nil }
+        if message.status == "voice_unsaved" { return "noteUnsaved" }
+        if message.status == "voice_partial" { return nil }
+        return message.voiceSource?.playback == "interrupted" ? "noteInterrupted" : nil
+    }
+
+    static func isHintFoxVoice(_ message: ChatMessage) -> Bool { message.voiceSource?.persona == "hintfox" }
+
+    /// A bubble shown in the chat; `parts` > 1 when consecutive voice segments were joined.
+    struct Bubble: Equatable {
+        var message: ChatMessage
+        var parts: Int
+    }
+
+    /// Consecutive HintFox voice segments of the same role (nothing from the other side
+    /// in between) are shown as one bubble. Text messages are never joined.
+    static func bubbles(_ messages: [ChatMessage]) -> [Bubble] {
+        var result: [Bubble] = []
+        for message in messages {
+            if isHintFoxVoice(message), let last = result.last, isHintFoxVoice(last.message),
+               last.message.role == message.role, last.message.conversationId == message.conversationId {
+                var merged = last.message
+                let parts = [merged.text, message.text]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                merged.text = parts.joined(separator: " ")
+                if merged.status == "voice_unsaved" || message.status == "voice_unsaved" {
+                    merged.status = "voice_unsaved"
+                } else if merged.status == "voice_partial" || message.status == "voice_partial" {
+                    merged.status = "voice_partial"
+                }
+                if message.voiceSource?.playback == "interrupted", let source = merged.voiceSource {
+                    merged.voiceSource = ChatMessage.VoiceSource(persona: source.persona, sessionId: source.sessionId,
+                        segmentId: source.segmentId, completeness: source.completeness, playback: "interrupted")
+                }
+                result[result.count - 1] = Bubble(message: merged, parts: last.parts + 1)
+            } else {
+                result.append(Bubble(message: message, parts: 1))
+            }
         }
+        return result
     }
 }

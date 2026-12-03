@@ -1285,7 +1285,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 messagesStack.addArrangedSubview(dateLabel)
             }
         }
-        for message in shown {
+        // Consecutive HintFox voice segments of one speaker read as a single bubble.
+        for group in ChatHintFoxTranscript.bubbles(shown) {
+            let message = group.message
             let bubble = UIView()
             bubble.layer.cornerRadius = appearance.bubbleRadius; bubble.layer.masksToBounds = true
             bubble.layer.cornerCurve = .continuous
@@ -1306,11 +1308,21 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                                                markdown: message.role == "assistant")
                 content.addArrangedSubview(text)
                 if !isUser, !message.status.hasPrefix("voice_") {
-                    addMessageControls(message, to: content)
+                    // Read-aloud works per server message id; a joined bubble would read only one part.
+                    addMessageControls(message, to: content, readAloud: group.parts == 1)
                 }
             }
+            if ChatHintFoxTranscript.isHintFoxVoice(message) {
+                let icon = UIImageView(image: UIImage(systemName: "waveform"))
+                icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption2)
+                icon.tintColor = .secondaryLabel
+                icon.contentMode = .left
+                icon.isAccessibilityElement = false
+                icon.accessibilityIdentifier = "chat-hintfox-voice-icon-\(message.id)"
+                content.addArrangedSubview(icon)
+            }
             if let key = ChatHintFoxTranscript.noteKey(for: message) {
-                // A model caption is not proof the whole answer was heard.
+                // Only exceptional states (not saved / interrupted) keep a short note.
                 let note = UILabel()
                 note.text = ChatHintFoxText.get(key)
                 note.font = .preferredFont(forTextStyle: .caption2)
@@ -1495,7 +1507,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         message.status == "complete"
     }
 
-    private func addMessageControls(_ message: ChatMessage, to content: UIStackView) {
+    private func addMessageControls(_ message: ChatMessage, to content: UIStackView, readAloud allowReadAloud: Bool = true) {
         let actions = UIStackView(); actions.axis = .horizontal; actions.spacing = 16
         let copy = UIButton(type: .system)
         copy.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
@@ -1509,7 +1521,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             UIAccessibility.post(notification: .announcement, argument: NSLocalizedString("chat.copy.done", comment: ""))
         }, for: .touchUpInside)
         actions.addArrangedSubview(copy)
-        if message.status == "complete", let speech = capabilities?.readAloud {
+        if allowReadAloud, message.status == "complete", let speech = capabilities?.readAloud {
             let play = UIButton(type: .system)
             let active = readAloud.messageId == message.id
             play.setImage(UIImage(systemName: active ? "stop.fill" : "play"), for: .normal)
@@ -1532,7 +1544,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             actions.addArrangedSubview(play)
         }
         actions.addArrangedSubview(UIView()); content.addArrangedSubview(actions)
-        if message.status == "complete", let speech = capabilities?.readAloud, !speech.available {
+        if allowReadAloud, message.status == "complete", let speech = capabilities?.readAloud, !speech.available {
             let reason = UILabel()
             reason.accessibilityIdentifier = "chat-read-aloud-unavailable"
             reason.text = NSLocalizedString(ChatFeatureErrors.readAloudUnavailableKey(speech.reason), comment: "")

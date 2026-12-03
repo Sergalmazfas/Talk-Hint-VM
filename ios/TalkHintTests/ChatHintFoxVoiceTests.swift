@@ -723,7 +723,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertTrue(transcript.lines.isEmpty)
         XCTAssertFalse(transcript.partial(segmentId: segment, role: "user", text: "late"), "saved segment is final")
         XCTAssertEqual(saved.id, messageId); XCTAssertEqual(saved.sequence, 7)
-        XCTAssertEqual(ChatHintFoxTranscript.noteKey(for: saved), "noteSaved")
+        XCTAssertNil(ChatHintFoxTranscript.noteKey(for: saved), "ordinary saved voice line has no caption")
 
         // Through the chat: partial → saved → history refresh with the server row.
         SessionStore.shared.chatVoicePersona = .hintFox
@@ -744,13 +744,15 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         socket.server(["type": "transcript.partial", "segmentId": foxSegment, "role": "assistant", "text": "Сейчас расскажу",
                        "startMs": NSNull(), "endMs": NSNull()])
         XCTAssertEqual(texts(chat), ["Что нового?", "Сейчас расскажу"])
-        XCTAssertNotNil(view(chat, "chat-hintfox-note-hintfox-live-\(foxSegment)"))
+        XCTAssertNil(view(chat, "chat-hintfox-note-hintfox-live-\(foxSegment)"), "no long live caption")
+        XCTAssertNotNil(view(chat, "chat-hintfox-voice-icon-hintfox-live-\(foxSegment)"))
         let userId = UUID().uuidString.lowercased()
         socket.server(["type": "message.saved", "segmentId": userSegment, "messageId": userId, "sequence": 1,
                        "role": "user", "text": "Что нового?", "source": "hintfox_voice",
                        "completeness": "uncertain", "playback": "unverified"])
         XCTAssertEqual(texts(chat), ["Что нового?", "Сейчас расскажу"], "saved replaces its caption, no duplicate")
-        XCTAssertNotNil(view(chat, "chat-hintfox-note-\(userId)"))
+        XCTAssertNil(view(chat, "chat-hintfox-note-\(userId)"))
+        XCTAssertNotNil(view(chat, "chat-hintfox-voice-icon-\(userId)"))
         // History refresh returns the server rows with voiceSource; the live caption folds into them.
         let foxId = UUID().uuidString.lowercased()
         harness.server.messages = [
@@ -765,6 +767,68 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertEqual(harness.server.count("POST /api/chat-v1/conversations/\(HintFoxFixture.conversation)/messages"), 0)
         XCTAssertFalse(harness.server.keys.contains { $0.hasPrefix("POST") && $0.hasSuffix("/messages") })
         XCTAssertEqual(chat.hintFoxTranscript.lines, [])
+    }
+
+    func testConsecutiveVoiceSegmentsJoinIntoOneBubbleWithIconAndNoCaption() async throws {
+        // Pure grouping: 3 user segments → 1 bubble; fox reply is its own bubble; text chat is never joined.
+        var transcript = ChatHintFoxTranscript()
+        let segments = (0..<3).map { _ in UUID().uuidString.lowercased() }
+        transcript.partial(segmentId: segments[0], role: "user", text: "Привет,")
+        transcript.partial(segmentId: segments[1], role: "user", text: "лис,")
+        transcript.partial(segmentId: segments[2], role: "user", text: "как дела?")
+        let fox = (0..<2).map { _ in UUID().uuidString.lowercased() }
+        transcript.partial(segmentId: fox[0], role: "assistant", text: "Отлично.")
+        transcript.partial(segmentId: fox[1], role: "assistant", text: "А у тебя?")
+        let live = transcript.liveMessages(conversationId: HintFoxFixture.conversation, after: 0)
+        let plain = ChatMessage(id: "t1", conversationId: HintFoxFixture.conversation, sequence: 10, role: "user",
+            text: "текст", status: "complete", clientRequestId: nil, attachmentIds: [], createdAt: "", errorCode: nil)
+        let plain2 = ChatMessage(id: "t2", conversationId: HintFoxFixture.conversation, sequence: 11, role: "user",
+            text: "ещё", status: "complete", clientRequestId: nil, attachmentIds: [], createdAt: "", errorCode: nil)
+        let bubbles = ChatHintFoxTranscript.bubbles(live + [plain, plain2])
+        XCTAssertEqual(bubbles.map(\.message.text), ["Привет, лис, как дела?", "Отлично. А у тебя?", "текст", "ещё"])
+        XCTAssertEqual(bubbles.map(\.parts), [3, 2, 1, 1])
+        XCTAssertEqual(bubbles[0].message.id, ChatHintFoxTranscript.livePrefix + segments[0])
+        XCTAssertNil(ChatHintFoxTranscript.noteKey(for: bubbles[0].message), "no caption")
+        XCTAssertTrue(ChatHintFoxTranscript.isHintFoxVoice(bubbles[0].message), "icon shown")
+        XCTAssertFalse(ChatHintFoxTranscript.isHintFoxVoice(bubbles[2].message))
+        // An unsaved part keeps the honest "not saved" note on the joined bubble.
+        transcript.markUnsaved()
+        let unsaved = ChatHintFoxTranscript.bubbles(transcript.liveMessages(conversationId: HintFoxFixture.conversation, after: 0))
+        XCTAssertEqual(unsaved.first.flatMap { ChatHintFoxTranscript.noteKey(for: $0.message) }, "noteUnsaved")
+
+        // Through the chat: 3 live segments of one phrase → one bubble, icon, no caption.
+        SessionStore.shared.chatVoicePersona = .hintFox
+        let harness = HintFoxHarness()
+        let chat = try makeChat(harness)
+        await HintFoxHarness.settle()
+        let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
+        header.sendActions(for: .touchUpInside)
+        await HintFoxHarness.settle()
+        let socket = try XCTUnwrap(harness.sockets.first)
+        socket.open(); socket.server(HintFoxFixture.ready())
+        for (segment, text) in zip(segments, ["Привет,", "лис,", "как дела?"]) {
+            socket.server(["type": "transcript.partial", "segmentId": segment, "role": "user", "text": text,
+                           "startMs": NSNull(), "endMs": NSNull()])
+        }
+        XCTAssertEqual(texts(chat), ["Привет, лис, как дела?"])
+        let firstId = ChatHintFoxTranscript.livePrefix + segments[0]
+        XCTAssertNotNil(view(chat, "chat-hintfox-voice-icon-\(firstId)"))
+        XCTAssertFalse(all(chat.view, UIView.self).contains {
+            ($0.accessibilityIdentifier ?? "").hasPrefix("chat-hintfox-note-")
+        }, "no caption under voice lines")
+        let staleCaptions = ["live caption, may change", "the caption may be incomplete"]
+        XCTAssertFalse(all(chat.view, UILabel.self).contains { label in
+            staleCaptions.contains { (label.text ?? "").contains($0) }
+        })
+        // A fox answer between my segments splits them.
+        socket.server(["type": "transcript.partial", "segmentId": fox[0], "role": "assistant", "text": "Отлично.",
+                       "startMs": NSNull(), "endMs": NSNull()])
+        let after = UUID().uuidString.lowercased()
+        socket.server(["type": "transcript.partial", "segmentId": after, "role": "user", "text": "Супер",
+                       "startMs": NSNull(), "endMs": NSNull()])
+        XCTAssertEqual(texts(chat), ["Привет, лис, как дела?", "Отлично.", "Супер"])
+        chat.hintFoxVoiceForTests.stop(reason: "user")
+        await HintFoxHarness.settle(20)
     }
 
     func testStorageErrorNeverClaimsSaved() async throws {
@@ -959,24 +1023,27 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         window.overrideUserInterfaceStyle = .dark
         try await Task.sleep(nanoseconds: 120_000_000)
         snapshot(window, "HintFox-008-chat-dark")
-        let note = try XCTUnwrap(all(chat.view, UILabel.self).first { $0.accessibilityIdentifier?.hasPrefix("chat-hintfox-note-") == true })
-        let regular = note.font.pointSize
+        // Voice lines carry only the small grey waveform icon, no long caption.
+        XCTAssertFalse(all(chat.view, UILabel.self).contains { $0.accessibilityIdentifier?.hasPrefix("chat-hintfox-note-") == true })
+        let icons = all(chat.view, UIImageView.self).filter { $0.accessibilityIdentifier?.hasPrefix("chat-hintfox-voice-icon-") == true }
+        XCTAssertEqual(icons.count, 2)
+        XCTAssertEqual(icons.first?.tintColor, .secondaryLabel)
         if #available(iOS 17.0, *) {
             window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraLarge
         }
         window.overrideUserInterfaceStyle = .light
         try await Task.sleep(nanoseconds: 150_000_000)
         chat.view.layoutIfNeeded()
-        let large = try XCTUnwrap(all(chat.view, UILabel.self).last { $0.accessibilityIdentifier?.hasPrefix("chat-hintfox-note-") == true })
-        XCTAssertGreaterThan(large.font.pointSize, regular, "HintFox caption follows Dynamic Type")
         XCTAssertGreaterThan(scroll.bounds.height, 150)
         // Large text: the conversation still scrolls to the live HintFox lines.
         XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height)
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height
                                         + scroll.adjustedContentInset.bottom), animated: false)
         chat.view.layoutIfNeeded()
+        let large = try XCTUnwrap(all(chat.view, UIImageView.self).last {
+            $0.accessibilityIdentifier?.hasPrefix("chat-hintfox-voice-icon-") == true })
         let visible = scroll.convert(large.bounds, from: large)
-        XCTAssertTrue(scroll.bounds.intersects(visible), "HintFox caption reachable by scrolling")
+        XCTAssertTrue(scroll.bounds.intersects(visible), "last HintFox voice line reachable by scrolling")
         snapshot(window, "HintFox-008-chat-large-text")
         chat.hintFoxVoiceForTests.stop(reason: "user")
         await HintFoxHarness.settle()
