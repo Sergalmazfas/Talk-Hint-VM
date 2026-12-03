@@ -12,6 +12,7 @@
 		026FA0E866ABC13108881FDE /* ChatTablesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC64E967A6B12927F93C68D3 /* ChatTablesTests.swift */; };
 		02CA799BEA38AC164EE0D8E6 /* CallHintStreamDecodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6204B63DEBA1128AE178CFFC /* CallHintStreamDecodeTests.swift */; };
 		03925F382684E4D220E1D227 /* SecretaryMonitorState.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5CCC9771370F1CD81D7137 /* SecretaryMonitorState.swift */; };
+		054C98B74C5EBA5FAF64BE54 /* SecretaryLiveNoAnswerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A4F01DAF2CFADC33F4FF01 /* SecretaryLiveNoAnswerTests.swift */; };
 		05AD3FC33323D08B3C4694DC /* CopilotAudioDevice.m in Sources */ = {isa = PBXBuildFile; fileRef = 21589875F50E026DFDEDA71A /* CopilotAudioDevice.m */; };
 		05C12855C8D41652C93710F7 /* ChatNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3B34B0630BD258CBDF712C /* ChatNavigationTests.swift */; };
 		06AAE443763A14A02C7D8B08 /* HintDtmf.swift in Sources */ = {isa = PBXBuildFile; fileRef = A003A751054B4062D099133D /* HintDtmf.swift */; };
@@ -408,6 +409,7 @@
 		EFD118FEE4F6965E3D79ACFC /* CopilotHoldGate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CopilotHoldGate.h; sourceTree = "<group>"; };
 		F28B6BF0B9ABC9B8A260CED9 /* ChatHintFoxContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHintFoxContract.swift; sourceTree = "<group>"; };
 		F3582C58ADAD5FE79BECD7D0 /* CallHintSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallHintSocket.swift; sourceTree = "<group>"; };
+		F3A4F01DAF2CFADC33F4FF01 /* SecretaryLiveNoAnswerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretaryLiveNoAnswerTests.swift; sourceTree = "<group>"; };
 		F3E99A0AEBB89C71A1E189B0 /* ChatAgataHeaderControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAgataHeaderControl.swift; sourceTree = "<group>"; };
 		F52FFB1E761B9CB49D78A1EB /* CopilotViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopilotViewController.swift; sourceTree = "<group>"; };
 		F5BFDC53D8127F1611B2B40B /* SettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsViewController.swift; sourceTree = "<group>"; };
@@ -535,6 +537,7 @@
 				D578B086E520C8D01164BB75 /* SceneLaunchTests.swift */,
 				4348903F9BC049C3A50F2D5F /* SecretaryAffirmativeRecognitionTests.swift */,
 				DFE1CB169797929C18271D09 /* SecretaryConfirmationRecoveryTests.swift */,
+				F3A4F01DAF2CFADC33F4FF01 /* SecretaryLiveNoAnswerTests.swift */,
 				900F15B41FB652ECC9C47526 /* SecretaryMonitorAudioTests.swift */,
 				7AAAFE2C59E07084294DBAAC /* SecretaryPersonalityFixture.swift */,
 				359AB71E8EE751677FB6CBE6 /* SecretaryPersonalityTests.swift */,
@@ -1033,6 +1036,7 @@
 				F89CC66BE64F32C762AFF43E /* SceneLaunchTests.swift in Sources */,
 				E074CC897867A0788871DB14 /* SecretaryAffirmativeRecognitionTests.swift in Sources */,
 				452EB6BC3FD413431BF566BF /* SecretaryConfirmationRecoveryTests.swift in Sources */,
+				054C98B74C5EBA5FAF64BE54 /* SecretaryLiveNoAnswerTests.swift in Sources */,
 				F230E4B2FF4B42733047CFD4 /* SecretaryMonitorAudioTests.swift in Sources */,
 				783BFBA67DBE662B8289ED25 /* SecretaryPersonalityFixture.swift in Sources */,
 				A5D555FEE4F358B173A3D684 /* SecretaryPersonalityTests.swift in Sources */,

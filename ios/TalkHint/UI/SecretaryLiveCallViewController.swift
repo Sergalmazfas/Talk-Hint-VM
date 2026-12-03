@@ -70,6 +70,11 @@ final class SecretaryLiveCallViewController: UIViewController {
         super.viewDidAppear(animated)
         isMonitorVisible = true
         guard !didEnd else { return }
+        // A task already known to be terminal wins over any audio-source state.
+        if let result = Self.terminalResult(status: task.status, outcome: task.outcome) {
+            finishLiveCall(result: result)
+            return
+        }
         if canPlaySourceAudio {
             _ = configureAudioPlayback()
         } else {
@@ -385,6 +390,13 @@ final class SecretaryLiveCallViewController: UIViewController {
 
     func receive(_ message: [String: Any]) {
         guard isMonitorVisible, !didEnd, let type = message["type"] as? String else { return }
+        if type == "snapshot", let snapshot = message["task"] as? [String: Any],
+           Self.terminalResult(snapshot) != nil {
+            // The server snapshot is authoritative: a terminal result is accepted
+            // before (and instead of) its audio-source metadata.
+            renderSnapshot(snapshot)
+            return
+        }
         if let monitoring = message["monitoring"] as? [String: Any] {
             applyMonitoring(monitoring)
         } else if type == "monitor_state" {
@@ -446,8 +458,8 @@ final class SecretaryLiveCallViewController: UIViewController {
             refreshMonitorStatus()
         case "status":
             guard let status = message["status"] as? String else { return }
-            if Self.isTerminal(status) {
-                finishLiveCall(status: status)
+            if let result = Self.terminalResult(status: status, outcome: message["outcome"] as? String) {
+                finishLiveCall(result: result)
             } else { refreshMonitorStatus() }
         default:
             break
@@ -482,6 +494,8 @@ final class SecretaryLiveCallViewController: UIViewController {
     /// Server track receipt is intentionally separate from local playback:
     /// received packets cannot prove that audio was audible on this phone.
     func applyMonitoring(_ fields: [String: Any]) {
+        // After a terminal call result, late monitor/source updates are stale.
+        guard !didEnd else { return }
         let wasConnected = sourceConnected
         hasSourceMonitoring = true
         sourceTransport = fields["transport"] as? String
@@ -553,16 +567,11 @@ final class SecretaryLiveCallViewController: UIViewController {
     // Shared rendering entry points are internal so UIKit regression tests can
     // replay real feed data without starting audio, transport or a phone call.
     func renderSnapshot(_ snapshot: [String: Any]) {
-        var terminalStatus: String?
+        let terminal = Self.terminalResult(snapshot)
         defer {
-            if let terminalStatus { finishLiveCall(status: terminalStatus) }
+            if let terminal { finishLiveCall(result: terminal) }
         }
-        if let status = snapshot["status"] as? String {
-            if Self.isTerminal(status) {
-                statusLabel.text = taskStatusTitle(status)
-                terminalStatus = status
-            }
-        }
+        if let terminal, !didEnd { statusLabel.text = Self.resultTitle(terminal) }
         if let turns = snapshot["transcriptTurns"] as? [[String: Any]], !turns.isEmpty {
             for turn in turns {
                 guard let id = turn["id"] as? String,
@@ -726,6 +735,8 @@ final class SecretaryLiveCallViewController: UIViewController {
     }
 
     private func setConnectionFailure(_ text: String) {
+        // A late feed/audio failure must not replace an accepted call result.
+        guard !didEnd else { return }
         monitorError = text
         spinner.stopAnimating()
         statusLabel.text = text
@@ -792,13 +803,44 @@ final class SecretaryLiveCallViewController: UIViewController {
         connectStream()
     }
 
+    private static func normalized(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: "-", with: "_")
+    }
+
     private static func isTerminal(_ status: String) -> Bool {
         ["completed", "failed", "cancelled", "canceled", "no_answer", "busy", "needs_action", "unknown",
          "ended", "hangup", "hung_up", "disconnected"]
-            .contains(status.lowercased().replacingOccurrences(of: "-", with: "_"))
+            .contains(normalized(status))
     }
 
-    private func taskStatusTitle(_ status: String) -> String {
+    /// Final result of the current attempt, or `nil` while the call is active.
+    /// `outcome` is trusted only together with a terminal status, so a stale
+    /// `not_reached` from an earlier attempt cannot end a new active call.
+    /// Audio-source state never takes part in this decision.
+    static func terminalResult(status: String?, outcome: String?) -> String? {
+        guard let raw = status, isTerminal(raw) else { return nil }
+        let value = normalized(raw)
+        // busy/failed/cancelled keep their own, more specific result.
+        if ["no_answer", "busy", "failed", "cancelled", "canceled"].contains(value) { return value }
+        if let outcome, normalized(outcome) == "not_reached" { return "no_answer" }
+        return value
+    }
+
+    static func terminalResult(_ snapshot: [String: Any]) -> String? {
+        terminalResult(status: snapshot["status"] as? String, outcome: snapshot["outcome"] as? String)
+    }
+
+    /// Live-monitor wording for a final result. Only "no answer" differs from
+    /// the shared task status titles (owner decision 013: «Не ответил»).
+    static func resultTitle(_ result: String) -> String {
+        if normalized(result) == "no_answer" {
+            return NSLocalizedString("secretary.live.result.no_answer", comment: "")
+        }
+        return taskStatusTitle(result)
+    }
+
+    private static func taskStatusTitle(_ status: String) -> String {
         let key: String
         switch status.lowercased().replacingOccurrences(of: "-", with: "_") {
         case "queued", "pending": key = "secretary.status.queued"
@@ -860,10 +902,12 @@ final class SecretaryLiveCallViewController: UIViewController {
             do {
                 let updated = try await APIClient.shared.hangupSecretaryTask(id: task.id)
                 await MainActor.run {
-                    self.finishLiveCall(status: updated.status)
+                    self.finishLiveCall(result: Self.terminalResult(
+                        status: updated.status, outcome: updated.outcome) ?? updated.status)
                 }
             } catch {
                 await MainActor.run {
+                    guard !self.didEnd else { return }
                     self.spinner.stopAnimating()
                     self.endButton.isEnabled = true
                     self.setConnectionFailure(error.localizedDescription)
@@ -930,14 +974,21 @@ final class SecretaryLiveCallViewController: UIViewController {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    private func finishLiveCall(status: String) {
+    private func finishLiveCall(result: String) {
         guard !didEnd else { return }
         didEnd = true
         connectionTimeout?.cancel()
         reconnectWork?.cancel()
         spinner.stopAnimating()
         endButton.isEnabled = false
-        statusLabel.text = taskStatusTitle(status)
+        monitorError = nil
+        statusLabel.text = Self.resultTitle(result)
+        statusLabel.textColor = .label
+        statusLabel.font = .preferredFont(forTextStyle: .headline)
+        statusLabel.adjustsFontForContentSizeCategory = true
+        // The call result supersedes any audio-monitor warning or diagnostic.
+        sourceStatusLabel.isHidden = true
+        audioDiagnosticLabel.isHidden = true
         retryButton.isHidden = true
         stream?.disconnect()
         stopPlayback()
