@@ -14,28 +14,26 @@ class AgataRecoverySourceTests(unittest.TestCase):
             pairs = re.findall(r'^"([^"]+)" = "([^"]*)";$', source, re.M)
             self.assertEqual(len(pairs), len({key for key, _ in pairs}))
             keys.append({key for key, _ in pairs})
-            self.assertTrue({"checkPrevious", "reviewRequired", "recoveryReady"} <= keys[-1])
+            # 014: monthly limit with its code; no recovery/daily-budget texts.
+            self.assertTrue({"monthlyLimit", "errorCode", "reviewRequired"} <= keys[-1])
+            self.assertFalse({"checkPrevious", "recoveryReady", "budget"} & keys[-1])
             self.assertFalse("Check your connection" in dict(pairs)["error"])
         for actual in keys[1:]:
             self.assertEqual(keys[0], actual)
 
-    def test_recovery_is_explicit_authenticated_and_never_starts_voice(self):
+    def test_start_has_no_recovery_gate_and_never_stops_for_money(self):
+        """014: recovery is not a permission to start; the server closes the previous voice."""
         self.assertFalse((ROOT / "ios/TalkHint/Chat/ChatAgataViewController.swift").exists())
         source = (ROOT / "ios/TalkHint/Chat/ChatAgataInline.swift").read_text()
-        method = source.split("func checkPrevious(validOwner:")[1]
-        self.assertIn("isRecovering = true", method)
-        self.assertIn("session == nil", method)
-        self.assertIn("validOwner()", method)
-        self.assertIn("!Task.isCancelled", method)
-        self.assertIn("self.api.recoverChatAgata()", method)
-        self.assertNotIn(".start(", method)
-        self.assertNotIn("requestRecordPermission", method)
+        for gone in ("checkPrevious", "isRecovering", "recoverChatAgata", "onRecoveryOffer"):
+            self.assertNotIn(gone, source)
+        start = source.split("func start(conversationId:")[1].split("func stop()")[0]
+        self.assertIn("requestRecordPermission", start)
+        session = (ROOT / "ios/TalkHint/Chat/ChatAgataSession.swift").read_text()
+        self.assertNotIn("budgetExceeded == true", session)
         api = (ROOT / "ios/TalkHint/Chat/ChatAgataAPI.swift").read_text()
-        method = api.split("func recoverChatAgata()")[1].split("func createChatAgata")[0]
-        self.assertIn('"/api/chat-v1/agata/recovery"', method)
-        self.assertIn("authenticated: true", method)
-        self.assertNotIn("createChatAgata(", method)
-        self.assertIn("enum State: String, Decodable", api)
+        self.assertIn('"VOICE_MONTHLY_LIMIT_REACHED": return "monthlyLimit"', api)
+        self.assertNotIn("/api/chat-v1/agata/recovery", api)
 
 
 if __name__ == "__main__":

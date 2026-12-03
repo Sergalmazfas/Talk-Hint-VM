@@ -46,6 +46,10 @@ struct ChatCapabilities: Decodable {
         var ownerPilot: Bool? = nil
         /// Present but not a bool (e.g. "true" or 1): never a permission.
         var ownerPilotMalformed = false
+        /// 014: `false` = the explicit tap starts the voice directly (no spend dialog).
+        var consentRequired: Bool? = nil
+        /// 014: "monthly-postpaid-v1" — shared Agata+HintFox monthly admission on the server.
+        var budgetPolicy: String? = nil
         init(available: Bool) { self.available = available }
         init(from decoder: Decoder) throws {
             if let flag = try? decoder.singleValueContainer().decode(Bool.self) {
@@ -65,6 +69,8 @@ struct ChatCapabilities: Decodable {
             environment = try? c.decodeIfPresent(String.self, forKey: .environment)
             budgetScope = try? c.decodeIfPresent(String.self, forKey: .budgetScope)
             clientRevisionRequired = try? c.decodeIfPresent(Int.self, forKey: .clientRevisionRequired)
+            consentRequired = try? c.decodeIfPresent(Bool.self, forKey: .consentRequired)
+            budgetPolicy = try? c.decodeIfPresent(String.self, forKey: .budgetPolicy)
             if c.contains(.ownerPilot), !((try? c.decodeNil(forKey: .ownerPilot)) ?? false) {
                 ownerPilot = try? c.decode(Bool.self, forKey: .ownerPilot)
                 ownerPilotMalformed = ownerPilot == nil
@@ -72,7 +78,8 @@ struct ChatCapabilities: Decodable {
         }
         private enum Keys: String, CodingKey {
             case available, reason, contractVersion, transport, model, voice, maxSeconds,
-                 idleTimeoutSeconds, environment, budgetScope, clientRevisionRequired, ownerPilot
+                 idleTimeoutSeconds, environment, budgetScope, clientRevisionRequired, ownerPilot,
+                 consentRequired, budgetPolicy
         }
     }
     var hintFoxVoice: HintFoxVoice? = nil

@@ -31,8 +31,6 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         var statuses: [String?] = []
         var rawStatuses: [String?] = []
         var ended: [ChatHintFoxError?] = []
-        var consent: (() -> Void)?
-        var previous: (() -> Void)?
         var latency: [ChatVoiceLatencyReport] = []
         var phases: [ChatVoiceOrbView.Phase] = []
         var partials: [(String, String, String)] = []
@@ -46,8 +44,6 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         // 012: end statuses carry "Code: X"; `statuses` keeps the explanation, `rawStatuses` all.
         voice.onStatus = { box.run.statuses.append(hintFoxPlain($0)); box.run.rawStatuses.append($0) }
         voice.onEnded = { box.run.ended.append($0) }
-        voice.onConsentRequest = { _, _, accept in box.run.consent = accept }
-        voice.onPreviousSession = { box.run.previous = $0 }
         voice.onLatency = { box.run.latency.append($0) }
         voice.onPhase = { phase, _ in box.run.phases.append(phase) }
         voice.onPartial = { box.run.partials.append(($0, $1, $2)) }
@@ -57,14 +53,11 @@ final class ChatHintFoxVoiceTests: XCTestCase {
 
     private func text(_ key: String) -> String { ChatHintFoxText.get(key) }
 
-    /// tap → budget → consent → permission → prepare → WS (not yet open).
+    /// 014: tap → permission → prepare → WS (not yet open). No budget read, no consent.
     private func startToSocket(_ harness: HintFoxHarness, valid: @escaping () -> Bool = { true }) async throws
         -> (Box, FakeHintFoxSocket) {
         let box = coordinator(harness)
-        box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: valid)
-        await HintFoxHarness.settle()
-        let accept = try XCTUnwrap(box.run.consent, "\(box.run.statuses)")
-        accept()
+        box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: valid)
         await HintFoxHarness.settle()
         let socket = try XCTUnwrap(harness.sockets.last, "\(box.run.statuses) \(harness.server.keys)")
         return (box, socket)
@@ -125,7 +118,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
             XCTAssertTrue(header.orbHost.view.isHidden, "fox, never a ball, for HintFox")
             XCTAssertFalse(header.foxView.isHidden)
             header.sendActions(for: .touchUpInside)
-            chat.hintFoxVoiceForTests.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300,
+            chat.hintFoxVoiceForTests.tap(conversationId: HintFoxFixture.conversation,
                                           valid: { false }) // even a direct call fails closed
             await HintFoxHarness.settle()
             XCTAssertEqual(harness.server.hintFoxKeys, [], "\(String(describing: variant))")
@@ -172,17 +165,15 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "Authorization"), "Bearer \(HintFoxFixture.bearer)")
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "Cache-Control"), "no-store")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(prepare.httpBody)) as? [String: Any])
-        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language", "consent"])
+        // 014: no `consent` field — the explicit tap is the start.
+        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language"])
         XCTAssertEqual(body["contractVersion"] as? Int, 1)
         XCTAssertTrue(["ru", "en", "es"].contains(body["language"] as? String ?? ""))
         XCTAssertTrue(ChatHintFoxContract.isUUID(body["clientRequestId"] as? String))
-        let consent = try XCTUnwrap(body["consent"] as? [String: Any])
-        XCTAssertEqual(Set(consent.keys), ["accepted", "budgetScope", "budgetRevision"])
-        XCTAssertEqual(consent["budgetRevision"] as? String, HintFoxFixture.revision)
-        XCTAssertEqual(consent["accepted"] as? Bool, true)
-        // Order: budget → permission → prepare → socket. Permission only after capability + consent.
-        XCTAssertEqual(harness.log.all.prefix(4).map { $0 }, ["http \(HintFoxFixtureServer.budgetKey)", "permission",
+        // Order: permission → prepare → socket. No budget/recovery read before the start.
+        XCTAssertEqual(harness.log.all.prefix(3).map { $0 }, ["permission",
             "http \(HintFoxFixtureServer.prepareKey)", "ws connect"])
+        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.budgetKey), 0)
         // WS: same origin, socket path, headers, no query; ticket only in its header.
         XCTAssertEqual(socket.request.url?.absoluteString, "wss://talkhint-native-tests.invalid/chat-hintfox-stream")
         XCTAssertNil(socket.request.url?.query)
@@ -250,9 +241,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
             mutate.forEach { prepared[$0.key] = $0.value }
             harness.server.respond(HintFoxFixtureServer.prepareKey, 201, prepared)
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
-            box.run.consent?()
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
             await HintFoxHarness.settle()
             XCTAssertTrue(harness.sockets.isEmpty, "\(mutate)")
             XCTAssertEqual(box.run.statuses.last ?? nil, text("protocolError"))
@@ -295,42 +284,42 @@ final class ChatHintFoxVoiceTests: XCTestCase {
     // MARK: Cancellation at every await
 
     func testStopOrPersonaChangeAtEachAwaitPreventsLaterWork() async throws {
-        // 1. During the budget check: no consent, nothing else.
+        // 1. 014: a second tap while the iOS permission prompt is open cancels: nothing reaches the server.
         do {
             let harness = HintFoxHarness()
-            harness.server.hold(HintFoxFixtureServer.budgetKey)
+            harness.holdPermission = true
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
             await HintFoxHarness.settle(4)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true }) // 2nd tap = cancel
-            harness.server.release(HintFoxFixtureServer.budgetKey)
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true }) // 2nd tap = cancel
+            harness.releasePermission(true)
             await HintFoxHarness.settle()
-            XCTAssertNil(box.run.consent)
-            XCTAssertEqual(harness.permissionCalls, 0)
+            XCTAssertEqual(harness.permissionCalls, 1)
+            XCTAssertEqual(harness.server.hintFoxKeys, [])
             XCTAssertFalse(box.run.voice.isRunning)
         }
-        // 2. Persona changed while the consent alert was open: accept is inert.
+        // 2. Persona changed while the permission prompt was open: a late grant is inert.
         do {
             let harness = HintFoxHarness()
+            harness.holdPermission = true
             var persona = ChatVoicePersona.hintFox
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300,
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation,
                               valid: { persona == .hintFox })
             await HintFoxHarness.settle()
             persona = .agata
-            box.run.consent?()
+            harness.releasePermission(true)
             await HintFoxHarness.settle()
-            XCTAssertEqual(harness.permissionCalls, 0)
             XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 0)
+            XCTAssertTrue(harness.sockets.isEmpty)
+            box.run.voice.stop(reason: "persona_changed")
         }
         // 3. Stop during the permission prompt: no prepare even if granted later.
         do {
             let harness = HintFoxHarness()
             harness.holdPermission = true
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
-            box.run.consent?()
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
             await HintFoxHarness.settle(4)
             XCTAssertTrue(harness.permissionPending)
             XCTAssertEqual(ChatAudioOwnership.shared.owner, .hintFox)
@@ -347,10 +336,8 @@ final class ChatHintFoxVoiceTests: XCTestCase {
             harness.server.hold(HintFoxFixtureServer.prepareKey)
             var persona = ChatVoicePersona.hintFox
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300,
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation,
                               valid: { persona == .hintFox })
-            await HintFoxHarness.settle()
-            box.run.consent?()
             await HintFoxHarness.settle(4)
             XCTAssertTrue(harness.server.isWaiting(HintFoxFixtureServer.prepareKey))
             if switchPersona { persona = .agata } else { box.run.voice.stop(reason: "user") }
@@ -391,40 +378,36 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         }
     }
 
-    func testLostPrepareIsNotRetriedAndOwnSessionIsFoundThroughBudget() async throws {
+    /// 014: a lost prepare is never retried automatically. The next explicit tap is a NEW
+    /// request (new clientRequestId) straight to prepare — no budget read, no "active
+    /// session" dialog: the server closes the owner's previous session itself.
+    func testLostPrepareIsNotRetriedAndNextTapIsAFreshRequest() async throws {
         let harness = HintFoxHarness()
         harness.server.fail(HintFoxFixtureServer.prepareKey, URLError(.networkConnectionLost))
         let box = coordinator(harness)
-        box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-        await HintFoxHarness.settle()
-        box.run.consent?()
+        box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
         await HintFoxHarness.settle()
         XCTAssertEqual(box.run.statuses.last ?? nil, text("prepareLost"))
+        XCTAssertEqual(box.run.ended.last??.code, "PREPARE_LOST")
         XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 1)
         XCTAssertTrue(harness.sockets.isEmpty)
         XCTAssertFalse(box.run.voice.isRunning)
-        // Next explicit tap: the budget shows our own active session → offer Stop, never a new prepare.
-        harness.server.respond(HintFoxFixtureServer.budgetKey, 200,
-            HintFoxFixture.budget(active: ["persona": "hintfox", "sessionId": HintFoxFixture.session]))
-        box.run.consent = nil
-        box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
         await HintFoxHarness.settle()
-        XCTAssertNil(box.run.consent)
-        let stop = try XCTUnwrap(box.run.previous)
-        XCTAssertEqual(box.run.statuses.last ?? nil, text("previousMessage"))
-        stop()
+        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 1, "no hidden retry")
+        // Next explicit tap: a fresh prepare with a different request id.
+        harness.server.fail(HintFoxFixtureServer.prepareKey, URLError(.networkConnectionLost))
+        box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
         await HintFoxHarness.settle()
-        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.stopKey()), 1)
-        XCTAssertEqual(box.run.statuses.last ?? nil, text("previousStopped"))
-        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 1)
-        XCTAssertEqual(harness.permissionCalls, 1)
-        // An active Agata session in the shared budget blocks HintFox too.
-        harness.server.respond(HintFoxFixtureServer.budgetKey, 200,
-            HintFoxFixture.budget(active: ["persona": "agata", "sessionId": UUID().uuidString.lowercased()]))
-        box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-        await HintFoxHarness.settle()
-        XCTAssertEqual(box.run.statuses.last ?? nil, text("agataActive"))
-        XCTAssertNil(box.run.consent)
+        let prepares = harness.server.requests.filter { $0.url?.path.hasSuffix("/hintfox/sessions") == true }
+        XCTAssertEqual(prepares.count, 2)
+        let ids = try prepares.map { request -> String in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+            XCTAssertNil(body["consent"])
+            return try XCTUnwrap(body["clientRequestId"] as? String)
+        }
+        XCTAssertNotEqual(ids[0], ids[1], "each explicit tap is a new clientRequestId")
+        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.budgetKey), 0)
+        XCTAssertEqual(harness.permissionCalls, 2, "the iOS permission check runs on every start")
     }
 
     func testNoDoubleTapAndNoParallelAudioSession() async throws {
@@ -432,13 +415,13 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         let harness = HintFoxHarness()
         harness.phoneBusy = true
         let box = coordinator(harness)
-        box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
+        box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
         await HintFoxHarness.settle(3)
         XCTAssertEqual(box.run.statuses.last ?? nil, text("audioBusy"))
         XCTAssertEqual(harness.server.keys, [])
         harness.phoneBusy = false
         let agata = try XCTUnwrap(ChatAudioOwnership.shared.beginAgata())
-        box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
+        box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
         await HintFoxHarness.settle(3)
         XCTAssertEqual(box.run.statuses.last ?? nil, text("audioBusy"))
         XCTAssertEqual(harness.server.keys, [])
@@ -450,7 +433,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertNil(ChatAudioOwnership.shared.beginAgata())
         XCTAssertNil(ChatAudioOwnership.shared.beginDictation())
         // Second tap stops; it never opens a second session.
-        running.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
+        running.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
         await HintFoxHarness.settle()
         XCTAssertFalse(running.run.voice.isRunning)
         XCTAssertEqual(harness.sockets.count, 1)
@@ -458,53 +441,29 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertNil(ChatAudioOwnership.shared.owner)
     }
 
-    // MARK: Budget and HTTP failures
+    // MARK: HTTP failures and the monthly limit
 
-    func testBudgetAndServerRefusalsAreExplainedWithoutHiddenRetry() async throws {
-        // Budget-level refusals: no consent, no permission.
-        for (budget, key) in [(HintFoxFixture.budget(unknown: true), "unknownSpend"),
-                              (HintFoxFixture.budget(remaining: 0, occupied: 5_000_000), "budgetReached")] {
-            let harness = HintFoxHarness()
-            harness.server.respond(HintFoxFixtureServer.budgetKey, 200, budget)
-            let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
-            XCTAssertNil(box.run.consent, key)
-            XCTAssertEqual(box.run.statuses.last ?? nil, text(key))
-            XCTAssertEqual(harness.permissionCalls, 0)
-            XCTAssertEqual(harness.server.keys, [HintFoxFixtureServer.budgetKey])
-        }
-        // Unreadable budget: nothing starts.
-        do {
-            let harness = HintFoxHarness()
-            harness.server.respond(HintFoxFixtureServer.budgetKey, 200, ["scope": "other"])
-            let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
-            XCTAssertNil(box.run.consent)
-            XCTAssertEqual(box.run.statuses.last ?? nil, text("budgetUnavailable"))
-        }
-        // The consent dialog shows the shared limit, occupied/reserve and remaining — not "$5 for HintFox".
-        let summary = ChatHintFoxText.budgetSummary(try JSONDecoder().decode(ChatHintFoxBudget.self,
-            from: JSONSerialization.data(withJSONObject: HintFoxFixture.budget(remaining: 4_733_333, occupied: 266_667))))
-        XCTAssertTrue(summary.contains("$5.00") && summary.contains("$0.27") && summary.contains("$4.73"), summary)
-        // Prepare refusals: one request, explicit reason, capture closed, lease released.
+    func testServerRefusalsAndMonthlyLimitAreExplainedWithoutHiddenRetry() async throws {
+        // Prepare refusals: one request, explicit reason + code, capture closed, lease released.
+        // 014: the only money refusal is the monthly threshold (429); an unconfirmed usage
+        // code from an old server is a plain error, never "blocked until reconciled".
         let refusals: [(Int, String, String)] = [
-            (409, "BUDGET_REVISION_CHANGED", "budgetChanged"), (409, "USAGE_UNRECONCILED", "unknownSpend"),
+            (429, "VOICE_MONTHLY_LIMIT_REACHED", "monthlyLimit"), (429, "SOMETHING_ELSE", "monthlyLimit"),
+            (429, "SHARED_VOICE_BUDGET_REACHED", "monthlyLimit"), (409, "USAGE_UNRECONCILED", "error"),
             (409, "AUDIO_BUSY", "audioBusy"), (409, "REQUEST_ALREADY_USED", "requestUsed"),
-            (426, "CLIENT_UPGRADE_REQUIRED", "upgradeRequired"), (429, "SHARED_VOICE_BUDGET_REACHED", "budgetReached"),
+            (426, "CLIENT_UPGRADE_REQUIRED", "upgradeRequired"),
             (503, "HINTFOX_DISABLED", "disabled"), (503, "CHAT_STORAGE_UNAVAILABLE", "historyUnavailable"),
             (410, "TOKEN_EXPIRED_OR_USED", "tokenExpired")]
         for (status, code, key) in refusals {
             let harness = HintFoxHarness()
             harness.server.respond(HintFoxFixtureServer.prepareKey, status, ["error": code])
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
-            box.run.consent?()
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
             await HintFoxHarness.settle()
             XCTAssertEqual(box.run.statuses.last ?? nil, text(key), code)
+            XCTAssertEqual(box.run.rawStatuses.last ?? nil, String(format: text("errorCode"), text(key), code))
             XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 1, code)
+            XCTAssertEqual(harness.server.count(HintFoxFixtureServer.budgetKey), 0, code)
             XCTAssertTrue(harness.sockets.isEmpty, code)
             XCTAssertTrue(harness.audios.isEmpty, code)
             XCTAssertNil(ChatAudioOwnership.shared.owner, code)
@@ -515,9 +474,7 @@ final class ChatHintFoxVoiceTests: XCTestCase {
             let harness = HintFoxHarness()
             harness.permissionResult = false
             let box = coordinator(harness)
-            box.run.voice.tap(conversationId: HintFoxFixture.conversation, maxSeconds: 300, valid: { true })
-            await HintFoxHarness.settle()
-            box.run.consent?()
+            box.run.voice.tap(conversationId: HintFoxFixture.conversation, valid: { true })
             await HintFoxHarness.settle()
             XCTAssertEqual(box.run.statuses.last ?? nil, text("microphoneDenied"))
             XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 0)
@@ -698,7 +655,6 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         SessionStore.shared.chatVoicePersona = .hintFox
         let harness = HintFoxHarness()
         let chat = try makeChat(harness)
-        chat.hintFoxConsentFixture = { _, accept in accept() }
         await HintFoxHarness.settle()
         let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
         XCTAssertTrue(header.voiceAvailable)
@@ -865,18 +821,18 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertThrowsError(try ChatHintFoxHTTP.url("/api/chat-v1/x?token=1", origin: origin))
         // A response whose final URL is another host (followed redirect) is refused.
         let http = ChatHintFoxHTTP(origin: origin, token: { "b" }, transport: { request in
-            (try JSONSerialization.data(withJSONObject: HintFoxFixture.budget()),
+            (try JSONSerialization.data(withJSONObject: HintFoxFixture.status("ended")),
              HTTPURLResponse(url: URL(string: "https://elsewhere.invalid/x")!, statusCode: 200, httpVersion: nil,
                              headerFields: nil)!)
         })
-        do { _ = try await http.budget(); XCTFail("redirected content accepted") }
+        do { _ = try await http.status(HintFoxFixture.session); XCTFail("redirected content accepted") }
         catch { XCTAssertEqual(error as? ChatHintFoxError, .protocolViolation("REDIRECT_REJECTED")) }
         // No token → nothing is sent.
         var sent = 0
         let anonymous = ChatHintFoxHTTP(origin: origin, token: { nil }, transport: { _ in
             sent += 1; throw URLError(.badURL)
         })
-        do { _ = try await anonymous.budget(); XCTFail() } catch {}
+        do { _ = try await anonymous.status(HintFoxFixture.session); XCTFail() } catch {}
         XCTAssertEqual(sent, 0)
         // The live transport is ephemeral with redirects refused (same delegate type as chat binaries).
         let source = try String(contentsOfFile: sourcePath("TalkHint/Chat/ChatHintFoxAPI.swift"), encoding: .utf8)
@@ -901,7 +857,6 @@ final class ChatHintFoxVoiceTests: XCTestCase {
                                    message(UUID().uuidString.lowercased(), 2, "assistant",
                                            "Вот план: встреча в 10:00, звонок в 14:00.", segment: nil, playback: nil)]
         let chat = try makeChat(harness)
-        chat.hintFoxConsentFixture = { _, accept in accept() }
         await HintFoxHarness.settle()
         let header = try XCTUnwrap(all(chat.view, ChatAgataHeaderControl.self).first)
         header.sendActions(for: .touchUpInside)

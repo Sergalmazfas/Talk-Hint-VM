@@ -62,7 +62,8 @@ enum ChatHintFoxSessionEvent {
 /// One single-use HintFox voice session. Never retries, never reconnects, never falls back to Agata.
 @MainActor
 final class ChatHintFoxSession {
-    let consent: ChatHintFoxConsent
+    /// 014: one explicit tap (its own clientRequestId); not a spend consent.
+    let request: ChatHintFoxStartRequest
     private let deps: ChatHintFoxDependencies
     private let isCurrent: () -> Bool
     var onEvent: ((ChatHintFoxSessionEvent) -> Void)?
@@ -92,15 +93,15 @@ final class ChatHintFoxSession {
     private(set) var firstFrameAtMs: Int64?
     private var log: ChatHintFoxStageLog { deps.stageLog }
 
-    init(consent: ChatHintFoxConsent, deps: ChatHintFoxDependencies, isCurrent: @escaping () -> Bool) {
-        self.consent = consent; self.deps = deps; self.isCurrent = isCurrent
+    init(request: ChatHintFoxStartRequest, deps: ChatHintFoxDependencies, isCurrent: @escaping () -> Bool) {
+        self.request = request; self.deps = deps; self.isCurrent = isCurrent
     }
 
     private var live: Bool { !closed && isCurrent() }
 
     func start() async {
         guard live else { return }
-        log.record("session.start", "contract=\(consent.contract.contractVersion)")
+        log.record("session.start", "contract=\(request.contract.contractVersion)")
         // Phone call, Agata, dictation or another voice already owns audio: no second voice.
         guard !deps.phoneBusy(), let lease = ChatAudioOwnership.shared.beginHintFox() else {
             fail(.audioBusy); return
@@ -109,13 +110,13 @@ final class ChatHintFoxSession {
         let granted = await deps.requestMicrophone()
         log.record("permission", "granted=\(granted)")
         guard live else { releaseLocal(); return }
-        // A system denial never creates a reservation.
+        // A system denial never reaches the server. The iOS permission is never bypassed.
         guard granted else { fail(.permissionDenied); return }
         guard !deps.phoneBusy() else { fail(.audioBusy); return }
         // Unstructured: a late receipt still arrives so it can be stopped, never retried.
-        let http = deps.http, consent = consent
+        let http = deps.http, startRequest = request
         let result = await Task { () -> Result<ChatHintFoxPrepared, Error> in
-            do { return .success(try await http.prepare(consent)) } catch { return .failure(error) }
+            do { return .success(try await http.prepare(startRequest)) } catch { return .failure(error) }
         }.value
         var prepared: ChatHintFoxPrepared
         switch result {
@@ -130,7 +131,7 @@ final class ChatHintFoxSession {
             }
             guard !closed else { return }
             if let known = error as? ChatHintFoxError { fail(known) }
-            else { fail(.server("PREPARE_LOST")) } // Lost response: next tap finds it via budget.
+            else { fail(.server("PREPARE_LOST")) } // Lost response: the server closes it on the next start.
             return
         case .success(let value): prepared = value
         }
@@ -143,16 +144,16 @@ final class ChatHintFoxSession {
             if closed { remoteCleanup() } else { finish(error: .cancelled, notifyServer: false) }
             return
         }
-        let request: URLRequest
+        let socketRequest: URLRequest
         do {
             guard let bearer = deps.http.token() else { throw ChatHintFoxError.http(401, "UNAUTHORIZED") }
-            request = try ChatHintFoxSocketRequest.make(origin: deps.http.origin, socketPath: prepared.socketPath,
+            socketRequest = try ChatHintFoxSocketRequest.make(origin: deps.http.origin, socketPath: prepared.socketPath,
                                                          bearer: bearer, connectToken: prepared.connectToken)
         } catch {
             fail((error as? ChatHintFoxError) ?? .protocolViolation("SOCKET_URL_REJECTED")); return
         }
         prepared.connectToken = "" // single use: drop our copy right away
-        let socket = deps.socketFactory(request)
+        let socket = deps.socketFactory(socketRequest)
         self.socket = socket
         socket.onOpen = { [weak self] in self?.socketDidOpen() }
         socket.onText = { [weak self] in self?.received($0) }
@@ -173,7 +174,7 @@ final class ChatHintFoxSession {
         log.record("ws.open")
         // Start immediately after 101 (contract: within 5 s). Only now may paid upstream begin.
         // Version from the frozen snapshot: 1 for Dev, 2 for the production pilot.
-        send(["type": "start", "contractVersion": consent.contract.contractVersion, "sessionId": sessionId])
+        send(["type": "start", "contractVersion": request.contract.contractVersion, "sessionId": sessionId])
         log.record("ws.start.sent")
         schedule(after: deps.readyTimeoutSeconds) { [weak self] in
             guard let self, !self.ready else { return }
@@ -221,7 +222,9 @@ final class ChatHintFoxSession {
             guard (object["sessionId"] as? String) == sessionId else { fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return }
             stopReason = (object["reason"] as? String).flatMap { ChatHintFoxHTTP.validCode($0) ? $0 : nil }
             log.record("server.ended", "reason=\(stopReason ?? "none")")
-            finish(error: object["state"] as? String == "unknown" ? .server("USAGE_UNRECONCILED") : nil, notifyServer: false)
+            // 014: an unconfirmed usage receipt is the server's accounting estimate,
+            // not a user-facing failure or a block on the next start.
+            finish(error: nil, notifyServer: false)
         default:
             break // Unknown server frames are ignored (forward compatible); never acted on.
         }
@@ -236,7 +239,7 @@ final class ChatHintFoxSession {
               object["outputSampleRateHz"] as? Int == ChatHintFoxContract.sampleRate,
               // 009: production ready must carry 2 / production / ownerPilot:true;
               // Dev may omit them (008) but never contradict v1 / development.
-              consent.contract.matches(contractVersion: object["contractVersion"],
+              request.contract.matches(contractVersion: object["contractVersion"],
                                        environment: object["environment"], ownerPilot: object["ownerPilot"]) else {
             log.record("ready.rejected")
             fail(.protocolViolation("LIVE_PROTOCOL_ERROR")); return

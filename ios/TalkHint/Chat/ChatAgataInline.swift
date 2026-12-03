@@ -8,11 +8,9 @@ final class ChatAgataInlineVoice {
     private let api: APIClient
     private var session: ChatAgataSession?
     private var operation: Task<Void, Never>?
-    private var recovery: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var lastText: String?
     private(set) var conversationId: String?
-    private(set) var isRecovering = false
     /// Localized status for the chat's status line; nil restores the chat default.
     var onStatus: ((String?) -> Void)?
     /// true while a session is starting or connected (the header orb is live).
@@ -21,8 +19,6 @@ final class ChatAgataInlineVoice {
     var onPhase: ((ChatVoiceOrbView.Phase, Double) -> Void)?
     /// A new Agata or owner line reached the conversation; refresh the chat.
     var onTranscript: (() -> Void)?
-    /// The previous session's end is unconfirmed; offer the explicit check.
-    var onRecoveryOffer: (() -> Void)?
     /// Shared latency record (always null delay for Agata: no_render_hook).
     var onLatency: ((ChatVoiceLatencyReport) -> Void)?
     private var latencyProbe = ChatAgataLatencyProbe()
@@ -41,16 +37,18 @@ final class ChatAgataInlineVoice {
         }
     }
     deinit {
-        operation?.cancel(); recovery?.cancel()
+        operation?.cancel()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
     private func text(_ key: String) -> String {
         NSLocalizedString(key, tableName: "Agata", bundle: .main, comment: "")
     }
 
-    /// Explicit tap only. Never retried automatically.
+    /// Explicit tap only. Never retried automatically. 014: no recovery or spend check before
+    /// the start — the server closes the owner's previous voice itself and applies the
+    /// shared monthly admission. Each session creates its own new clientRequestId.
     func start(conversationId: String, validOwner: @escaping () -> Bool) {
-        guard session == nil, !isRecovering else { return }
+        guard session == nil else { return }
         let voice = ChatAgataSession(api: api, conversationId: conversationId, validOwner: validOwner)
         session = voice
         self.conversationId = conversationId
@@ -78,9 +76,9 @@ final class ChatAgataInlineVoice {
             guard let self, self.session === voice else { return }
             self.showEnd("error")
         }
-        voice.onEnded = { [weak self] budget in
+        voice.onEnded = { [weak self] _ in
             guard let self, self.session === voice else { return }
-            self.showEnd(budget ? "budget" : "ended")
+            self.showEnd("ended")
         }
         onActive?(true)
         onStatus?(text("connecting"))
@@ -112,7 +110,7 @@ final class ChatAgataInlineVoice {
         } catch {
             voice.stop()
             guard !Task.isCancelled, session === voice else { return }
-            showEnd(ChatAgataFailure.messageKey(error))
+            showEnd(ChatAgataFailure.messageKey(error), code: ChatAgataFailure.code(error))
         }
     }
     /// Second tap, leaving the chat, or switching conversation: local audio stops at once.
@@ -128,34 +126,10 @@ final class ChatAgataInlineVoice {
         voice?.stop()
         onActive?(false)
     }
-    private func showEnd(_ key: String) {
+    /// 014: a plain status line (no recovery dialog). A server refusal carries its code.
+    private func showEnd(_ key: String, code: String? = nil) {
         reset()
-        onStatus?(text(key))
-        if key == "unreconciled" { onRecoveryOffer?() }
-    }
-
-    /// Explicit owner action. Never starts a session, asks for the microphone, or retries a paid call.
-    func checkPrevious(validOwner: @escaping () -> Bool) {
-        guard validOwner(), !isRecovering, session == nil else { return }
-        isRecovering = true
-        onStatus?(text("checkingPrevious"))
-        recovery = Task { [weak self] in
-            guard let self else { return }
-            defer { self.isRecovering = false }
-            do {
-                let result = try await self.api.recoverChatAgata()
-                guard !Task.isCancelled, validOwner() else { return }
-                switch result.state {
-                case .ready: self.onStatus?(self.text("recoveryReady"))
-                case .blocked: self.onStatus?(self.text("unreconciled")); self.onRecoveryOffer?()
-                case .reviewRequired: self.onStatus?(self.text("reviewRequired"))
-                }
-            } catch {
-                guard !Task.isCancelled, validOwner() else { return }
-                self.onStatus?(self.text("recoveryUnavailable"))
-                self.onRecoveryOffer?()
-            }
-        }
+        onStatus?(code.map { String(format: text("errorCode"), text(key), $0) } ?? text(key))
     }
 }
 
