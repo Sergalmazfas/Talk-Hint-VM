@@ -15,37 +15,14 @@ final class ChatAgataTests: XCTestCase {
         ] {
             XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(409, code)), key)
         }
-        XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(429, "AGATA_DAILY_BUDGET_REACHED")), "budget")
+        // 014: the only money refusal is the shared monthly threshold for a NEW start.
+        XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(429, "VOICE_MONTHLY_LIMIT_REACHED")), "monthlyLimit")
+        XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(429, "AGATA_DAILY_BUDGET_REACHED")), "monthlyLimit")
+        XCTAssertEqual(ChatAgataFailure.code(APIError.http(429, "VOICE_MONTHLY_LIMIT_REACHED")),
+                       "VOICE_MONTHLY_LIMIT_REACHED")
+        XCTAssertNil(ChatAgataFailure.code(APIError.decoding))
         XCTAssertEqual(ChatAgataFailure.messageKey(APIError.http(503, "UNAVAILABLE")), "error")
         XCTAssertEqual(ChatAgataFailure.messageKey(APIError.decoding), "error")
-    }
-    func testRecoveryUsesOwnerAuthenticationAndNeverCreatesVoice() async throws {
-        for state in ["ready", "blocked", "review_required"] {
-            let client = APIClient(transport: { r in
-                XCTAssertEqual(r.url?.path, "/api/chat-v1/agata/recovery")
-                XCTAssertEqual(r.httpMethod, "POST")
-                XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer owner")
-                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: r.httpBody!) as? [String: Any])
-                XCTAssertTrue(body.isEmpty)
-                return (Data("{\"state\":\"\(state)\"}".utf8),
-                        HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-            }, tokenProvider: { "owner" })
-            let result = try await client.recoverChatAgata()
-            XCTAssertEqual(result.state.rawValue, state)
-        }
-    }
-    func testRecoveryRejectsUnknownStateAndDoesNotRetryOnOldServer() async {
-        for (status, body) in [(200, #"{"state":"unexpected"}"#), (404, #"{"error":"NOT_FOUND"}"#)] {
-            var calls = 0
-            let client = APIClient(transport: { r in
-                calls += 1
-                return (Data(body.utf8),
-                        HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-            }, tokenProvider: { "owner" })
-            do { _ = try await client.recoverChatAgata(); XCTFail("Invalid recovery accepted") }
-            catch {}
-            XCTAssertEqual(calls, 1)
-        }
     }
     private func ticket(_ edits: [String: Any] = [:]) throws -> Data {
         var value: [String: Any] = [

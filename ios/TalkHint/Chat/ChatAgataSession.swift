@@ -153,7 +153,8 @@ final class ChatAgataSession {
                 let state = try await api.chatAgataStatus(ticket.sessionId)
                 guard !closed, validOwner(), !Task.isCancelled else { return }
                 misses = 0; serverPhase = state.orbState
-                if state.budgetExceeded == true { stop(); onEnded?(true); return }
+                // 014: money never stops a conversation that is already running
+                // (`budgetExceeded` is accounting only; the server admits new starts).
                 if state.voiceErrorCode != nil { failed(); return }
                 if state.state == "ended" { stop(); onEnded?(false); return }
                 if state.state != "active" { failed(); return }

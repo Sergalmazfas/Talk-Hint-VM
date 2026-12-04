@@ -3,7 +3,7 @@ import request from "supertest";
 import {afterEach,beforeEach,describe,expect,it,vi} from "vitest";
 vi.mock("../adminWeb",()=>({
   adminWebAccess:(req:any,res:any,next:any)=>{
-    if(req.get("x-fixture-owner")){req.user={id:req.get("x-fixture-owner")};next();}else res.sendStatus(401);
+    if(req.get("x-fixture-owner")){req.user={id:req.get("x-fixture-owner"),email:req.get("x-fixture-owner")==="owner"?"owner@example.invalid":"other@example.invalid"};next();}else res.sendStatus(401);
   },
   adminActionOrigin:(_req:any,_res:any,next:any)=>next(),
 }));
@@ -21,7 +21,7 @@ function setup(approved=false,db=true){
   registerMeetingApi(app,async()=>({store,engine,paidApproved:approved,databaseReady:async()=>db}));
   return {app,store,engine};
 }
-beforeEach(()=>{vi.stubEnv("NODE_ENV","development");vi.stubEnv("REPLIT_DEPLOYMENT","0");});
+beforeEach(()=>{vi.stubEnv("NODE_ENV","development");vi.stubEnv("REPLIT_DEPLOYMENT","0");vi.stubEnv("BENCHMARK_ADMIN_EMAILS","owner@example.invalid");});
 afterEach(()=>vi.unstubAllEnvs());
 describe("meeting admission and owner scope",()=>{
   it("refuses Hint in stage B even with fixture permission for paid translation",async()=>{
@@ -30,12 +30,12 @@ describe("meeting admission and owner scope",()=>{
     expect(r.status).toBe(503);expect(r.body.error).toBe("HINT_STAGE_NOT_ENABLED");
     expect(f.store.create).not.toHaveBeenCalled();expect(f.engine.turn).not.toHaveBeenCalled();
   });
-  it("keeps the actual release closed until owner's separate word",()=>{
-    expect(PAID_LAUNCH_APPROVED).toBe(false);
+  it("enables owner-approved Dev Start, independently blocked in production",()=>{
+    expect(PAID_LAUNCH_APPROVED).toBe(true);
   });
   it("status is unpaid, describes reserve and never creates a meeting",async()=>{
     const f=setup(),r=await request(f.app).get(base+"/status").set("x-fixture-owner","owner");
-    expect(r.body).toMatchObject({paidApproved:false,paidReady:false,meetingCapMicro:15000000,rehearsalCapMicro:10000000});
+    expect(r.body).toMatchObject({paidApproved:false,paidReady:false,meetingCapMicro:40000000,rehearsalCapMicro:10000000,maxSeconds:5400});
     expect(r.body.translationReserveMicro).toBeGreaterThan(1000000);
     expect(f.store.create).not.toHaveBeenCalled();expect(f.engine.turn).not.toHaveBeenCalled();
   });
@@ -82,7 +82,7 @@ describe("meeting admission and owner scope",()=>{
   it("does not stream another owner's meeting or start a provider",async()=>{
     const f=setup(true);
     const r=await request(f.app).post(base+`/sessions/${id}/turn`).set("x-fixture-owner","other").send({});
-    expect(r.status).toBe(503);expect(f.engine.turn).not.toHaveBeenCalled();
+    expect(r.status).toBe(403);expect(f.engine.turn).not.toHaveBeenCalled();
   });
   it("streams actual events and explicit done receipt",async()=>{
     const f=setup(true);

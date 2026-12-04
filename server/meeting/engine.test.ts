@@ -4,6 +4,17 @@ vi.mock("./config",async(original)=>({...await original<any>(),HINT_MODEL:"gpt-4
 import { MeetingEngine,realtimeUpper,textUpper } from "./engine";
 import { decodeAudio,englishDecision,TRANSLATION_RESERVE_MICRO,LANGUAGE_RESERVE_CEIL } from "./config";
 
+it("charges the complete frozen Hint bound on barge-in instead of blocking translation as unknown",async()=>{
+  const controller=new AbortController();
+  const store:any={reserve:vi.fn(async()=>{}),settle:vi.fn(async()=>{})};
+  const chat=vi.fn(async()=>{controller.abort();throw Error("ABORTED");});
+  const engine:any=new MeetingEngine(store,{} as any,chat);
+  await expect(engine.textCall("owner","meeting","meeting:turn:hint","gpt-4o-mini",
+    "fixture","fixture",512,controller.signal,10000)).rejects.toThrow("ABORTED");
+  expect(store.settle).toHaveBeenCalledWith("owner","meeting","meeting:turn:hint",10000,
+    {cancelledHint:true,usageMissing:true,fullReserveCharged:true});
+});
+
 const owner="fixture-owner",id="10000000-0000-4000-8000-000000000001";
 const turnId="10000000-0000-4000-8000-000000000002";
 const usage={input_token_details:{audio_tokens:100,text_tokens:200},output_token_details:{audio_tokens:20,text_tokens:0}};

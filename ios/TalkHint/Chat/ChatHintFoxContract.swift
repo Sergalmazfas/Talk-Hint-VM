@@ -13,12 +13,21 @@ enum ChatHintFoxContract {
     static let clientRevision = 8
     static let socketPath = "/chat-hintfox-stream"
     static let budgetScope = "chat-voice-shared"
+    /// 014: owner decision — the explicit tap starts the voice; the server admits new
+    /// starts against a shared monthly threshold and never stops a running conversation.
+    static let budgetPolicy = "monthly-postpaid-v1"
+    /// 014: capability.reason or HTTP 429 when the monthly threshold refuses a NEW start.
+    static let monthlyLimitCode = "VOICE_MONTHLY_LIMIT_REACHED"
+    /// 014: an older server still wants the spend dialog; the client never fabricates it.
+    static let policyUnsupportedCode = "VOICE_POLICY_UNSUPPORTED"
     static let sampleRate = 24_000
     /// 20 ms of PCM16LE mono 24 kHz.
     static let frameBytes = 960
     static let maxTextFrameBytes = 65_536
-    /// Bounded playback queue: never more than 500 ms of speech waiting.
-    static let playbackLimitBytes = 24_000
+    /// Bounded playback queue: up to 60 s of speech waiting (016). Live sends a reply
+    /// faster than real time, so 500 ms overflowed on production; only a real leak beyond
+    /// 60 s is PLAYBACK_OVERFLOW. Interrupt / playback.reset still flush it at once.
+    static let playbackLimitBytes = 2_880_000
     static let maxTranscriptCharacters = 6_000
     static let stopReasons: Set<String> = ["user", "background", "audio_interruption", "persona_changed"]
 
@@ -74,14 +83,22 @@ struct ChatHintFoxSessionContract: Equatable {
     /// Production: all three present and exact. Dev (008 compatibility): each may be absent,
     /// but when present it must not contradict v1 / development / no pilot.
     func matches(contractVersion version: Any?, environment env: Any?, ownerPilot pilot: Any?) -> Bool {
+        mismatch(contractVersion: version, environment: env, ownerPilot: pilot) == nil
+    }
+
+    /// 015: the same check as `matches`, naming the first field that fails
+    /// ("contractVersion" / "environment" / "ownerPilot"), nil when all three pass.
+    func mismatch(contractVersion version: Any?, environment env: Any?, ownerPilot pilot: Any?) -> String? {
         if isProduction {
-            return ChatHintFoxStrict.int(version) == contractVersion
-                && env as? String == environment
-                && ChatHintFoxStrict.bool(pilot) == true
+            if ChatHintFoxStrict.int(version) != contractVersion { return "contractVersion" }
+            if env as? String != environment { return "environment" }
+            if ChatHintFoxStrict.bool(pilot) != true { return "ownerPilot" }
+            return nil
         }
-        return (version == nil || ChatHintFoxStrict.int(version) == contractVersion)
-            && (env == nil || env as? String == environment)
-            && (pilot == nil || ChatHintFoxStrict.bool(pilot) == false)
+        if !(version == nil || ChatHintFoxStrict.int(version) == contractVersion) { return "contractVersion" }
+        if !(env == nil || env as? String == environment) { return "environment" }
+        if !(pilot == nil || ChatHintFoxStrict.bool(pilot) == false) { return "ownerPilot" }
+        return nil
     }
 }
 
@@ -105,7 +122,26 @@ extension ChatCapabilities.HintFoxVoice {
     /// required revision, production v1, production v2 without a real `ownerPilot:true`,
     /// development v2 → nil: no HintFox API, WS, permission prompt or microphone.
     var sessionContract: ChatHintFoxSessionContract? {
-        guard available, transport == ChatHintFoxContract.transport,
+        available ? announcedContract : nil
+    }
+
+    /// 014: the direct-start policy. Without it (older server: consent required or no
+    /// monthly policy) the tap explains the incompatibility — no network, no microphone,
+    /// never a fabricated `accepted:true`.
+    var supportsDirectStart: Bool {
+        consentRequired == false && budgetPolicy == ChatHintFoxContract.budgetPolicy
+    }
+
+    /// 014: a refreshed capability that refuses only NEW starts for money (monthly limit)
+    /// never stops the conversation already running under the same contract.
+    func keepsRunning(_ contract: ChatHintFoxSessionContract) -> Bool {
+        guard announcedContract == contract else { return false }
+        return available || reason == ChatHintFoxContract.monthlyLimitCode
+    }
+
+    /// The contract described by the fields, regardless of `available`.
+    private var announcedContract: ChatHintFoxSessionContract? {
+        guard transport == ChatHintFoxContract.transport,
               (maxSeconds ?? 300) > 0, (maxSeconds ?? 300) <= 300,
               (idleTimeoutSeconds ?? 30) > 0 else { return nil }
         let dev = ChatHintFoxSessionContract.development, pilot = ChatHintFoxSessionContract.production
@@ -135,47 +171,11 @@ extension ChatCapabilities.HintFoxVoice {
     var supportsV1: Bool { sessionContract == .development }
 }
 
-struct ChatHintFoxBudget: Decodable, Equatable {
-    struct ActiveSession: Decodable, Equatable {
-        enum Persona: String, Decodable { case agata, hintfox }
-        let persona: Persona
-        let sessionId: String
-    }
-    let scope: String
-    let day: String
-    let timeZone: String
-    let limitMicroUsd: Int64
-    let occupiedMicroUsd: Int64
-    let remainingMicroUsd: Int64
-    let revision: String
-    let blockedByUnknown: Bool
-    let activeSession: ActiveSession?
-    var reservedSessionMicroUsd: Int64? = nil
-
-    private enum CodingKeys: String, CodingKey {
-        case scope, day, timeZone, limitMicroUsd, occupiedMicroUsd, remainingMicroUsd, revision,
-             blockedByUnknown, activeSession, reservedSessionMicroUsd
-    }
-
-    var isValid: Bool {
-        scope == ChatHintFoxContract.budgetScope && timeZone == "America/Chicago"
-            && limitMicroUsd >= 0 && occupiedMicroUsd >= 0 && remainingMicroUsd >= 0
-            && ChatHintFoxContract.isRevision(revision)
-            && (activeSession.map { ChatHintFoxContract.isUUID($0.sessionId) } ?? true)
-            && (reservedSessionMicroUsd ?? 0) >= 0
-    }
-
-    static func dollars(_ micro: Int64) -> String {
-        String(format: "$%.2f", Double(micro) / 1_000_000)
-    }
-}
-
-/// Snapshot taken synchronously when the owner accepts the spend, BEFORE any await.
-struct ChatHintFoxConsent: Equatable {
+/// 014: snapshot of ONE explicit tap, taken synchronously before any await. A new tap is
+/// a new request id; nothing here is a spend permission (there is no consent any more).
+struct ChatHintFoxStartRequest: Equatable {
     let persona: ChatVoicePersona
     let conversationId: String
-    let budgetScope: String
-    let budgetRevision: String
     let language: String
     let clientRequestId: UUID
     let generation: Int
@@ -204,7 +204,8 @@ struct ChatHintFoxPrepared: Decodable {
     let maxSeconds: Int
     let idleTimeoutSeconds: Int
     let audio: Audio
-    let budget: ChatHintFoxBudget
+    // 014: a `budget` object in the 201 is informational only and is not read:
+    // money never gates or stops a session on the client.
     /// 009 identity, raw JSON values (checked strictly by type in `validate`).
     var contractVersion: Any? = nil
     var environment: Any? = nil
@@ -212,7 +213,7 @@ struct ChatHintFoxPrepared: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case sessionId, conversationId, state, model, voice, transport, socketPath, connectToken, expiresAt,
-             maxSeconds, idleTimeoutSeconds, audio, budget
+             maxSeconds, idleTimeoutSeconds, audio
     }
 
     /// The 008 fields via JSONDecoder, the 009 identity via JSONSerialization
@@ -232,19 +233,18 @@ struct ChatHintFoxPrepared: Decodable {
         return (object?["sessionId"] as? String).flatMap { ChatHintFoxContract.isUUID($0) ? $0.lowercased() : nil }
     }
 
-    func validate(for consent: ChatHintFoxConsent) throws {
+    func validate(for request: ChatHintFoxStartRequest) throws {
         let iso = ISO8601DateFormatter()
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard ChatHintFoxContract.isUUID(sessionId), conversationId == consent.conversationId,
+        guard ChatHintFoxContract.isUUID(sessionId), conversationId == request.conversationId,
               state == "prepared", model == ChatHintFoxContract.model, voice == ChatHintFoxContract.voice,
               transport == ChatHintFoxContract.transport, socketPath == ChatHintFoxContract.socketPath,
               ChatHintFoxContract.isConnectToken(connectToken),
               expiresAt.hasSuffix("Z"), (iso.date(from: expiresAt) ?? fractional.date(from: expiresAt)) != nil,
               (1...300).contains(maxSeconds), idleTimeoutSeconds > 0,
               audio == Audio(encoding: "pcm16le", sampleRateHz: ChatHintFoxContract.sampleRate, channels: 1, frameMs: 20),
-              budget.scope == consent.budgetScope, budget.isValid,
-              consent.contract.matches(contractVersion: contractVersion, environment: environment,
+              request.contract.matches(contractVersion: contractVersion, environment: environment,
                                        ownerPilot: ownerPilot) else {
             throw ChatHintFoxError.protocolViolation("PREPARE_INVALID")
         }
@@ -266,7 +266,9 @@ enum ChatHintFoxError: Error, Equatable {
     case http(Int, String)
     /// Server WS error frame or a client-side protocol check.
     case server(String)
-    case protocolViolation(String)
+    /// 015: `check` names the exact rule a server frame failed (e.g. `ready.ownerPilot`),
+    /// so a real-device LIVE_PROTOCOL_ERROR is never anonymous. Never carries frame content.
+    case protocolViolation(String, check: String? = nil)
     case permissionDenied
     case audioBusy
     case transportLost
@@ -282,13 +284,22 @@ enum ChatHintFoxError: Error, Equatable {
 
     var code: String {
         switch self {
-        case .http(_, let code), .server(let code), .protocolViolation(let code), .audio(let code): return code
+        case .http(_, let code), .server(let code), .protocolViolation(let code, _), .audio(let code): return code
         case .permissionDenied: return "MICROPHONE_DENIED"
         case .audioBusy: return "AUDIO_BUSY"
         case .transportLost: return "TRANSPORT_LOST"
         case .cancelled: return "CANCELLED"
         }
     }
+
+    /// 015: the protocol check that failed, if this is a protocol violation that names one.
+    var check: String? {
+        if case .protocolViolation(_, let check) = self { return check }
+        return nil
+    }
+
+    /// 015: code as shown on screen: `LIVE_PROTOCOL_ERROR / ready.ownerPilot`.
+    var displayCode: String { check.map { "\(code) / \($0)" } ?? code }
 
     /// Localized key in HintFox.strings. Every failure is explained; none retries.
     var messageKey: String {
@@ -313,10 +324,11 @@ enum ChatHintFoxError: Error, Equatable {
             if case .http(let status, _) = self { http = status } else { http = 0 }
             switch code {
             case "AUDIO_BUSY": return "audioBusy"
-            case "BUDGET_REVISION_CHANGED": return "budgetChanged"
-            case "USAGE_UNRECONCILED", "LIVE_START_UNKNOWN", "SETTLEMENT_UNAVAILABLE": return "unknownSpend"
+            // 014: the only money refusal: a NEW start over the shared monthly threshold.
+            // (A legacy daily-budget code is shown with the same monthly text, never "$5/day".)
+            case ChatHintFoxContract.monthlyLimitCode, "SHARED_VOICE_BUDGET_REACHED": return "monthlyLimit"
+            case ChatHintFoxContract.policyUnsupportedCode: return "policyUnsupported"
             case "REQUEST_ALREADY_USED": return "requestUsed"
-            case "SHARED_VOICE_BUDGET_REACHED": return "budgetReached"
             case "TOKEN_EXPIRED_OR_USED": return "tokenExpired"
             case "CLIENT_UPGRADE_REQUIRED": return "upgradeRequired"
             case "HINTFOX_ACCESS_REVOKED": return "accessRevoked"
@@ -329,7 +341,7 @@ enum ChatHintFoxError: Error, Equatable {
                 switch http {
                 case 426: return "upgradeRequired"
                 case 410: return "tokenExpired"
-                case 429: return "budgetReached"
+                case 429: return "monthlyLimit"
                 case 503: return "disabled"
                 default: return "error"
                 }
@@ -346,10 +358,46 @@ enum ChatHintFoxText {
     /// explanation AND the technical code, so a real-device failure is never anonymous.
     static func ended(_ error: ChatHintFoxError?) -> String {
         guard let error, error != .cancelled else { return get("ended") }
-        return String(format: get("errorCode"), get(error.messageKey), error.code)
+        return String(format: get("errorCode"), get(error.messageKey), error.displayCode)
     }
-    static func budgetSummary(_ budget: ChatHintFoxBudget) -> String {
-        String(format: get("budgetSummary"), ChatHintFoxBudget.dollars(budget.limitMicroUsd),
-               ChatHintFoxBudget.dollars(budget.occupiedMicroUsd), ChatHintFoxBudget.dollars(budget.remainingMicroUsd))
+    /// 014: why a tap could not start, with the code (no network, no microphone happened).
+    static func refused(_ code: String) -> String {
+        ended(.http(0, code))
+    }
+}
+
+/// 015: pure checks of server WS frames. Each returns the name of the FIRST failing rule
+/// (`ready.ownerPilot`, `reset.epoch`, …) or nil. The rules are exactly the 008/009 ones —
+/// this only names them; nothing here is relaxed.
+enum ChatHintFoxFrameCheck {
+    static let frameJSON = "frame.json"
+
+    /// `ready`: only once, after open; 009 identity, session, model, voice, both sample rates.
+    static func ready(_ object: [String: Any], sessionId: String?, contract: ChatHintFoxSessionContract,
+                      alreadyReady: Bool, opened: Bool) -> String? {
+        if alreadyReady { return "ready.duplicate" }
+        if !opened { return "ready.beforeOpen" }
+        if let field = contract.mismatch(contractVersion: object["contractVersion"],
+                                         environment: object["environment"], ownerPilot: object["ownerPilot"]) {
+            return "ready.\(field)"
+        }
+        if sessionId == nil || object["sessionId"] as? String != sessionId { return "ready.sessionId" }
+        if object["model"] as? String != ChatHintFoxContract.model { return "ready.model" }
+        if object["voice"] as? String != ChatHintFoxContract.voice { return "ready.voice" }
+        if object["inputSampleRateHz"] as? Int != ChatHintFoxContract.sampleRate { return "ready.inputRate" }
+        if object["outputSampleRateHz"] as? Int != ChatHintFoxContract.sampleRate { return "ready.outputRate" }
+        return nil
+    }
+
+    /// `playback.reset`: the epoch must be an integer that moves strictly forward.
+    static func reset(_ object: [String: Any], currentEpoch: Int) -> String? {
+        guard let next = object["epoch"] as? Int, next > currentEpoch else { return "reset.epoch" }
+        return nil
+    }
+
+    /// `ended`: must name this session.
+    static func ended(_ object: [String: Any], sessionId: String?) -> String? {
+        guard sessionId != nil, object["sessionId"] as? String == sessionId else { return "ended.sessionId" }
+        return nil
     }
 }

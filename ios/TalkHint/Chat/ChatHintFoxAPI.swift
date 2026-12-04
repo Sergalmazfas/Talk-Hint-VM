@@ -64,41 +64,32 @@ struct ChatHintFoxHTTP {
         }
     }
 
-    func budget() async throws -> ChatHintFoxBudget {
-        let (data, _) = try await send("/api/chat-v1/voice-sessions/budget", method: "GET")
-        guard let budget = try? JSONDecoder().decode(ChatHintFoxBudget.self, from: data), budget.isValid else {
-            throw ChatHintFoxError.protocolViolation("BUDGET_INVALID")
-        }
-        return budget
-    }
-
     /// Strict body from the contract; nothing else (server JSON is strict). The version is
     /// the frozen session snapshot's: 1 for Dev, 2 for the production pilot. Never
-    /// ownerPilot, environment, model/voice or a client budget.
-    static func prepareBody(_ consent: ChatHintFoxConsent) -> [String: Any] {
-        ["clientRequestId": consent.clientRequestId.uuidString.lowercased(),
-         "contractVersion": consent.contract.contractVersion,
-         "language": consent.language,
-         "consent": ["accepted": true, "budgetScope": consent.budgetScope,
-                     "budgetRevision": consent.budgetRevision]]
+    /// ownerPilot, environment, model/voice, a client budget — and since 014 never
+    /// `consent`: the explicit tap is the start, money is the server's monthly admission.
+    static func prepareBody(_ request: ChatHintFoxStartRequest) -> [String: Any] {
+        ["clientRequestId": request.clientRequestId.uuidString.lowercased(),
+         "contractVersion": request.contract.contractVersion,
+         "language": request.language]
     }
 
     /// `X-TalkHint-Voice-Revision`: 9 for production, 8 for Dev — same snapshot as the body.
-    static func prepareHeaders(_ consent: ChatHintFoxConsent) -> [String: String] {
-        ["X-TalkHint-Voice-Revision": String(consent.contract.clientRevision)]
+    static func prepareHeaders(_ request: ChatHintFoxStartRequest) -> [String: String] {
+        ["X-TalkHint-Voice-Revision": String(request.contract.clientRevision)]
     }
 
-    func prepare(_ consent: ChatHintFoxConsent) async throws -> ChatHintFoxPrepared {
-        guard ChatHintFoxContract.isUUID(consent.conversationId) || APIClient.validAgataComponent(consent.conversationId) else {
+    func prepare(_ request: ChatHintFoxStartRequest) async throws -> ChatHintFoxPrepared {
+        guard ChatHintFoxContract.isUUID(request.conversationId) || APIClient.validAgataComponent(request.conversationId) else {
             throw ChatHintFoxError.protocolViolation("CONVERSATION_INVALID")
         }
-        let (data, status) = try await send("/api/chat-v1/conversations/\(consent.conversationId)/hintfox/sessions",
-            method: "POST", body: Self.prepareBody(consent), headers: Self.prepareHeaders(consent))
+        let (data, status) = try await send("/api/chat-v1/conversations/\(request.conversationId)/hintfox/sessions",
+            method: "POST", body: Self.prepareBody(request), headers: Self.prepareHeaders(request))
         guard status == 201, let prepared = ChatHintFoxPrepared.decode(data) else {
             throw ChatHintFoxPrepareRejected(sessionId: status == 201 ? ChatHintFoxPrepared.sessionId(in: data) : nil)
         }
         do {
-            try prepared.validate(for: consent)
+            try prepared.validate(for: request)
         } catch {
             // Wrong environment/pilot/version/identity: never connect, but the server did
             // prepare (and reserve) a session — hand its id back so it is stopped.

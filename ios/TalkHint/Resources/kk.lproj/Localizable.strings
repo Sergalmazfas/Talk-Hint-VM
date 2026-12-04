@@ -755,6 +755,7 @@
 "secretary.live.source.connected" = "Twilio көзі %@ арқылы қосылды. Сервер тректерді қабылдады (бұл дыбыстың естілгенін дәлелдемейді): Қонақ %@; Secretary %@. Қолданба тек оқуға арналған feed-ке қайта жазылады, көзді ешқашан іске қоспайды.";
 "secretary.live.source.unavailable" = "Бақылау аудиосы ажыратылған. Бұл қоңыраудың аяқталғанын білдірмейді. Мәтін және аяқтау батырмасы қолжетімді; қайталау тек бақылауды қайта қосады.";
 "secretary.live.source.unknown" = "Twilio көзінің күйі не мүмкіндігі белгісіз. Қолданба оны іске қоса немесе қайта жасай алмайды. Аяқтау батырмасы қолжетімді.";
+"secretary.live.result.no_answer" = "Жауап бермеді";
 "secretary.live.source.received" = "қабылданды";
 "secretary.live.source.not_received" = "қабылданбады";
 "secretary.live.source.receipt_unknown" = "белгісіз";

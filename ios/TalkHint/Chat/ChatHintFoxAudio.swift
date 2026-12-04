@@ -119,7 +119,7 @@ final class ChatHintFoxCapturePermit: @unchecked Sendable {
     func revoke() { lock.lock(); valid = false; lock.unlock() }
 }
 
-/// Bounded (≤ 500 ms) playback queue pulled by the real render callback.
+/// Bounded (≤ 60 s) playback queue pulled by the real render callback.
 /// Records the first non-zero rendered sample after `arm()` on the monotonic clock.
 final class ChatHintFoxPlaybackBuffer: @unchecked Sendable {
     let capacity: Int

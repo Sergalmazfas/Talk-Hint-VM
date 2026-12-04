@@ -12,7 +12,7 @@
 <body>
   <header class="top">
     <a class="brand" href="/admin">TalkHint</a><span class="divider"></span>
-    <h1>Встреча</h1><span class="badge">Dev · preflight</span>
+    <h1>Встреча</h1><span class="badge" id="modeBadge">Dev · preflight</span>
     <span id="status" role="status" aria-live="polite">Звук выключен</span>
     <button id="swap" class="subtle">⇄ Поменять местами</button>
   </header>
@@ -38,7 +38,7 @@
         <div class="bus">
           <span class="eyebrow">ШИНА 1 · МОЯ РЕЧЬ → ВИДЕОЗВОНОК</span>
           <h3>Мой микрофон <span>→ BlackHole 2ch</span></h3>
-          <p>Микрофон работает только на индикатор. Выход закрыт: исходная речь не проходит.</p>
+          <p id="ownerRouteDescription">Микрофон работает только на индикатор. Выход закрыт: исходная речь не проходит.</p>
           <label for="ownerLevel">Мой микрофон</label>
           <meter id="ownerLevel" min="0" max="1" value="0">0</meter>
           <div class="route-status"><span class="dot muted"></span><span id="ownerGate">Выход в видеозвонок закрыт</span></div>
@@ -81,12 +81,19 @@
     </div>
     <section class="panel meeting-controls">
       <h2>Перевод и Hint</h2>
+      <p>Говорите короткими фразами до 14 секунд. Проверьте крупный EN-текст:
+        числа, даты, сроки, имена и адреса прозвучат только после Enter.
+        Esc — отменить. Подсказки Hint не озвучиваются.</p>
+      <p>Держите эту вкладку и Replit открытыми, Mac — на питании, без сна.
+        Dev не гарантирует непрерывную работу. При сбое выключите микрофон Zoom;
+        старое аудио автоматически не повторяется.</p>
       <p id="paidReadiness" role="status">Проверяю доступность бюджета. Платный запуск автоматически не выполняется.</p>
       <div class="device-grid">
-        <label>Бюджет<select id="meetingMode"><option value="meeting">Встреча · до 60 мин / $15</option><option value="rehearsal">Репетиция · общий лимит $10</option></select></label>
+        <label>Бюджет<select id="meetingMode"><option value="meeting">Встреча · до 90 мин / $40</option><option value="rehearsal">Репетиция · общий лимит $10</option></select></label>
         <label class="check"><input id="autoLanguage" type="checkbox" checked> Авто: RU → перевод, EN → оригинал после буфера</label>
         <label class="check"><input id="guestVoice" type="checkbox"> Озвучивать RU-перевод собеседника только мне</label>
         <label class="check"><input id="hintEnabled" type="checkbox" disabled> Подсказки Hint</label>
+        <label class="check"><input id="reviewAll" type="checkbox"> Проверять каждую мою фразу перед озвучкой (рекомендуется для важных разговоров)</label>
       </div>
       <label class="goal-label">Цель разговора (необязательно)<textarea id="meetingGoal" rows="2" maxlength="800" placeholder="Что хотите обсудить или выяснить"></textarea></label>
       <details class="tariffs"><summary>Тарифы и резерв до платного запроса</summary><div id="tariffs"></div></details>

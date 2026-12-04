@@ -55,7 +55,15 @@ export class MeetingEngine {
       const raw=result.choices?.[0]?.message?.content;
       if(typeof raw!=="string"||raw.length>12000||result.choices?.[0]?.finish_reason!=="stop")throw Error("MEETING_TEXT_INVALID");
       return raw;
-    } catch(e) {if(!settled)await this.store.settle(owner,id,key,null);throw e;}
+    } catch(e) {
+      // A superseded Hint is deliberately aborted by the browser. Its exact
+      // usage may be unavailable, but the frozen input/output bound remains
+      // occupied IN FULL. Do not turn ordinary barge-in into a meeting outage.
+      if(!settled)await this.store.settle(owner,id,key,
+        key.endsWith(":hint")&&signal.aborted?ceiling:null,
+        key.endsWith(":hint")&&signal.aborted?{cancelledHint:true,usageMissing:true,fullReserveCharged:true}:{});
+      throw e;
+    }
   }
   private async classify(owner:string,id:string,key:string,text:string,signal:AbortSignal) {
     const raw=await this.textCall(owner,id,key,LANGUAGE_MODEL,

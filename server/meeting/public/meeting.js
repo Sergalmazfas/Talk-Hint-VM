@@ -5,7 +5,14 @@ let readiness=null,meeting=null,pendingStart=false,startEpoch=0,runEpoch=0,pause
 let captures=[],players=[],inflight=new Set(),pollTimer=null,deadlineTimer=null;
 let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false,routeEpoch=0;
 let approvals=new Set();
+const consumedApprovalKeys=new WeakSet();
 let hintController=null;
+// Keep short fragments during provider latency; never silently lose the second
+// sentence. Audio remains only in memory; pause/end/device changes clear it.
+const queuedTurns={owner:[],guest:[]};
+function clearQueued(speaker){
+  for(const lane of speaker?[speaker]:["owner","guest"])queuedTurns[lane]=[];
+}
 function hideHint(){
   hintController?.abort();hintController=null;
   latestGuest=null;
@@ -56,7 +63,7 @@ function afterPreviewPaint(fn){
     window.requestAnimationFrame(()=>window.requestAnimationFrame(fn));
   }else setTimeout(fn,0); // offline tests; real browser uses two paint frames
 }
-const controls=["meetingMode","autoLanguage","guestVoice","hintEnabled","meetingGoal","meetingConsent"];
+const controls=["meetingMode","autoLanguage","guestVoice","hintEnabled","reviewAll","meetingGoal","meetingConsent"];
 const freeTitle=$("modeTitle").textContent,freeDescription=$("modeDescription").textContent;
 const notice=t=>{$("meetingNotice").textContent=t;};
 const stat=t=>{$("status").textContent=t;};
@@ -75,8 +82,8 @@ async function request(path,body,signal){
 async function readinessCheck(){
   try{
     readiness=await request("/status");
-    $("paidReadiness").textContent=readiness.reason||"Бюджет доступен. Start требует вашего подтверждения.";
-    $("hintEnabled").checked=false;
+    $("paidReadiness").textContent=readiness.reason||"Start разрешён владельцу в Dev: до 90 минут / $40. Проверьте устройства и тарифы.";
+    $("hintEnabled").checked=!!readiness.hintStageEnabled&&!!readiness.hintTariffReady;
     const t=readiness.tariffs;
     $("tariffs").replaceChildren();
     for(const [key,label] of [["realtime","Realtime"],["transcription","STT"],["language","Определение языка"]]){
@@ -102,7 +109,7 @@ async function history(){
     $("pastMeetings").replaceChildren(new Option("Выберите встречу",""));
     for(const row of data.sessions){
       const option=new Option(`${row.mode==="rehearsal"?"Репетиция":"Встреча"} · ${new Date(row.created_at).toLocaleString()} · ${row.status}`,row.id);
-      option.dataset.active=String(row.status==="active");$("pastMeetings").add(option);
+      option.dataset.active=String(row.status!=="ended");$("pastMeetings").add(option);
     }
     $("pastExport").disabled=true;$("pastEnd").disabled=true;
   }catch{$("pastMeetings").replaceChildren(new Option("Журнал недоступен",""));}
@@ -119,8 +126,8 @@ function bubble(speaker){
   if(!approvals.size)$("transcript").scrollTop=$("transcript").scrollHeight;
   return {b,source,target,delivery,stop};
 }
-function stopPlayers(speaker){
-  if(!speaker||speaker==="owner")clearApprovals();
+function stopPlayers(speaker,cancelApprovals=true){
+  if(cancelApprovals&&(!speaker||speaker==="owner"))clearApprovals();
   for(const p of [...players])if(!speaker||p.speaker===speaker)p.cancel();
 }
 async function receipt(id,turnId,speaker,delivery,speechEnd,outputStarted=null){
@@ -129,7 +136,7 @@ async function receipt(id,turnId,speaker,delivery,speechEnd,outputStarted=null){
       latencyMs:outputStarted===null?null:Math.max(0,outputStarted-speechEnd)});
   }catch{
     notice("Не удалось сохранить квитанцию вывода. Новые AI-запросы остановлены, расход нужно проверить.");
-    ++startEpoch;connectionHealthy=false;stopPlayers();
+    ++startEpoch;connectionHealthy=false;stat("AI остановлен · квитанция недоступна");stopPlayers();
   }
 }
 function play(samples,ctx,speaker,ui,turnId,speechEnd,id){
@@ -153,7 +160,7 @@ function play(samples,ctx,speaker,ui,turnId,speechEnd,id){
   source.onended=()=>{
     if(finished)return;finished=true;remove();
     ui.delivery.textContent=speaker==="owner"?"Выведено в BlackHole · слышимость у собеседника не подтверждена":"Выведено в наушники";
-    void receipt(id,turnId,speaker,"completed",speechEnd,outputStarted);stat("Слушаю");
+    void receipt(id,turnId,speaker,"completed",speechEnd,outputStarted);stat(connectionHealthy?"Слушаю":"AI остановлен");
   };
   players.push(player);source.start(when);
   ui.stop.onclick=()=>{stopPlayers("owner");};
@@ -172,10 +179,13 @@ function encode(samples){
   for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return btoa(s);
 }
-async function turn(speaker,samples,speechEnd){
+async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
   if(!meeting||!connectionHealthy||audioBuses()?.checkingDevices||(speaker==="owner"&&paused))return;
-  if(inflight.has(speaker)){notice("Предыдущая реплика ещё обрабатывается. Повторите после ответа.");return;}
-  const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,ownerGeneration=startEpoch,routingGeneration=routeEpoch;
+  if(inflight.has(speaker)){
+    if(queuedTurns[speaker].length>=3){notice("Очередь заполнена. Дождитесь перевода и повторите последнюю фразу.");return;}
+    queuedTurns[speaker].push({samples,speechEnd,ownerGeneration});return;
+  }
+  const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,routingGeneration=routeEpoch;
   if(speaker==="guest"){hideHint();latestGuest=turnId;}
   else hideHint();
   inflight.add(speaker);
@@ -219,29 +229,36 @@ async function turn(speaker,samples,speechEnd){
             catch(e){connectionHealthy=false;ui.delivery.textContent="Вывод отменён";notice(e.message);
               stopPlayers();void receipt(id,turnId,speaker,"cancelled",speechEnd);}
           };
-          if(needsApproval(sourceText,english,ev.requiresApproval)){
-            clearApprovals();
+          if(meeting.config.reviewAll||needsApproval(sourceText,english,ev.requiresApproval)||approvals.size>0){
             const yes=elem("button","Enter — озвучить"),no=elem("button","Esc — отменить");
-            ui.b.append(yes,no);ui.delivery.textContent="Проверьте EN: числа, даты, сроки, имена и адреса. Жду Enter.";
+            ui.b.append(yes,no);ui.delivery.textContent=meeting.config.reviewAll?
+              "Проверка каждой фразы включена. Проверьте распознанное и EN. Жду Enter.":
+              "Проверьте EN: числа, даты, сроки, имена и адреса. Жду Enter.";
             let active=true;
             const finish=()=>{
               if(!active)return false;active=false;approvals.delete(approval);
-              document.removeEventListener("keydown",key);yes.remove();no.remove();return true;
+              document.removeEventListener("keydown",key);yes.remove();no.remove();
+              [...approvals][0]?.focus();return true;
             };
-            const approval={cancel(){if(!finish())return;discarded=true;
+            const approval={focus(){yes.scrollIntoView?.({block:"nearest"});yes.focus({preventScroll:true});},cancel(){if(!finish())return;discarded=true;
               ui.delivery.textContent="Отменено. Скажите заново.";void receipt(id,turnId,speaker,"cancelled",speechEnd);}};
             const key=e=>{
+              if(consumedApprovalKeys.has(e)||[...approvals][0]!==approval)return;
               if(e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
-              if(e.key==="Escape"){e.preventDefault();approval.cancel();}
+              if(e.key==="Escape"){consumedApprovalKeys.add(e);e.preventDefault();approval.cancel();}
               if(e.key==="Enter"){
                 if(e.target!==yes&&/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target?.tagName||""))return;
-                e.preventDefault();yes.click();
+                consumedApprovalKeys.add(e);e.preventDefault();yes.click();
               }
             };
-            yes.onclick=()=>{if(finish())afterPreviewPaint(speak);};
+            yes.onclick=()=>{
+              if([...approvals][0]!==approval){notice("Сначала подтвердите или отмените предыдущую фразу.");return;}
+              if(players.some(p=>p.speaker==="owner")){notice("Дождитесь окончания предыдущей озвучки или нажмите её «Стоп».");return;}
+              if(finish())afterPreviewPaint(speak);
+            };
             no.onclick=()=>approval.cancel();
             approvals.add(approval);document.addEventListener("keydown",key);
-            ui.b.scrollIntoView?.({block:"nearest"});yes.focus({preventScroll:true});
+            if(approvals.size===1)approval.focus();
             ui.stop.onclick=()=>approval.cancel();
           }else afterPreviewPaint(speak);
         }else if(meeting.config.guestVoice){
@@ -262,8 +279,17 @@ async function turn(speaker,samples,speechEnd){
     if(line.trim())throw Error("Неполный ответ. Расход необходимо проверить.");
     if(!sawDone)throw Error("Связь прервалась до квитанции. Новых платных запросов нет до проверки расхода.");
   }catch(e){
-    if(current()){ui.delivery.textContent="Ошибка · вывод не подтверждён";notice(e.message);connectionHealthy=false;stopPlayers();}
-  }finally{controllers.delete(controller);inflight.delete(speaker);}
+    if(current()){ui.delivery.textContent="Ошибка · вывод не подтверждён";notice(e.message);connectionHealthy=false;stat("AI остановлен · ошибка");stopPlayers();}
+  }finally{
+    controllers.delete(controller);
+    if(current()){
+      inflight.delete(speaker);
+      if(connectionHealthy){
+        const next=queuedTurns[speaker].shift();
+        if(next)void turn(speaker,next.samples,next.speechEnd,next.ownerGeneration);
+      }else clearQueued(speaker);
+    }
+  }
 }
 function capture(source,ctx,speaker){
   const worklet=new AudioWorkletNode(ctx,"meeting-capture");
@@ -282,7 +308,7 @@ function capture(source,ctx,speaker){
     const now=performance.now(),voiced=rms>.012;
     if(voiced){
       if(!speaking){hideHint();speaking=true;pieces=prefix;prefix=[];count=pieces.reduce((s,x)=>s+x.length,0);
-        if(speaker==="owner"){++startEpoch;$("liveHint").classList.add("dimmed");stopPlayers("owner");}
+        if(speaker==="owner"){$("liveHint").classList.add("dimmed");stopPlayers("owner",false);}
         else stat("Говорит собеседник");
       }
       lastVoice=now;
@@ -317,16 +343,16 @@ async function poll(){
     if(meeting?.id!==id)return;
     recovery=0;connectionHealthy=state.status==="active";
     $("meetingBudget").textContent=`Верхняя оценка: ${money(state.settled_micro_usd)} · резерв: ${money(state.reserved_micro_usd)} · лимит ${money(state.budget_limit_micro_usd)}. Это не счёт провайдера.`;
-    if(!connectionHealthy){notice("Встреча остановлена или расход неизвестен. Новые платные операции запрещены.");stopPlayers("owner");return;}
+    if(!connectionHealthy){stat("AI остановлен");notice("Встреча остановлена или расход неизвестен. Новые платные операции запрещены.");stopPlayers("owner");return;}
     const left=Number(state.budget_limit_micro_usd)-Number(state.settled_micro_usd)-Number(state.reserved_micro_usd);
     if(left<readiness.translationReserveMicro+readiness.languageReserveMicro){
       notice("Недостаточно резерва для следующей реплики. AI не запускает её; оригинал собеседника остаётся доступен.");
-      connectionHealthy=false;
+      connectionHealthy=false;stat("AI остановлен · бюджет");
     }
     pollTimer=setTimeout(poll,1500);
   }catch{
     if(meeting?.id!==id)return;
-    ++startEpoch;connectionHealthy=false;stopPlayers("owner");
+    ++startEpoch;connectionHealthy=false;stat("AI остановлен · нет связи");stopPlayers("owner");
     if(recovery<3){const delay=[1000,2000,4000][recovery++];notice(`Связь с бюджетом потеряна. Проверка ${recovery}/3, без повтора аудио.`);pollTimer=setTimeout(poll,delay);}
     else notice("Связь не восстановлена за три попытки. AI остановлен. Ручное решение после проверки расхода.");
   }
@@ -338,11 +364,13 @@ async function startMeeting(){
   if(buses.checkingDevices){notice("Подождите завершения проверки выбранных устройств.");return;}
   // Immutable consent/config snapshot BEFORE any asynchronous work.
   const config=Object.freeze({mode:$("meetingMode").value,auto:$("autoLanguage").checked,
-    guestVoice:$("guestVoice").checked,hints:!!readiness.hintStageEnabled&&$("hintEnabled").checked,goal:$("meetingGoal").value,
+    guestVoice:$("guestVoice").checked,hints:!!readiness.hintStageEnabled&&$("hintEnabled").checked,
+    reviewAll:$("reviewAll").checked,goal:$("meetingGoal").value,
     consent:$("meetingConsent").checked,reconnectConsent:true,configurationId:readiness.configurationId});
   if(!config.consent)return;
-  const cap=config.mode==="rehearsal"?10:15;
-  if(!confirm(`Платная обработка OpenAI. До 60 минут, лимит $${cap}. Резерв каждой реплики до ${money(readiness.translationReserveMicro+readiness.languageReserveMicro)}. Тарифы показаны выше. Текст сохраняется в Dev, аудио нет. Автоязык: ${config.auto?"включён":"всё RU→EN"}. RU-озвучка собеседника: ${config.guestVoice?"включена":"выключена"}. Начать?`))return;
+  const cap=Number(config.mode==="rehearsal"?readiness.rehearsalCapMicro:readiness.meetingCapMicro)/1e6;
+  const seconds=readiness.maxSeconds||5400,minutes=seconds/60;
+  if(!confirm(`Платная обработка OpenAI. До ${minutes} минут, лимит $${cap}. Резерв каждой реплики до ${money(readiness.translationReserveMicro+readiness.languageReserveMicro)}. Тарифы показаны выше. Текст сохраняется в Dev, аудио нет. Автоязык: ${config.auto?"включён":"всё RU→EN"}. Проверять каждую мою фразу: ${config.reviewAll?"да":"нет, чувствительные данные — всегда"}. RU-озвучка собеседника: ${config.guestVoice?"включена":"выключена"}. Начать?`))return;
   const token=++startEpoch;pendingStart=true;refreshButtons();notice("");
   try{
     await Promise.all([buses.zoom.audioWorklet.addModule("/admin/meeting/capture-worklet.js"),
@@ -352,13 +380,16 @@ async function startMeeting(){
     if(startEpoch!==token||audioBuses()!==buses){await request(`/sessions/${created.id}/end`,{});return;}
     meeting=created;++runEpoch;connectionHealthy=true;paused=false;latestGuest=null;recovery=0;
     $("modeTitle").textContent="Встреча · платная обработка OpenAI";
-    $("modeDescription").textContent=`До 60 минут / $${cap}. Оба направления и Hint — в одном бюджете. Аудио не сохраняется, текст — в Dev.`;
+    $("modeBadge").textContent="Dev · перевод"+(config.hints?" + Hint":"");
+    $("ownerRouteDescription").textContent="Исходная речь не проходит в видеозвонок. Выводится только проверенный английский после языкового шлюза и необходимого Enter.";
+    $("ownerGate").textContent="Русский оригинал закрыт · только проверенный EN";
+    $("modeDescription").textContent=`До ${minutes} минут / $${cap}. Оба направления и Hint — в одном бюджете. Аудио не сохраняется, текст — в Dev.`;
     $("paidLock").textContent=`AI включён · лимит $${cap}`;
     capture(buses.ownerSource,buses.zoom,"owner");capture(buses.guestStereo,buses.headphones,"guest");
     $("liveHint").hidden=false;document.querySelector(".empty").hidden=true;$("export").disabled=false;
     $("export").dataset.meetingId=created.id;
     stat("Слушаю");void poll();
-    deadlineTimer=setTimeout(()=>{notice("Лимит 60 минут. Встреча завершена.");void endMeeting();},Math.max(0,3600000-(Date.now()-Date.parse(created.created_at))));
+    deadlineTimer=setTimeout(()=>{notice(`Лимит ${minutes} минут. Встреча завершена.`);void endMeeting();},Math.max(0,(created.max_duration_seconds||seconds)*1000-(Date.now()-Date.parse(created.created_at))));
   }catch(e){notice(e.message);if(meeting)await endMeeting();}
   finally{pendingStart=false;refreshButtons();}
 }
@@ -367,8 +398,11 @@ async function endMeeting(){
   const previous=meeting;meeting=null;pendingStart=false;connectionHealthy=false;
   closeCaptures();stopPlayers();clearTimeout(pollTimer);clearTimeout(deadlineTimer);
   $("modeTitle").textContent=freeTitle;$("modeDescription").textContent=freeDescription;
+  $("modeBadge").textContent="Dev · preflight";
+  $("ownerRouteDescription").textContent="Микрофон работает только на индикатор. Выход закрыт: исходная речь не проходит.";
+  $("ownerGate").textContent="Выход в видеозвонок закрыт";
   $("paidLock").textContent=readiness?.paidReady?"AI выключен":"Платный Start заблокирован · AI не подключён";
-  for(const c of controllers)c.abort();controllers.clear();inflight.clear();
+  clearQueued();for(const c of controllers)c.abort();controllers.clear();inflight.clear();
   refreshButtons();stat("Разговор завершён");
   if(previous)try{await request(`/sessions/${previous.id}/end`,{});}
   catch{notice("Не удалось подтвердить завершение на сервере. Не начинайте новую встречу до проверки расхода.");}
@@ -395,12 +429,13 @@ $("export").addEventListener("click",()=>{const id=$("export").dataset.meetingId
 document.addEventListener("meeting-audio-off",()=>void endMeeting());
 document.addEventListener("meeting-audio-recheck",()=>{
   hideHint();
-  ++routeEpoch;++startEpoch;stopPlayers();
+  clearQueued();++routeEpoch;++startEpoch;stopPlayers();
   for(const c of captures)c.reset();
 });
 document.addEventListener("meeting-pause",ev=>{
   paused=ev.detail;
-  if(paused){hideHint();++startEpoch;stopPlayers("owner");for(const c of captures)if(c.source===audioBuses()?.ownerSource)c.reset();}
+  if(paused){hideHint();clearQueued("owner");++startEpoch;stopPlayers("owner");for(const c of captures)if(c.source===audioBuses()?.ownerSource)c.reset();}
+  void Promise.resolve().then(()=>{if(meeting)stat(paused?"Пауза · мой выход закрыт":connectionHealthy?"Слушаю":"AI остановлен");});
 });
 window.addEventListener("pagehide",()=>void endMeeting());
 void readinessCheck();

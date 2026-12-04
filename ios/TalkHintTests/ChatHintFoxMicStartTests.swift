@@ -18,7 +18,6 @@ final class ChatHintFoxMicStartTests: XCTestCase {
         let voice: ChatHintFoxInlineVoice
         var statuses: [String?] = []
         var ended: [ChatHintFoxError?] = []
-        var consent: (() -> Void)?
         init(_ voice: ChatHintFoxInlineVoice) { self.voice = voice }
     }
 
@@ -43,11 +42,8 @@ final class ChatHintFoxMicStartTests: XCTestCase {
         let box = Box(ChatHintFoxInlineVoice(deps: harness.deps))
         box.voice.onStatus = { box.statuses.append($0) }
         box.voice.onEnded = { box.ended.append($0) }
-        box.voice.onConsentRequest = { _, _, accept in box.consent = accept }
-        box.voice.tap(conversationId: HintFoxFixture.conversation, contract: .production, maxSeconds: 300,
+        box.voice.tap(conversationId: HintFoxFixture.conversation, contract: .production,
                       valid: { true })
-        await settle(until: { box.consent != nil })
-        try XCTUnwrap(box.consent, "\(box.statuses)")()
         await settle(until: { !harness.sockets.isEmpty || !box.ended.isEmpty })
         return box
     }

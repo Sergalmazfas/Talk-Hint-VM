@@ -63,6 +63,69 @@ afterEach(()=>{
   vi.useRealTimers();vi.restoreAllMocks();
 });
 describe("actual meeting UI script, offline only",()=>{
+  it("optionally holds even neutral speech for review without changing the default",async()=>{
+    const f=fixture();await flush();f.api.setMeeting({...meeting,config:{...meeting.config,reviewAll:true}});
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:"Спасибо."},{type:"translation",decision:"translation",text:"Thank you.",
+        audio:btoa(String.fromCharCode(100,10,100,10)),requiresApproval:false},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    expect(f.buffers).toHaveLength(0);
+    expect($("transcript").textContent).toContain("Проверка каждой фразы включена");
+    f.api.stopPlayers();
+  });
+  it("retains both sensitive fragments and one Enter confirms only the first",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let n=0;
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:++n===1?"Меня зовут Анна.":"Адвоката зовут Сара."},
+      {type:"translation",decision:"translation",text:n===1?"My name is Anna.":"My lawyer is Sarah.",
+        audio:btoa(String.fromCharCode(100,10,100,10)),requiresApproval:true},
+      {type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    await f.api.turn("owner",new Float32Array([.2]),700);
+    expect([...$("transcript").querySelectorAll("button")].filter(b=>b.textContent==="Enter — озвучить")).toHaveLength(2);
+    expect(f.buffers).toHaveLength(0);
+    document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",cancelable:true}));
+    await new Promise(r=>setTimeout(r,5));
+    expect(f.buffers).toHaveLength(1);
+    expect([...$("transcript").querySelectorAll("button")].filter(b=>b.textContent==="Enter — озвучить")).toHaveLength(1);
+    f.api.stopPlayers();
+  });
+  it("queues the second captured fragment instead of dropping it while the provider is busy",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let resolveFirst:(r:Response)=>void=()=>{};
+    let calls=0;
+    f.net.mockImplementation(async(path:string)=>{
+      if(path.endsWith("/turn")){
+        if(++calls===1)return new Promise<Response>(r=>{resolveFirst=r;});
+        return ndjson([{type:"source",text:"Second sentence."},{type:"done"}]);
+      }
+      return response({saved:true});
+    });
+    const first=f.api.turn("guest",new Float32Array([.1]),500);
+    await flush();
+    await f.api.turn("guest",new Float32Array([.2]),700);
+    expect(calls).toBe(1);
+    resolveFirst(ndjson([{type:"source",text:"First sentence."},{type:"done"}]));
+    await first;await flush();
+    expect(calls).toBe(2);
+    expect($("transcript").textContent).toContain("First sentence.");
+    expect($("transcript").textContent).toContain("Second sentence.");
+  });
+  it("does not drain queued owner speech after Pause",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let resolveFirst:(r:Response)=>void=()=>{};
+    let calls=0;
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")
+      ? (++calls,new Promise<Response>(r=>{resolveFirst=r;})):response({saved:true}));
+    const first=f.api.turn("owner",new Float32Array([.1]),500);
+    await flush();await f.api.turn("owner",new Float32Array([.2]),700);
+    document.dispatchEvent(new CustomEvent("meeting-pause",{detail:true}));
+    resolveFirst(ndjson([{type:"done"}]));
+    await first;await flush();expect(calls).toBe(1);
+  });
   it("requests Hint on source before the RU translation stream is allowed to finish",async()=>{
     const f=fixture();await flush();f.api.setMeeting({...meeting,config:{hints:true,guestVoice:false}});
     let finish=()=>{};

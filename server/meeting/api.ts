@@ -11,6 +11,7 @@ const dev=()=>process.env.NODE_ENV==="development"&&process.env.REPLIT_DEPLOYMEN
 export function registerMeetingApi(app:Express,resolve:()=>Promise<Dependencies>=devDependencies){
   const base="/api/admin/meeting";
   app.use(base,(_req,res,next)=>dev()?next():res.sendStatus(404),adminWebAccess,adminActionOrigin);
+  app.use(base,(req,res,next)=>isChatVoiceOwner(req.user?.email)?next():res.status(403).json({error:"MEETING_OWNER_ONLY"}));
   const wrap=(fn:(req:Request,res:Response,d:Dependencies)=>Promise<unknown>)=>async(req:Request,res:Response)=>{
     try { await fn(req,res,await resolve()); }
     catch(e) {if(!res.headersSent)res.status(503).json({error:publicError(e)});else res.end();}
@@ -43,6 +44,7 @@ export function registerMeetingApi(app:Express,resolve:()=>Promise<Dependencies>
     if(b.hints&&!MEETING_HINT_ENABLED)throw Error("HINT_STAGE_NOT_ENABLED");
     if(b.hints&&!(await import("./engine")).hintTariffReady())throw Error("HINT_TARIFF_UNCONFIRMED");
     const config={mode:b.mode,auto:b.auto,guestVoice:b.guestVoice,hints:b.hints,goal:b.goal,
+      reviewAll:b.reviewAll===true,
       hintModel:HINT_MODEL,tariffs:TARIFFS,configurationId:CONFIGURATION_ID};
     res.status(201).json(await d.store.create(owner(req),config,{checked:true,
       reconnect:true,textOnly:true,noAudioRetention:true,tariffs:TARIFFS}));

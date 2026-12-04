@@ -14,7 +14,9 @@ enum HintFoxFixture {
                            contractVersion: Int = 1, transport: String = "talkhint-live-ws") -> [String: Any] {
         ["available": available, "contractVersion": contractVersion, "transport": transport,
          "model": "gpt-live-1.1", "voice": "marin", "maxSeconds": 300, "idleTimeoutSeconds": 30,
-         "environment": environment, "budgetScope": "chat-voice-shared", "clientRevisionRequired": 8]
+         "environment": environment, "budgetScope": "chat-voice-shared", "clientRevisionRequired": 8,
+         // 014: direct start under the shared monthly postpaid policy.
+         "consentRequired": false, "budgetPolicy": "monthly-postpaid-v1"]
     }
 
     static func budget(remaining: Int64 = 5_000_000, occupied: Int64 = 0, unknown: Bool = false,

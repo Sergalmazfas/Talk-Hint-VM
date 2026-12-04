@@ -22,14 +22,14 @@ describe.skipIf(process.env.MEETING_PG_TEST!=="1")("real Dev meeting ledger",()=
   it("verifies every meeting column and idempotency constraint in real PostgreSQL",async()=>{
     expect(await meetingSchemaReady(pool)).toBe(true);
   });
-  it("serializes simultaneous reserves so they cannot exceed $15",async()=>{
+  it("serializes simultaneous reserves so they cannot exceed $40",async()=>{
     const owner=identity(),m=await create(owner);
     const result=await Promise.allSettled([
-      store.reserve(owner,m.id,m.id+":a","fixture",8000000),
-      store.reserve(owner,m.id,m.id+":b","fixture",8000000),
+      store.reserve(owner,m.id,m.id+":a","fixture",25000000),
+      store.reserve(owner,m.id,m.id+":b","fixture",25000000),
     ]);
     expect(result.filter(r=>r.status==="fulfilled")).toHaveLength(1);
-    expect(Number((await store.get(owner,m.id)).reserved_micro_usd)).toBe(8000000);
+    expect(Number((await store.get(owner,m.id)).reserved_micro_usd)).toBe(25000000);
   });
   it("is idempotent on settlement but never silently retries an operation key",async()=>{
     const owner=identity(),m=await create(owner),key=m.id+":duplicate";
@@ -50,6 +50,19 @@ describe.skipIf(process.env.MEETING_PG_TEST!=="1")("real Dev meeting ledger",()=
     await store.end(owner,m.id);
     await expect(create(owner)).rejects.toThrow("UNRECONCILED");
   });
+  it("ends an interrupted Hint by charging its full bound, without refunding translation unknowns",async()=>{
+    const owner=identity();
+    const m=await store.create(owner,{mode:"meeting",hintModel:"hint-fixture"},{fixture:true});
+    const key=m.id+":turn:hint";
+    await store.reserve(owner,m.id,key,"hint-fixture",50000);
+    await store.settle(owner,m.id,key,null);
+    await store.end(owner,m.id);
+    await store.end(owner,m.id);
+    const r=await store.get(owner,m.id);
+    expect(r.status).toBe("ended");expect(Number(r.reserved_micro_usd)).toBe(0);
+    expect(Number(r.settled_micro_usd)).toBe(50000);
+    await expect(create(owner)).resolves.toBeDefined();
+  });
   it("does not treat a crashed process's pending reservation as free capacity",async()=>{
     const owner=identity(),m=await create(owner);
     await store.reserve(owner,m.id,m.id+":old-boot","fixture",1000000);
@@ -64,7 +77,11 @@ describe.skipIf(process.env.MEETING_PG_TEST!=="1")("real Dev meeting ledger",()=
   });
   it("rejects expired meetings on the server, not only the browser timer",async()=>{
     const owner=identity(),m=await create(owner);
+    expect(m.max_duration_seconds).toBe(5400);
     await pool.query("UPDATE meeting_sessions SET created_at=now()-interval '61 minutes' WHERE id=$1",[m.id]);
+    await store.reserve(owner,m.id,m.id+":past-hour","fixture",100);
+    await store.settle(owner,m.id,m.id+":past-hour",0);
+    await pool.query("UPDATE meeting_sessions SET created_at=now()-interval '91 minutes' WHERE id=$1",[m.id]);
     await expect(store.reserve(owner,m.id,m.id+":expired","fixture",100)).rejects.toThrow("MEETING_ENDED");
   });
   it("keeps text journals owner-scoped with null latency when no output was measured",async()=>{

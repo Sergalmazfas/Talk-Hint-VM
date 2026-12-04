@@ -5,6 +5,7 @@
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .meeting-controls{margin-top:20px}
 .meeting-controls>p{margin:12px 0;font-size:14px}
+#meetingNotice:not(:empty){position:fixed;bottom:90px;left:24px;right:24px;z-index:20;margin:0;padding:14px 18px;border:2px solid #b86b00;border-radius:12px;background:#fff6df;color:#633800;font-size:17px;font-weight:650;box-shadow:0 3px 18px #0002}
 .meeting-controls .check{display:flex;flex-direction:row;align-items:flex-start;font-weight:400}
 .meeting-controls>.check{margin:18px 0}
 .meeting-controls .actions{margin-top:18px}

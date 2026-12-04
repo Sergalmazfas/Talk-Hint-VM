@@ -78,7 +78,6 @@ final class ChatVoiceButtonTests: XCTestCase {
         harness.server.respond("GET /api/chat-v1/capabilities", 200,
                                capabilities(voiceMode: true, hintFox: HintFoxFixture.capability()))
         let chat = try makeChat(harness)
-        chat.hintFoxConsentFixture = { _, accept in accept() }
         var routes: [ChatVoicePersona] = []
         chat.voiceTapRouteFixture = { routes.append($0) }
         await HintFoxHarness.settle()
@@ -90,7 +89,9 @@ final class ChatVoiceButtonTests: XCTestCase {
         button.sendActions(for: .touchUpInside)
         await HintFoxHarness.settle()
         let socket = try XCTUnwrap(harness.sockets.first, "\(harness.server.keys)")
-        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.budgetKey), 1)
+        // 014: one tap → straight to prepare; no budget read, no consent dialog.
+        XCTAssertEqual(harness.server.count(HintFoxFixtureServer.budgetKey), 0)
+        XCTAssertNil(chat.presentedViewController, "no modal over the chat")
         XCTAssertEqual(harness.server.count(HintFoxFixtureServer.prepareKey), 1)
         XCTAssertEqual(harness.permissionCalls, 1)
         XCTAssertEqual(harness.server.count(agataKey), 0, "HintFox selected: never Retell")

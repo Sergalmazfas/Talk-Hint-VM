@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { MEETING_SECONDS, MEETING_CAP_MICRO, REHEARSAL_CAP_MICRO } from "./config";
+import { MEETING_SECONDS, MEETING_CAP_MICRO, REHEARSAL_CAP_MICRO, effectiveMeeting } from "./config";
 
 export const MEETING_COLUMNS:Record<string,string[]>={
   meeting_sessions:"id owner_id created_at ended_at status mode config consent budget_limit_micro_usd reserved_micro_usd settled_micro_usd max_duration_seconds".split(" "),
@@ -76,14 +76,14 @@ export class PgMeetingStore implements MeetingStore {
       const cap=mode==="rehearsal"?REHEARSAL_CAP_MICRO:MEETING_CAP_MICRO;
       const q=await c.query(`INSERT INTO meeting_sessions(id,owner_id,status,mode,config,consent,budget_limit_micro_usd,max_duration_seconds)
         VALUES($1,$2,'active',$3,$4,$5,$6,$7) RETURNING *`,
-      [randomUUID(),owner,mode,JSON.stringify(config),JSON.stringify(consent),cap,MEETING_SECONDS]);
-      return q.rows[0] as Meeting;
+      [randomUUID(),owner,mode,JSON.stringify({...config,durationSeconds:MEETING_SECONDS}),JSON.stringify(consent),cap,Math.min(3600,MEETING_SECONDS)]);
+      return effectiveMeeting(q.rows[0] as Meeting);
     });
   }
   async get(owner:string,id:string) {
     const q=await this.pool.query("SELECT * FROM meeting_sessions WHERE id=$1 AND owner_id=$2",[id,owner]);
     if(!q.rows[0])throw Error("MEETING_NOT_FOUND");
-    return q.rows[0] as Meeting;
+    return effectiveMeeting(q.rows[0] as Meeting);
   }
   async list(owner:string) {
     const q=await this.pool.query(`SELECT id,status,mode,created_at,ended_at,budget_limit_micro_usd,
@@ -93,7 +93,7 @@ export class PgMeetingStore implements MeetingStore {
   async reserve(owner:string,id:string,key:string,model:string,amount:number) {
     if(!Number.isSafeInteger(amount)||amount<=0)throw Error("INVALID_RESERVE");
     await this.tx(owner,async c=>{
-      const row=await this.row(c,owner,id);
+      const row=effectiveMeeting(await this.row(c,owner,id));
       if(row.status!=="active"||Date.now()-new Date(row.created_at).getTime()>=row.max_duration_seconds*1000)throw Error("MEETING_ENDED");
       // Pending operations for the SAME meeting can coexist (two directions,
       // translation + Hint); ambiguous operations anywhere may not.
@@ -147,7 +147,22 @@ export class PgMeetingStore implements MeetingStore {
   }
   async end(owner:string,id:string) {
     await this.tx(owner,async c=>{
-      await this.row(c,owner,id);
+      const row=await this.row(c,owner,id);
+      // Recovery of this meeting's interrupted Hint only: no refund, no retry,
+      // no invoice claim. Preserve the ENTIRE frozen reservation as a charge.
+      const hints=await c.query(`SELECT id,reserved_micro_usd FROM meeting_budget_entries
+        WHERE meeting_id=$1 AND state='unknown' AND model=$2 AND operation_key LIKE '%:hint' FOR UPDATE`,
+        [id,row.config.hintModel]);
+      for(const hint of hints.rows){
+        await c.query(`UPDATE meeting_budget_entries SET state='bounded',settled_at=now(),
+          usage=usage||$2::jsonb WHERE id=$1`,[hint.id,JSON.stringify({cancelledHint:true,usageMissing:true,
+            fullReserveCharged:true,chargedUpperMicro:Number(hint.reserved_micro_usd)})]);
+        await c.query(`UPDATE meeting_sessions SET reserved_micro_usd=reserved_micro_usd-$2,
+          settled_micro_usd=settled_micro_usd+$2 WHERE id=$1`,[id,hint.reserved_micro_usd]);
+      }
+      const pending=await c.query("SELECT 1 FROM meeting_budget_entries WHERE meeting_id=$1 AND state='unknown' LIMIT 1",[id]);
+      if(row.status==="blocked"&&!pending.rowCount)
+        await c.query("UPDATE meeting_sessions SET status='ended' WHERE id=$1",[id]);
       await c.query("UPDATE meeting_sessions SET status=CASE WHEN status='blocked' THEN status ELSE 'ended' END,ended_at=now() WHERE id=$1",[id]);
     });
   }

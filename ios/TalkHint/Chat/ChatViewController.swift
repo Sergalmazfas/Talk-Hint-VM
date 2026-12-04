@@ -59,9 +59,13 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     /// Never set by app code; without it HintFox needs the Dev build on the Dev origin (v1)
     /// or the release build on talkhint.app (009 production owner pilot, v2).
     var hintFoxFixtureDependencies: ChatHintFoxDependencies?
-    var hintFoxConsentFixture: ((ChatHintFoxBudget, @escaping () -> Void) -> Void)?
-    var hintFoxPreviousSessionFixture: ((@escaping () -> Void) -> Void)?
     var hintFoxVoiceForTests: ChatHintFoxInlineVoice { hintFoxVoice }
+    /// 014: a capability reload as `load()` applies it (fixtures only).
+    func refreshHintFoxCapabilityForTests(_ value: ChatCapabilities.HintFoxVoice?) {
+        capabilities?.hintFoxVoice = value
+        updateHeaderVoice()
+    }
+    var statusTextForTests: String? { statusLabel.text }
     /// 010: which voice a header/right-button tap was routed to. Never set by app code.
     var voiceTapRouteFixture: ((ChatVoicePersona) -> Void)?
     #endif
@@ -733,7 +737,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             createNewChat(preservingDraft: true, onCreated: { [weak self] in self?.openVoiceMode() })
             return
         }
-        guard !agataVoice.isRunning, !agataVoice.isRecovering, !isHintFoxVoiceRunning else { return }
+        guard !agataVoice.isRunning, !isHintFoxVoiceRunning else { return }
         persistDraft()
         view.endEditing(true)
         let id = conversation.id
@@ -783,7 +787,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
               hintFoxClientEnabled(for: contract) else { return nil }
         return contract
     }
-    private var hintFoxSupported: Bool { hintFoxContract != nil }
+    /// 014: the server announces the direct-start, monthly-postpaid policy.
+    private var hintFoxDirectStart: Bool { capabilities?.hintFoxVoice?.supportsDirectStart == true }
+    private var hintFoxSupported: Bool { hintFoxContract != nil && hintFoxDirectStart }
     private func toggleHintFoxVoice() {
         if isHintFoxVoiceRunning { hintFoxVoice.stop(reason: "user"); return }
         guard let contract = hintFoxContract else {
@@ -792,10 +798,17 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             statusLabel.text = hintFoxUnavailableText
             return
         }
+        guard hintFoxDirectStart else {
+            // 014: an older server still expects the spend dialog. Never fabricate
+            // `accepted:true` and never show a fake consent: explain, no network/microphone.
+            guard isCurrentOwner else { return }
+            statusLabel.text = ChatHintFoxText.refused(ChatHintFoxContract.policyUnsupportedCode)
+            return
+        }
         guard isCurrentOwner, presentedViewController == nil,
               let conversation = currentConversation else { return }
         // Agata, dictation or a phone call own audio: explain, never start a second voice.
-        guard !agataVoice.isRunning, !agataVoice.isRecovering, !dictation.isBusy,
+        guard !agataVoice.isRunning, !dictation.isBusy,
               !CallManager.shared.hasPhoneAudioSession else {
             statusLabel.text = ChatHintFoxText.get("audioBusy"); return
         }
@@ -805,24 +818,32 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         hintFoxStarted = true
         // 009: the contract is frozen now, before the first await. A capability refreshed
         // later must still grant exactly this contract, otherwise the snapshot is dead.
+        // 014: a refresh that only refuses NEW starts for money keeps it alive.
         hintFoxVoice.tap(conversationId: id, contract: contract,
-            maxSeconds: capabilities?.hintFoxVoice?.maxSeconds ?? 300,
             valid: { [weak self] in
                 guard let self else { return false }
                 return self.isCurrentOwner && self.currentConversation?.id == id
-                    && SessionStore.shared.chatVoicePersona == .hintFox && self.hintFoxContract == contract
+                    && SessionStore.shared.chatVoicePersona == .hintFox && self.hintFoxKeepsRunning(contract)
             })
     }
+    /// 014: same contract still announced and this build may run it; `available:false`
+    /// only for VOICE_MONTHLY_LIMIT_REACHED does not stop the running conversation.
+    private func hintFoxKeepsRunning(_ contract: ChatHintFoxSessionContract) -> Bool {
+        capabilities?.hintFoxVoice?.keepsRunning(contract) == true && hintFoxClientEnabled(for: contract)
+    }
     /// Short text shown when HintFox is tapped without a supported hintFoxVoice:
-    /// the server's `reason` when present, otherwise the existing "unavailable" line.
+    /// the monthly limit as a localized line with its code; otherwise the server's
+    /// `reason` when present, otherwise the existing "unavailable" line.
     var hintFoxUnavailableText: String {
         let reason = capabilities?.hintFoxVoice?.reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if reason == ChatHintFoxContract.monthlyLimitCode { return ChatHintFoxText.refused(reason) }
         return reason.isEmpty ? ChatHintFoxText.get("disabled") : reason
     }
     /// 009: capability reloaded/withdrawn/changed while a HintFox snapshot is alive →
     /// stop at once (local audio first). Never starts or swaps to another version.
+    /// 014: a monthly-limit refresh is not a withdrawal: money never stops a running voice.
     private func reconcileHintFoxSnapshot() {
-        guard hintFoxStarted, let running = hintFoxVoice.contract, hintFoxContract != running else { return }
+        guard hintFoxStarted, let running = hintFoxVoice.contract, !hintFoxKeepsRunning(running) else { return }
         hintFoxVoice.stop(reason: "user")
     }
     /// Header orb follows the locally chosen voice. Agata keeps the existing voice gates.
@@ -865,10 +886,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             if self.statusLabel.text != value { self.statusLabel.text = value }
             self.agataHeader.accessibilityHint = text
         }
-        voice.onConsentRequest = { [weak self] budget, maxSeconds, accept in
-            self?.presentHintFoxConsent(budget, maxSeconds: maxSeconds, accept: accept)
-        }
-        voice.onPreviousSession = { [weak self] stop in self?.presentHintFoxPrevious(stop) }
         voice.onPartial = { [weak self] segment, role, text in
             guard let self else { return }
             if self.hintFoxTranscript.partial(segmentId: segment, role: role, text: text) { self.renderMessages() }
@@ -895,36 +912,6 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         }
         return voice
     }
-    /// The only spend confirmation: an explicit button. A spoken "yes" is not consent.
-    private func presentHintFoxConsent(_ budget: ChatHintFoxBudget, maxSeconds: Int, accept: @escaping () -> Void) {
-        #if DEBUG
-        if let fixture = hintFoxConsentFixture { fixture(budget, accept); return }
-        #endif
-        guard isCurrentOwner, presentedViewController == nil else { return }
-        let message = String(format: ChatHintFoxText.get("consentMessage"),
-            ChatHintFoxBudget.dollars(budget.limitMicroUsd), ChatHintFoxBudget.dollars(budget.occupiedMicroUsd),
-            ChatHintFoxBudget.dollars(budget.remainingMicroUsd), max(1, maxSeconds / 60))
-        let alert = UIAlertController(title: ChatHintFoxText.get("consentTitle"), message: message, preferredStyle: .alert)
-        alert.view.accessibilityIdentifier = "chat-hintfox-consent"
-        alert.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel) { [weak self] _ in
-            self?.statusLabel.text = self?.appearance.isApprovedReference == true ? nil
-                : NSLocalizedString("chat.disclaimer", comment: "")
-        })
-        alert.addAction(UIAlertAction(title: ChatHintFoxText.get("consentAccept"), style: .default) { _ in accept() })
-        present(alert, animated: true)
-    }
-    private func presentHintFoxPrevious(_ stop: @escaping () -> Void) {
-        #if DEBUG
-        if let fixture = hintFoxPreviousSessionFixture { fixture(stop); return }
-        #endif
-        guard isCurrentOwner, presentedViewController == nil else { return }
-        let alert = UIAlertController(title: ChatHintFoxText.get("previousTitle"),
-            message: ChatHintFoxText.get("previousMessage"), preferredStyle: .alert)
-        alert.view.accessibilityIdentifier = "chat-hintfox-previous"
-        alert.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel))
-        alert.addAction(UIAlertAction(title: ChatHintFoxText.get("previousStop"), style: .destructive) { _ in stop() })
-        present(alert, animated: true)
-    }
     private func makeAgataVoice() -> ChatAgataInlineVoice {
         let voice = ChatAgataInlineVoice(api: api)
         voice.onActive = { [weak self] active in
@@ -946,20 +933,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             guard let self else { return }
             Task { await self.refreshVisibleConversation() }
         }
-        voice.onRecoveryOffer = { [weak self] in self?.offerAgataRecovery() }
         return voice
-    }
-    private func offerAgataRecovery() {
-        guard isCurrentOwner, presentedViewController == nil else { return }
-        let text = { (key: String) in NSLocalizedString(key, tableName: "Agata", bundle: .main, comment: "") }
-        let alert = UIAlertController(title: NSLocalizedString("chat.agata", comment: ""),
-            message: text("unreconciled"), preferredStyle: .alert)
-        alert.view.accessibilityIdentifier = "chat-agata-recovery"
-        alert.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel))
-        alert.addAction(UIAlertAction(title: text("checkPrevious"), style: .default) { [weak self] _ in
-            self?.agataVoice.checkPrevious(validOwner: { [weak self] in self?.isCurrentOwner == true })
-        })
-        present(alert, animated: true)
     }
 
     /// A menu destination is not permission to start a paid Retell session.
@@ -1311,7 +1285,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 messagesStack.addArrangedSubview(dateLabel)
             }
         }
-        for message in shown {
+        // Consecutive HintFox voice segments of one speaker read as a single bubble.
+        for group in ChatHintFoxTranscript.bubbles(shown) {
+            let message = group.message
             let bubble = UIView()
             bubble.layer.cornerRadius = appearance.bubbleRadius; bubble.layer.masksToBounds = true
             bubble.layer.cornerCurve = .continuous
@@ -1332,11 +1308,21 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                                                markdown: message.role == "assistant")
                 content.addArrangedSubview(text)
                 if !isUser, !message.status.hasPrefix("voice_") {
-                    addMessageControls(message, to: content)
+                    // Read-aloud works per server message id; a joined bubble would read only one part.
+                    addMessageControls(message, to: content, readAloud: group.parts == 1)
                 }
             }
+            if ChatHintFoxTranscript.isHintFoxVoice(message) {
+                let icon = UIImageView(image: UIImage(systemName: "waveform"))
+                icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption2)
+                icon.tintColor = .secondaryLabel
+                icon.contentMode = .left
+                icon.isAccessibilityElement = false
+                icon.accessibilityIdentifier = "chat-hintfox-voice-icon-\(message.id)"
+                content.addArrangedSubview(icon)
+            }
             if let key = ChatHintFoxTranscript.noteKey(for: message) {
-                // A model caption is not proof the whole answer was heard.
+                // Only exceptional states (not saved / interrupted) keep a short note.
                 let note = UILabel()
                 note.text = ChatHintFoxText.get(key)
                 note.font = .preferredFont(forTextStyle: .caption2)
@@ -1521,7 +1507,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         message.status == "complete"
     }
 
-    private func addMessageControls(_ message: ChatMessage, to content: UIStackView) {
+    private func addMessageControls(_ message: ChatMessage, to content: UIStackView, readAloud allowReadAloud: Bool = true) {
         let actions = UIStackView(); actions.axis = .horizontal; actions.spacing = 16
         let copy = UIButton(type: .system)
         copy.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
@@ -1535,7 +1521,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             UIAccessibility.post(notification: .announcement, argument: NSLocalizedString("chat.copy.done", comment: ""))
         }, for: .touchUpInside)
         actions.addArrangedSubview(copy)
-        if message.status == "complete", let speech = capabilities?.readAloud {
+        if allowReadAloud, message.status == "complete", let speech = capabilities?.readAloud {
             let play = UIButton(type: .system)
             let active = readAloud.messageId == message.id
             play.setImage(UIImage(systemName: active ? "stop.fill" : "play"), for: .normal)
@@ -1558,7 +1544,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             actions.addArrangedSubview(play)
         }
         actions.addArrangedSubview(UIView()); content.addArrangedSubview(actions)
-        if message.status == "complete", let speech = capabilities?.readAloud, !speech.available {
+        if allowReadAloud, message.status == "complete", let speech = capabilities?.readAloud, !speech.available {
             let reason = UILabel()
             reason.accessibilityIdentifier = "chat-read-aloud-unavailable"
             reason.text = NSLocalizedString(ChatFeatureErrors.readAloudUnavailableKey(speech.reason), comment: "")

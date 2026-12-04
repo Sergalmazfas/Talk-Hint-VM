@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-/** Ordinary UI release gate, NOT a consent checkbox. The separately authorized
- * $20 synthetic Dev campaign uses its own durable CLI ledger; it does not
- * authorize enabling paid UI sessions or changing product meeting caps. */
-export const PAID_LAUNCH_APPROVED = false;
+/** Explicit owner approval: Dev only. API independently enforces Dev + sole owner.
+ * This does not enable any production or other Live transport. */
+export const PAID_LAUNCH_APPROVED = true;
 // Stage C is explicitly approved for Dev only. Production cannot enable this
 // route even if someone copies the environment flag there.
 export const MEETING_HINT_ENABLED = process.env.NODE_ENV === "development" &&
@@ -12,9 +11,18 @@ export const LANGUAGE_MODEL = "gpt-4o-mini";
 export const HINT_MODEL = process.env.HINT_MODEL || "gpt-5.6-terra";
 export const MAX_AUDIO_SECONDS = 15;
 export const MAX_OUTPUT_TOKENS = 2048;
-export const MEETING_SECONDS = 3600;
-export const MEETING_CAP_MICRO = 15_000_000;
+export const MEETING_SECONDS = 5400;
+export const MEETING_CAP_MICRO = 40_000_000;
 export const REHEARSAL_CAP_MICRO = 10_000_000;
+
+/** The existing DB column has a <=3600 CHECK; no schema change is permitted.
+ * New sessions freeze the approved duration in config; legacy sessions keep
+ * their original column duration. Only server-created bounded values qualify. */
+export function effectiveMeeting<T extends {config:Record<string,any>;max_duration_seconds:number}>(row:T):T {
+  const seconds=row.config?.durationSeconds;
+  return {...row,max_duration_seconds:Number.isInteger(seconds)&&seconds>0&&seconds<=MEETING_SECONDS
+    ?seconds:row.max_duration_seconds};
+}
 
 // Official model pages, checked during implementation. No cached-input discount.
 // Archived/deprecated model names are retained, NOT silently swapped for successors.
