@@ -63,6 +63,25 @@ afterEach(()=>{
   vi.useRealTimers();vi.restoreAllMocks();
 });
 describe("actual meeting UI script, offline only",()=>{
+  it.each([false,true])("new speech suppresses late automatic output but retains an explicit approval card: %s",async(sensitive)=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    let resolve:(r:Response)=>void=()=>{};
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?new Promise<Response>(r=>{resolve=r;}):response({saved:true}));
+    const pending=f.api.turn("owner",new Float32Array([.1]),500);
+    await flush();f.api.capture(f.buses.ownerSource,f.buses.zoom,"owner");
+    f.worklets[0].port.onmessage({data:new Float32Array(2048).fill(.1)});
+    resolve(ndjson([{type:"source",text:sensitive?"Меня зовут Анна.":"Спасибо."},
+      {type:"translation",decision:"translation",text:sensitive?"My name is Anna.":"Thank you.",
+        audio:btoa(String.fromCharCode(100,10,100,10)),requiresApproval:sensitive},{type:"done"}]));
+    await pending;await new Promise(r=>setTimeout(r,5));
+    expect(f.buffers).toHaveLength(0);
+    if(sensitive){
+      expect($("transcript").textContent).toContain("Enter — озвучить");
+      document.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",cancelable:true}));
+      await new Promise(r=>setTimeout(r,5));expect(f.buffers).toHaveLength(1);
+    }else expect($("transcript").textContent).toContain("Вывод отменён");
+    f.api.stopPlayers();
+  });
   it.each(["owner","guest"])("serializes %s audio before paint and until prior playback/receipt completes",async(speaker)=>{
     const f=fixture();await flush();f.api.setMeeting({...meeting,config:{...meeting.config,guestVoice:true}});
     const frames:Array<()=>void>=[];

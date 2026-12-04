@@ -5,6 +5,7 @@ let readiness=null,meeting=null,pendingStart=false,startEpoch=0,runEpoch=0,pause
 let captures=[],players=[],inflight=new Set(),pollTimer=null,deadlineTimer=null;
 let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false,routeEpoch=0;
 let processingFailure=null;
+let ownerSpeechEpoch=0;
 const outputLanes={owner:{active:null,pending:[]},guest:{active:null,pending:[]}};
 let approvals=new Set();
 const consumedApprovalKeys=new WeakSet();
@@ -209,11 +210,11 @@ function encode(samples){
   for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return btoa(s);
 }
-async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
+async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch,speechEpoch=ownerSpeechEpoch){
   if(!meeting||!connectionHealthy||audioBuses()?.checkingDevices||(speaker==="owner"&&paused))return;
   if(inflight.has(speaker)){
     if(queuedTurns[speaker].length>=3){notice("Очередь заполнена. Дождитесь перевода и повторите последнюю фразу.");return;}
-    queuedTurns[speaker].push({samples,speechEnd,ownerGeneration});return;
+    queuedTurns[speaker].push({samples,speechEnd,ownerGeneration,speechEpoch});return;
   }
   const id=meeting.id,turnId=crypto.randomUUID(),epoch=runEpoch,routingGeneration=routeEpoch;
   if(speaker==="guest"){hideHint();latestGuest=turnId;}
@@ -251,11 +252,12 @@ async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
         if(speaker==="owner"){
           const sound=ev.decision==="original"?samples:decode(ev.audio);
           const english=ev.decision==="original"?sourceText:ev.text;
+          let approvedSpeechEpoch=speechEpoch;
           ui.target.textContent=english;ui.target.classList.add("owner-preview");
           // Paint the EN preview before even neutral speech can be scheduled.
           const cancelOutput=()=>{ui.delivery.textContent="Вывод отменён";void receipt(id,turnId,speaker,"cancelled",speechEnd);};
           const speak=release=>{
-            if(!outputAllowed()||!connectionHealthy){cancelOutput();release();return;}
+            if(!outputAllowed()||!connectionHealthy||approvedSpeechEpoch!==ownerSpeechEpoch){cancelOutput();release();return;}
             try{play(sound,buses.zoom,speaker,ui,turnId,speechEnd,id,release);}
             catch(e){cancelOutput();failProcessing(e.message);release();}
           };
@@ -285,7 +287,7 @@ async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
             yes.onclick=()=>{
               if([...approvals][0]!==approval){notice("Сначала подтвердите или отмените предыдущую фразу.");return;}
               if(outputLanes.owner.active||players.some(p=>p.speaker==="owner")){notice("Дождитесь окончания предыдущей озвучки или нажмите её «Стоп».");return;}
-              if(finish())schedule();
+              if(finish()){approvedSpeechEpoch=ownerSpeechEpoch;schedule();}
             };
             no.onclick=()=>approval.cancel();
             approvals.add(approval);document.addEventListener("keydown",key);
@@ -320,7 +322,7 @@ async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
       inflight.delete(speaker);
       if(connectionHealthy){
         const next=queuedTurns[speaker].shift();
-        if(next)void turn(speaker,next.samples,next.speechEnd,next.ownerGeneration);
+        if(next)void turn(speaker,next.samples,next.speechEnd,next.ownerGeneration,next.speechEpoch);
       }else clearQueued(speaker);
     }
   }
@@ -342,7 +344,7 @@ function capture(source,ctx,speaker){
     const now=performance.now(),voiced=rms>.012;
     if(voiced){
       if(!speaking){hideHint();speaking=true;pieces=prefix;prefix=[];count=pieces.reduce((s,x)=>s+x.length,0);
-        if(speaker==="owner"){$("liveHint").classList.add("dimmed");stopPlayers("owner",false);}
+        if(speaker==="owner"){++ownerSpeechEpoch;$("liveHint").classList.add("dimmed");stopPlayers("owner",false);}
         else stat("Говорит собеседник");
       }
       lastVoice=now;
