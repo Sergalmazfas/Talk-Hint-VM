@@ -16,7 +16,8 @@ describe("Agata native delta source contracts (not an iOS runtime)", () => {
     expect(start).toContain("capabilities?.voiceMode?.available == true");
     expect(start).toContain("isCurrentOwner");
     expect(start).toContain("!CallManager.shared.hasPhoneAudioSession");
-    expect(start).toContain("!agataVoice.isRunning, !agataVoice.isRecovering, !isHintFoxVoiceRunning");
+    expect(start).toContain("!agataVoice.isRunning, !isHintFoxVoiceRunning");
+    expect(start).not.toContain("agataVoice.isRecovering");
     expect(start).toContain("agataVoice.start(conversationId: conversation.id,");
     expect(start).toContain("self.isCurrentOwner && self.currentConversation?.id == id");
     expect(start).not.toMatch(/present\(|pushViewController|ChatAgataViewController/);
@@ -96,8 +97,7 @@ describe("Agata native delta source contracts (not an iOS runtime)", () => {
       .matchAll(/^"([^"]+)" = /gm)].map(m => m[1]).sort();
     const english = keys("en");
     expect(english).toEqual(["title", "connecting", "error", "unreconciled", "reviewRequired", "audioBusy",
-      "alreadyCreated", "checkPrevious", "checkingPrevious", "recoveryReady", "recoveryUnavailable",
-      "budget", "ended", "stop"].sort());
+      "alreadyCreated", "monthlyLimit", "errorCode", "ended", "stop"].sort());
     for (const locale of ["en", "ru", "es", "uk", "kk"]) {
       const localized = keys(locale);
       expect(new Set(localized).size).toBe(localized.length);

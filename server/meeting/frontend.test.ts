@@ -46,7 +46,7 @@ function fixture(admitted=false){
   },audioBuses:()=>buses,crypto:{randomUUID},Float32Array,Int16Array,Uint8Array,
   TextDecoder,AbortController,performance:{now:()=>1000},atob,btoa,setTimeout,clearTimeout};
   const api=vm.runInNewContext(script+`\n;({play,turn,poll,capture,stopPlayers,startMeeting,endMeeting,hideHint,requestHint,
-    setMeeting(value){meeting=value;connectionHealthy=true;},setLatest(v){latestGuest=v;},
+    setMeeting(value){meeting=value;processingFailure=null;connectionHealthy=true;},setLatest(v){latestGuest=v;},
     healthy(){return connectionHealthy;}})`,scope);
   return {api,scope,buses,buffers,worklets,net,confirm,browser};
 }
@@ -63,6 +63,56 @@ afterEach(()=>{
   vi.useRealTimers();vi.restoreAllMocks();
 });
 describe("actual meeting UI script, offline only",()=>{
+  it.each(["owner","guest"])("serializes %s audio before paint and until prior playback/receipt completes",async(speaker)=>{
+    const f=fixture();await flush();f.api.setMeeting({...meeting,config:{...meeting.config,guestVoice:true}});
+    const frames:Array<()=>void>=[];
+    f.browser.requestAnimationFrame=(cb:()=>void)=>frames.push(cb);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:speaker==="owner"?"Спасибо.":"Thank you."},
+      {type:"translation",decision:"translation",text:speaker==="owner"?"Thank you.":"Спасибо.",
+        audio:btoa(String.fromCharCode(100,10,100,10)),requiresApproval:false},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn(speaker,new Float32Array([.1]),500);
+    await f.api.turn(speaker,new Float32Array([.2]),700);
+    expect(frames).toHaveLength(1);expect(f.buffers).toHaveLength(0);
+    frames.shift()!();frames.shift()!();
+    expect(f.buffers).toHaveLength(1);
+    expect(frames).toHaveLength(0);
+    f.buffers[0].onended();await flush();
+    expect(frames).toHaveLength(1);
+    frames.shift()!();frames.shift()!();
+    expect(f.buffers).toHaveLength(2);f.api.stopPlayers();
+  });
+  it("Stop cancels deferred and queued audio before either has started",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    const frames:Array<()=>void>=[];
+    f.browser.requestAnimationFrame=(cb:()=>void)=>frames.push(cb);
+    f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
+      {type:"source",text:"Спасибо."},{type:"translation",decision:"translation",text:"Thank you.",
+        audio:btoa(String.fromCharCode(100,10,100,10)),requiresApproval:false},{type:"done"},
+    ]):response({saved:true}));
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    await f.api.turn("owner",new Float32Array([.2]),700);
+    f.api.stopPlayers();while(frames.length)frames.shift()!();
+    expect(f.buffers).toHaveLength(0);
+  });
+  it("latches a failed playback receipt across a successful active-status poll",async()=>{
+    const f=fixture();await flush();f.api.setMeeting(meeting);
+    f.net.mockImplementation(async(path:string)=>{
+      if(path.includes("/receipt"))throw Error("receipt lost");
+      if(path.endsWith("/turn"))return ndjson([{type:"source",text:"Спасибо."},
+        {type:"translation",decision:"translation",text:"Thank you.",audio:btoa(String.fromCharCode(100,10,100,10)),requiresApproval:false},{type:"done"}]);
+      return response({...meeting,status:"active",budget_limit_micro_usd:40000000,reserved_micro_usd:0,settled_micro_usd:0});
+    });
+    await f.api.turn("owner",new Float32Array([.1]),500);
+    await new Promise(r=>setTimeout(r,5));await flush();
+    expect(f.api.healthy()).toBe(false);
+    await f.api.poll();expect(f.api.healthy()).toBe(false);
+    const calls=f.net.mock.calls.filter(([p])=>p.endsWith("/turn")).length;
+    await f.api.turn("owner",new Float32Array([.2]),700);
+    expect(f.net.mock.calls.filter(([p])=>p.endsWith("/turn"))).toHaveLength(calls);
+    expect($("meetingNotice").textContent).toContain("квитанцию");
+  });
   it("optionally holds even neutral speech for review without changing the default",async()=>{
     const f=fixture();await flush();f.api.setMeeting({...meeting,config:{...meeting.config,reviewAll:true}});
     f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([
@@ -406,6 +456,9 @@ describe("actual meeting UI script, offline only",()=>{
     f.net.mockImplementation(async(path:string)=>path.endsWith("/turn")?ndjson([{type:"source",text:"fixture"}]):response({}));
     await f.api.turn("owner",new Float32Array([.1]),500);
     expect(f.api.healthy()).toBe(false);
+    expect($("meetingNotice").textContent).toContain("до квитанции");
+    f.net.mockImplementation(async()=>response({...meeting,status:"active",budget_limit_micro_usd:40000000,reserved_micro_usd:0,settled_micro_usd:0}));
+    await f.api.poll();expect(f.api.healthy()).toBe(false);
     expect($("meetingNotice").textContent).toContain("до квитанции");
   });
   it("attempts only three read-only recoveries, never replays paid audio",async()=>{

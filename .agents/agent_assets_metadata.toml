@@ -6347,3 +6347,17 @@ mtime_ms = 1796239915517
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/5cecfb03-c9b9-45c0-b17b-ca7bf429225b/5ff38ce3-0234-4c62-af61-dc6453f33cda"
 storage_version_token = "1796240061988829"
 content_type = "text/html"
+
+[[outputs]]
+id = "oq4m_ro-sVGHA80iNkVZ4"
+uri = "file://generated-artifacts/meeting-full-rehearsal/report.html"
+type = "html"
+title = "Итоговый отчёт «Встречи» и 21 скриншот"
+description = "Обновлён после исправлений очереди озвучки и остановки по ошибке. Таблицы STT/перевода, задержки, расходы и инструкция; без аудиозаписей."
+logical_id = "6bd8def3-f4c9-49a8-966f-e6f2822313f6"
+content_hash = "sha256:320dabfd95b19217a9890c8d656d43295cfcb361a815f3f4e36e11222bf03752"
+size = 3727020
+mtime_ms = 1796344072417
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6bd8def3-f4c9-49a8-966f-e6f2822313f6/e0c16875-1c79-4412-86f5-85b093472ea5"
+storage_version_token = "1796344089476276"
+content_type = "text/html"

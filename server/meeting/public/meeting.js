@@ -4,6 +4,8 @@ const money=n=>"$"+(Number(n)/1e6).toFixed(6);
 let readiness=null,meeting=null,pendingStart=false,startEpoch=0,runEpoch=0,paused=false;
 let captures=[],players=[],inflight=new Set(),pollTimer=null,deadlineTimer=null;
 let latestGuest=null,controllers=new Set(),recovery=0,connectionHealthy=false,routeEpoch=0;
+let processingFailure=null;
+const outputLanes={owner:{active:null,pending:[]},guest:{active:null,pending:[]}};
 let approvals=new Set();
 const consumedApprovalKeys=new WeakSet();
 let hintController=null;
@@ -128,18 +130,46 @@ function bubble(speaker){
 }
 function stopPlayers(speaker,cancelApprovals=true){
   if(cancelApprovals&&(!speaker||speaker==="owner"))clearApprovals();
+  for(const name of speaker?[speaker]:["owner","guest"]){
+    const lane=outputLanes[name],old=lane.active,pending=lane.pending;
+    lane.active=null;lane.pending=[];
+    if(old&&!old.started)old.cancel();
+    for(const item of pending)item.cancel();
+  }
   for(const p of [...players])if(!speaker||p.speaker===speaker)p.cancel();
+}
+function failProcessing(message){
+  processingFailure=message;connectionHealthy=false;++startEpoch;
+  clearQueued();notice(message);stat("AI остановлен · ошибка");stopPlayers();
+}
+function queuePlayback(speaker,start,cancel){
+  if(!connectionHealthy||processingFailure){cancel();return;}
+  const lane=outputLanes[speaker];
+  if(lane.pending.length>=3){cancel();notice("Очередь озвучки заполнена. Повторите последнюю фразу после её завершения.");return;}
+  const item={start,cancel,started:false};lane.pending.push(item);
+  drainPlayback(speaker);
+}
+function drainPlayback(speaker){
+  const lane=outputLanes[speaker];
+  if(lane.active||!connectionHealthy||processingFailure||!lane.pending.length)return;
+  const item=lane.pending.shift();lane.active=item; // reserve BEFORE deferred paint
+  const release=()=>{if(lane.active!==item)return;lane.active=null;drainPlayback(speaker);};
+  afterPreviewPaint(()=>{
+    if(lane.active!==item)return;
+    if(!connectionHealthy||processingFailure){lane.active=null;item.cancel();return;}
+    item.started=true;
+    try{item.start(release);}catch(e){failProcessing(e.message);release();}
+  });
 }
 async function receipt(id,turnId,speaker,delivery,speechEnd,outputStarted=null){
   try{
     await request(`/sessions/${id}/receipt`,{turnId,speaker,delivery,speechEnd,outputStarted,
       latencyMs:outputStarted===null?null:Math.max(0,outputStarted-speechEnd)});
   }catch{
-    notice("Не удалось сохранить квитанцию вывода. Новые AI-запросы остановлены, расход нужно проверить.");
-    ++startEpoch;connectionHealthy=false;stat("AI остановлен · квитанция недоступна");stopPlayers();
+    if(meeting?.id===id)failProcessing("Не удалось сохранить квитанцию вывода. Новые AI-запросы остановлены, расход нужно проверить.");
   }
 }
-function play(samples,ctx,speaker,ui,turnId,speechEnd,id){
+function play(samples,ctx,speaker,ui,turnId,speechEnd,id,onFinished=()=>{}){
   if(!samples.length||ctx.state!=="running")throw Error("Аудиовыход недоступен");
   let first=-1;
   for(let i=0;i<samples.length;i++)if(Math.abs(samples[i])>.0003){first=i;break;}
@@ -155,12 +185,12 @@ function play(samples,ctx,speaker,ui,turnId,speechEnd,id){
     if(finished)return;finished=true;try{gain.gain.setValueAtTime(0,ctx.currentTime);}catch{}
     try{source.stop();}catch{}remove();
     ui.delivery.textContent="Остановлено · вывод частичный или отменён";
-    void receipt(id,turnId,speaker,"partial",speechEnd,outputStarted);
+    void receipt(id,turnId,speaker,"partial",speechEnd,outputStarted).finally(onFinished);
   }};
   source.onended=()=>{
     if(finished)return;finished=true;remove();
     ui.delivery.textContent=speaker==="owner"?"Выведено в BlackHole · слышимость у собеседника не подтверждена":"Выведено в наушники";
-    void receipt(id,turnId,speaker,"completed",speechEnd,outputStarted);stat(connectionHealthy?"Слушаю":"AI остановлен");
+    void receipt(id,turnId,speaker,"completed",speechEnd,outputStarted).finally(onFinished);stat(connectionHealthy?"Слушаю":"AI остановлен");
   };
   players.push(player);source.start(when);
   ui.stop.onclick=()=>{stopPlayers("owner");};
@@ -223,12 +253,13 @@ async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
           const english=ev.decision==="original"?sourceText:ev.text;
           ui.target.textContent=english;ui.target.classList.add("owner-preview");
           // Paint the EN preview before even neutral speech can be scheduled.
-          const speak=()=>{
-            if(!outputAllowed()||!connectionHealthy){void receipt(id,turnId,speaker,"cancelled",speechEnd);return;}
-            try{play(sound,buses.zoom,speaker,ui,turnId,speechEnd,id);}
-            catch(e){connectionHealthy=false;ui.delivery.textContent="Вывод отменён";notice(e.message);
-              stopPlayers();void receipt(id,turnId,speaker,"cancelled",speechEnd);}
+          const cancelOutput=()=>{ui.delivery.textContent="Вывод отменён";void receipt(id,turnId,speaker,"cancelled",speechEnd);};
+          const speak=release=>{
+            if(!outputAllowed()||!connectionHealthy){cancelOutput();release();return;}
+            try{play(sound,buses.zoom,speaker,ui,turnId,speechEnd,id,release);}
+            catch(e){cancelOutput();failProcessing(e.message);release();}
           };
+          const schedule=()=>queuePlayback(speaker,speak,cancelOutput);
           if(meeting.config.reviewAll||needsApproval(sourceText,english,ev.requiresApproval)||approvals.size>0){
             const yes=elem("button","Enter — озвучить"),no=elem("button","Esc — отменить");
             ui.b.append(yes,no);ui.delivery.textContent=meeting.config.reviewAll?
@@ -253,19 +284,22 @@ async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
             };
             yes.onclick=()=>{
               if([...approvals][0]!==approval){notice("Сначала подтвердите или отмените предыдущую фразу.");return;}
-              if(players.some(p=>p.speaker==="owner")){notice("Дождитесь окончания предыдущей озвучки или нажмите её «Стоп».");return;}
-              if(finish())afterPreviewPaint(speak);
+              if(outputLanes.owner.active||players.some(p=>p.speaker==="owner")){notice("Дождитесь окончания предыдущей озвучки или нажмите её «Стоп».");return;}
+              if(finish())schedule();
             };
             no.onclick=()=>approval.cancel();
             approvals.add(approval);document.addEventListener("keydown",key);
             if(approvals.size===1)approval.focus();
             ui.stop.onclick=()=>approval.cancel();
-          }else afterPreviewPaint(speak);
+          }else schedule();
         }else if(meeting.config.guestVoice){
-          play(decode(ev.audio),buses.headphones,speaker,ui,turnId,speechEnd,id);
+          const sound=decode(ev.audio);
+          queuePlayback(speaker,release=>{
+            if(!outputAllowed()){void receipt(id,turnId,speaker,"cancelled",speechEnd);release();return;}
+            play(sound,buses.headphones,speaker,ui,turnId,speechEnd,id,release);
+          },()=>{ui.delivery.textContent="Вывод отменён";void receipt(id,turnId,speaker,"cancelled",speechEnd);});
         }else{ui.delivery.textContent="Перевод текстом · не озвучивался";void receipt(id,turnId,speaker,"completed",speechEnd);}
       }else if(ev.type==="error"){
-        ++startEpoch;connectionHealthy=false;stopPlayers("owner");
         throw Error(ev.message+" · AI остановлен, автоматического повтора нет.");
       }else if(ev.type==="done")sawDone=true;
     };
@@ -279,7 +313,7 @@ async function turn(speaker,samples,speechEnd,ownerGeneration=startEpoch){
     if(line.trim())throw Error("Неполный ответ. Расход необходимо проверить.");
     if(!sawDone)throw Error("Связь прервалась до квитанции. Новых платных запросов нет до проверки расхода.");
   }catch(e){
-    if(current()){ui.delivery.textContent="Ошибка · вывод не подтверждён";notice(e.message);connectionHealthy=false;stat("AI остановлен · ошибка");stopPlayers();}
+    if(current()){ui.delivery.textContent="Ошибка · вывод не подтверждён";failProcessing(e.message);}
   }finally{
     controllers.delete(controller);
     if(current()){
@@ -341,9 +375,9 @@ async function poll(){
   try{
     const state=await request(`/sessions/${id}`);
     if(meeting?.id!==id)return;
-    recovery=0;connectionHealthy=state.status==="active";
+    recovery=0;connectionHealthy=!processingFailure&&state.status==="active";
     $("meetingBudget").textContent=`Верхняя оценка: ${money(state.settled_micro_usd)} · резерв: ${money(state.reserved_micro_usd)} · лимит ${money(state.budget_limit_micro_usd)}. Это не счёт провайдера.`;
-    if(!connectionHealthy){stat("AI остановлен");notice("Встреча остановлена или расход неизвестен. Новые платные операции запрещены.");stopPlayers("owner");return;}
+    if(!connectionHealthy){stat("AI остановлен");notice(processingFailure||"Встреча остановлена или расход неизвестен. Новые платные операции запрещены.");stopPlayers("owner");return;}
     const left=Number(state.budget_limit_micro_usd)-Number(state.settled_micro_usd)-Number(state.reserved_micro_usd);
     if(left<readiness.translationReserveMicro+readiness.languageReserveMicro){
       notice("Недостаточно резерва для следующей реплики. AI не запускает её; оригинал собеседника остаётся доступен.");
@@ -378,7 +412,7 @@ async function startMeeting(){
     if(startEpoch!==token||audioBuses()!==buses)return;
     const created=await request("/sessions",config);
     if(startEpoch!==token||audioBuses()!==buses){await request(`/sessions/${created.id}/end`,{});return;}
-    meeting=created;++runEpoch;connectionHealthy=true;paused=false;latestGuest=null;recovery=0;
+    meeting=created;++runEpoch;processingFailure=null;connectionHealthy=true;paused=false;latestGuest=null;recovery=0;
     $("modeTitle").textContent="Встреча · платная обработка OpenAI";
     $("modeBadge").textContent="Dev · перевод"+(config.hints?" + Hint":"");
     $("ownerRouteDescription").textContent="Исходная речь не проходит в видеозвонок. Выводится только проверенный английский после языкового шлюза и необходимого Enter.";
