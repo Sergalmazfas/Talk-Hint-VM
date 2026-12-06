@@ -28,7 +28,7 @@ describe("Chat actions / phone context — offline only", () => {
   });
   it("unifies only the native chat plan model, with natural action-based questions", () => {
     expect(CHAT_MODEL).toBe("gpt-6-sol");
-    expect(CHAT_INSTRUCTIONS).toContain("1–2 missing essentials");
+    expect(CHAT_INSTRUCTIONS).toContain("не более трёх");
     expect(CHAT_INSTRUCTIONS).toContain("not an assumed profession");
     expect(CHAT_INSTRUCTIONS.toLowerCase()).toContain("invent no facts");
   });

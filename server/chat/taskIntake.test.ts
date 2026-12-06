@@ -81,7 +81,7 @@ describe("Concise Secretary intake: task, not profession", () => {
     const p = clone();
     expect(bundledTaskQuestion(p)).toBe(-1);
     p.sayAsk.push("Please check whether the case is still there right now.");
-    expect(bundledTaskQuestion(p)).toBe(p.sayAsk.length - 1);
+    expect(bundledTaskQuestion(p)).toBe(-1); // Length alone is now advisory.
     p.sayAsk[p.sayAsk.length - 1] = "No payment, he can wait until 8.";
     expect(bundledTaskQuestion(p)).toBe(p.sayAsk.length - 1);
     const projected = spokenAssignment(secretaryInstruction(p));
@@ -90,7 +90,7 @@ describe("Concise Secretary intake: task, not profession", () => {
     expect(projected).toContain("by digits/letters");
     expect(projected).toContain('"to":"08:00"');
     p.expectedQuestions = [{ q: "Who?", answer: "Please provide the full description and all other missing details right now." }];
-    expect(overlongTaskAnswer(p)).toBe(0);
+    expect(overlongTaskAnswer(p)).toBe(-1);
     p.expectedQuestions[0].answer = null;
     expect(overlongTaskAnswer(p)).toBe(-1);
   });
@@ -114,10 +114,10 @@ describe("Concise Secretary intake: task, not profession", () => {
     expect(method).toContain("planHash");
     expect(method).not.toContain("JSONEncoder().encode(plan)");
   });
-  it("compacts the comparable block below 5000 without exporting another hidden full catalogue", () => {
-    expect(CONCISE_CHAT_INSTRUCTIONS.length + conciseIntakeInstructions().length).toBeLessThanOrEqual(5000);
-    expect(CONCISE_CHAT_INSTRUCTIONS).toContain("1–2");
-    expect(CONCISE_CHAT_INSTRUCTIONS).toContain("<=8 words");
+  it("bounds the universal block without exporting another hidden full catalogue", () => {
+    expect(CONCISE_CHAT_INSTRUCTIONS.length + conciseIntakeInstructions().length).toBeLessThanOrEqual(8000);
+    expect(CONCISE_CHAT_INSTRUCTIONS).toContain("не более трёх");
+    expect(CONCISE_CHAT_INSTRUCTIONS).toContain("aim around 8 words");
     expect(CONCISE_CHAT_INSTRUCTIONS).toContain("Outside: only inquire/report");
     expect(conciseIntakeInstructions()).not.toContain("medical records");
   });

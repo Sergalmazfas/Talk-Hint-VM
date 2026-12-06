@@ -15,7 +15,6 @@ beforeEach(() => {
 
 describe("Single-item Secretary plan repair", () => {
   it.each([
-    ["Please explain the available options for collecting this item tomorrow", "length"],
     ["Where? When?", "multiple_questions"],
     ["Where and when?", "multiple_questions"],
     ["Where; ask when?", "multiple_questions"],
@@ -31,15 +30,16 @@ describe("Single-item Secretary plan repair", () => {
     expect(bundledTaskQuestion(p)).toBe(1);
     expect(JSON.stringify(d)).not.toContain(text);
   });
-  it("still accepts exactly eight spoken words and rejects nine", () => {
+  it("accepts both eight and nine spoken words without length rejection", () => {
     const p = base(); p.sayAsk = ["one two three four five six seven eight"];
     expect(taskQuestionIssue(p)).toBeUndefined();
     p.sayAsk[0] += " nine";
-    expect(taskQuestionIssue(p)).toMatchObject({ index: 0, reason: "length", wordCount: 9 });
+    expect(taskQuestionIssue(p)).toBeUndefined();
   });
   it("reports every applicable category, preserving the original eight-word check", () => {
     const p = base(); p.sayAsk = ["Please explain everything about the pickup until eight? Where?"];
-    expect(taskQuestionIssue(p)?.reasons).toEqual(expect.arrayContaining(["length", "deadline", "multiple_questions"]));
+    expect(taskQuestionIssue(p)?.reasons).toEqual(expect.arrayContaining(["deadline", "multiple_questions"]));
+    expect(taskQuestionIssue(p)?.reasons).not.toContain("length");
   });
   it("allows replacing/splitting only the selected item", () => {
     const p = base(); p.sayAsk = ["Is it ready?", "Where? When?", "Thank you."];
@@ -79,12 +79,12 @@ describe("Single-item Secretary plan repair", () => {
       [], new AbortController().signal)) events.push(e);
   }
   it("passes index/reason to the one model correction and returns a proposed card", async () => {
-    const p = base(); p.sayAsk.push("Please explain the available options for collecting this item tomorrow");
+    const p = base(); p.sayAsk.push("Where should he go and who should he ask for?");
     const n = p.sayAsk.length - 1, fixed = structuredClone(p); fixed.sayAsk[n] = "Which entrance?";
     mocks.create.mockReturnValueOnce(round(p)).mockReturnValueOnce(round(fixed));
     const events: any[] = []; await generate(events);
     const diagnostic = events.find(e => e.validation)?.validation;
-    expect(diagnostic.issues[0]).toMatchObject({ path: `sayAsk.${n}`, reason: "length", maximum: 8 });
+    expect(diagnostic.issues[0]).toMatchObject({ path: `sayAsk.${n}`, reason: "multiple_questions" });
     const feedback = JSON.parse(mocks.create.mock.calls[1][0].input.find((x: any) => x.type === "function_call_output").output);
     expect(feedback.repairScope).toMatchObject({ index: n, preserveOtherItemsAndFields: true });
     expect(events.find(e => e.action)?.action.plan.sayAsk).toEqual(fixed.sayAsk);
@@ -96,7 +96,8 @@ describe("Single-item Secretary plan repair", () => {
     fixed.goal += " rewritten";
     mocks.create.mockReturnValueOnce(round(p)).mockReturnValueOnce(round(fixed));
     const events: any[] = [];
-    await expect(generate(events)).rejects.toBeInstanceOf(PlanValidationError);
+    const failure = await generate(events).then(() => null, error => error);
+    expect(failure, JSON.stringify(events)).toBeInstanceOf(PlanValidationError);
     expect(events.some(e => e.action)).toBe(false);
     expect(mocks.create).toHaveBeenCalledTimes(2);
   });

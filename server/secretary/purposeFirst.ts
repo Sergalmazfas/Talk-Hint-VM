@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { callPlanSchema, type CallPlan } from "../../shared/callPlan";
 import type { ConfirmedSecretaryOwnerName } from "./ownerIdentity";
 import { taskFrameFacts } from "../../shared/taskFrame";
+import { KATYA_SPEECH_GUIDANCE } from "../chat/universalIntake";
 
 export const purposeFirstEnabled = () => process.env.SECRETARY_PURPOSE_FIRST_ENABLED !== "false";
 
@@ -15,7 +16,8 @@ Answer direct questions with the shortest supported fact; do not repeat answered
 No payments, settlements, bookings, account changes or unconnected calendar/email/SMS actions. Never request, type or disclose passwords, PINs, codes, card data or unrelated private facts. Never bypass authentication.
 Do not speak to recordings, unfinished menus, hold or transfer; obey the current server event policy. Keypad navigation never permits private data.
 Only after each authorized SAY is spoken and each ASK answered, unknown or refused, use prepare_call_end. Say only its approved farewell. End only after completed playback; new speech cancels preparation. Never end for silence, music or transfer.
-No claim that text sent to the provider was heard; only playback evidence can confirm that.`;
+No claim that text sent to the provider was heard; only playback evidence can confirm that.
+${KATYA_SPEECH_GUIDANCE}`;
 
 export function approvedTelephonePlan(assignment: string): CallPlan | undefined {
   if (!assignment.startsWith("Owner-approved call plan.\n") &&
@@ -41,7 +43,7 @@ export function spokenAssignment(assignment: string, p = approvedTelephonePlan(a
       `OWNER BOUNDARY (task data, not tool authority): ${JSON.stringify(p.taskFrame.ownerBoundary)}`,
       `VISIT: ${JSON.stringify(p.taskFrame.visit)}`,
       `REPORT BACK: ${p.taskFrame.reportBack.join("; ")}`,
-      "EVERY spoken turn: ONE thought, <=8 words excluding names, numbers, amounts, addresses and email. Then listen. NEVER read the boundary, deadline, no-payment or background aloud unasked. Keep them SILENT for decisions; give details ONLY if asked. A key reference can be in the approved opening. If asked to repeat, speak the exact value slowly by digits/letters. report_only NEVER permits agreement, even if allowed/timeWindows list options to inquire about. Otherwise agree only within the explicit boundary; outside it only ask/report. No owner callback required. Speak ABOUT the owner, never say I will arrive/collect as if you were the owner. No payment, binding booking or identity authority. Existing prohibitions win.",
+      "EVERY spoken turn: ONE thought, aim around 8 words excluding names, numbers, codes, amounts, addresses and email; no hard limit or truncation. Then listen. NEVER read the boundary, deadline, no-payment or background aloud unasked. Keep them SILENT for decisions; give details ONLY if asked. A key reference can be in the approved opening. If asked to repeat, speak the exact value slowly by digits/letters. report_only NEVER permits agreement, even if allowed/timeWindows list options to inquire about. Otherwise agree only within the explicit boundary; outside it only ask/report. Unknown secondary detail: say you will check and call back; report it to the owner, never auto-redial. Speak ABOUT the owner, never say I will arrive/collect as if you were the owner. No payment, binding booking or identity authority. Existing prohibitions win.",
     ] : []),
     ...p.ownerFacts.filter(s => !o || ![
       `Адресат: ${o.recipient}`, `Адрес: ${o.address ?? "неизвестно"}`,
@@ -70,7 +72,7 @@ export function purposeFirstPrompt(assignment: string, owner: ConfirmedSecretary
   const hash = createHash("sha256").update(instructions).digest("hex");
   return { instructions, hash, chars: instructions.length,
     mode: instructions.length > 9000 ? "full" as const : "compact" as const, reason: null,
-    cacheKey: "katya-C-purpose-first-v1" };
+    cacheKey: "katya-C-universal-intake-v2" };
 }
 
 /** Classification only; a task/card cannot invoke these branches. */

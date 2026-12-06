@@ -1,3 +1,4 @@
+import { secretaryTurnLengths, secretaryLengthLine } from "../../shared/secretaryTurnLengths";
 import type { ProjectModelState } from "../../shared/projectModel";
 import { recordedCallVersion } from "../codeVersion";
 import { log } from "./domain";
@@ -43,6 +44,7 @@ export type SecretaryOutcome = null | { pending: true } | {
   pending: false; succeeded: string[]; failed: string[]; needsOwner: string[];
   taskId?: string; costMicroUsd: number; tokens: { input: number; output: number };
   summaryTop?: { learned: string; wentWrong: string; nextAction: string };
+  speechLengths?: ReturnType<typeof secretaryTurnLengths>;
   checklist?: any[]; metrics?: any;
   teamReview?: any;
 };
@@ -221,6 +223,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   try { summary = JSON.parse(doc(p.summaryId) ?? "null"); } catch {}
   try { author = JSON.parse(doc(p.authorId) ?? "null"); } catch {}
   try { review = JSON.parse(doc(p.reviewId) ?? "null"); } catch {}
+  const speechLengths = secretaryTurnLengths(p.evidence.transcript, p.evidence.points.join("\n"));
   if (p.evidence.reviewVersion === 3) {
     const team = { version: 3, intake: p.evidence.teamIntake?.output ?? null, author, qa: review,
       letter: p.error ? null : normalizeCompactLetter(summary), confirmed: p.verdict === "confirmed" && !p.error,
@@ -238,9 +241,9 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
     });
     return { pending: false, ...cost,
       costMicroUsd: spent + (intakeRun?.cost ?? (intakeRun?.status === "unknown" ? intakeRun.reserve : 0)),
-      teamReview: team, checklist: author?.points ?? [],
+      teamReview: team, speechLengths, checklist: author?.points ?? [],
       summaryTop: { learned: lines.slice(0, 3).join(" "), wentWrong: lines[3], nextAction: lines[4] },
-      succeeded: lines, failed: team.confirmed ? [] : ["QA не подтвердила: цитаты/действия доступны в полном JSON"],
+      succeeded: [...lines, secretaryLengthLine(speechLengths)], failed: team.confirmed ? [] : ["QA не подтвердила: цитаты/действия доступны в полном JSON"],
       needsOwner: [summary?.improvement ? `${summary.improvement.id} — да/нет` : "Доказательного предложения нет"],
     };
   }
@@ -260,7 +263,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
     : `${summary.outcome}; договорено: ${p.verdict === "confirmed" ? JSON.stringify(summary.agreed) : "не подтверждено"}; осталось: ${JSON.stringify(gaps(summary.remaining))}; не проверено: ${JSON.stringify(gaps(summary.unverified))}`;
   const brief = (value: unknown, fallback: string) => typeof value === "string" && value.trim() && !future(value) ?
     value.replace(/[\r\n]+/g, " ").slice(0, 300) : fallback;
-  return { pending: false, ...cost,
+  return { pending: false, ...cost, speechLengths,
     ...(p.evidence.teamIntake ? { teamReview: { version: 1,
       intake: p.evidence.teamIntake.output, intake_primary: p.evidence.teamIntake.primary ?? null,
       author: author?.teamReview ?? null,

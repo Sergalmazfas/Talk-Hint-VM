@@ -10,7 +10,7 @@
       "team/structure.md",
       "team/status.md"
     ],
-    "githubPassportVersion": 17,
+    "githubPassportVersion": 18,
     "githubPassportVersionIsNotDatabaseBookVersion": true,
     "passportChangesRequireOwnerYes": true
   },
@@ -18,22 +18,29 @@
     "commit": "f774daa8fcca23c587a57c1d413d046e2711efc9",
     "policyAtExport": "Database/source documents were primary; superseded by owner decision on 2026-12-06",
     "legacyFields": [
-      "snapshotAssembledAt", "sourceRevisionRecheckedAt", "git", "production",
-      "development", "documents", "codeSources", "unavailable", "sanitizedCopies"
+      "snapshotAssembledAt",
+      "sourceRevisionRecheckedAt",
+      "git",
+      "production",
+      "development",
+      "documents",
+      "codeSources",
+      "unavailable",
+      "sanitizedCopies"
     ],
     "meaning": "Original 2026-11-29 provenance, hashes and access limitations, NOT current runtime or hashes of edited canonical files"
   },
   "currentFiles": {
     "team/README.md": "6fb1b7bdaa982380d83af4f79714d4ef73e13191d00faeefb6e051a98db89d31",
-    "team/product/passport.md": "ec965ac0c692106c50531c0f21101d188b3e2d8069b59672f7af9a88ef2d05f0",
+    "team/product/passport.md": "b0d821480068cff2c9d7bb0dddaa3c48039f192b98ae20a71d1f231c6098e63f",
     "team/product/README.md": "25f569d2d31d49b5fda7088f65b9ff6589f85938899a00adcd579408aa0c6ec8",
     "team/structure.md": "db29beb079e016b9b60a731afe43437892c1f40f43352f19a8643f8f3352878b",
-    "team/status.md": "63df3e6847742f67aad9b225aae16b6a918dd8d1bc660dcd674fadf1e46e0fda",
-    "team/journal.md": "9c9fba9f8909d966d8fd646c5ce4b2f257261802c8c3a70e899a5245f89eb721",
-    "team/decisions-log.md": "ade5a05e58ca0dc0b2858eb20a559df85f5d89f41f3ff4aa066a3b3fde7b5d06",
+    "team/status.md": "caeac292959114eb9ee8d94274e89b137c93e40823c8b8edc8067f1f73955602",
+    "team/journal.md": "529474885e0313420b85a5aa0c16332b268efa4ae4404e1d1876bd313b2c0e97",
+    "team/decisions-log.md": "2ef2b6531a0324bcb374d2500977c08259f03303d5fb68ba7cc10dda9464d202",
     "team/sync-plan.md": "eacc8ed4eaa1c30b044f543dfb396b09e28e38ef66c215ecccff78b57f2d6446",
     "team/tasks.md": "e76617c87b2d3ba7de4dad647ee995decec2b786ee83ffb36ddadf20dbfad84f",
-    "replit.md": "54f54ccef89010a3013134d9487a7aa1418dd8045deea710e28fb726d0171b37",
+    "replit.md": "7fabd6921dfa1cca177e936b0a6ba84203604ceb1de3b96109684af8eacddb5f",
     "team/hint-experiments.md": "82aced0d323c7221c35dbb6d962015c9e98777e9f927dc9bd01d554cdb08f7ce"
   },
   "snapshotAssembledAt": "2026-11-29T19:43:59.945Z",

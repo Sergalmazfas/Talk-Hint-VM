@@ -9,6 +9,14 @@ const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 const zone = z.string().max(80).refine(s => {
   try { new Intl.DateTimeFormat("en", { timeZone: s }); return true; } catch { return false; }
 });
+const preparationSchema = z.object({
+  taskEvidence: line,
+  essentialFacts: z.array(z.object({
+    label: line, state: z.enum(["known", "missing", "owner_unknown", "ambiguous"]),
+    evidence: z.string().max(700), question: z.string().max(500),
+  }).strict()).max(12),
+  proceedWithout: z.string().min(1).max(500).nullable(),
+}).strict();
 /** Optional, signed task DATA; never grants payments, identity access or tool authority. */
 export const taskFrameSchema = z.object({
   openingApproval: z.object({
@@ -30,6 +38,7 @@ export const taskFrameSchema = z.object({
     timeWindows: z.array(z.object({ date, from: time, to: time }).strict()).max(14),
   }).strict(),
   reportBack: z.array(line).min(1).max(8),
+  preparation: preparationSchema.optional(),
 }).strict();
 export type TaskFrame = z.infer<typeof taskFrameSchema>;
 const str = { type: "string", minLength: 1, maxLength: 500 };
@@ -48,6 +57,14 @@ export const TASK_FRAME_OPENAPI = object({
       items: object({ date: { type: "string", format: "date" }, from: { type: "string", pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" },
         to: { type: "string", pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" } }) } }),
   reportBack: { ...arr, minItems: 1 },
+  preparation: object({
+    taskEvidence: str,
+    essentialFacts: { type: "array", maxItems: 12, items: object({
+      label: str, state: { type: "string", enum: ["known", "missing", "owner_unknown", "ambiguous"] },
+      evidence: { type: "string", maxLength: 700 }, question: { type: "string", maxLength: 500 },
+    }) },
+    proceedWithout: { type: ["string", "null"], minLength: 1, maxLength: 500 },
+  }),
 });
 
 /** Presentation in existing iOS fact rows; unknown time/date never becomes a promise. */

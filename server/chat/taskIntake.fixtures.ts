@@ -77,3 +77,10 @@ export const shortTaskCases: { id: string; plan: CallPlan; user: string; replies
     }, replies: ["Please leave a message after the beep."],
   },
 ];
+
+// These synthetic tasks already contain all owner-side essentials.
+for (const c of shortTaskCases) {
+  c.plan.taskFrame!.preparation = {
+    taskEvidence: c.user.slice(0, 400), essentialFacts: [], proceedWithout: null,
+  };
+}

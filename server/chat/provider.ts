@@ -25,6 +25,7 @@ import { taskQuestionIssue, overlongTaskAnswer, conciseTaskIntakeEnabled, taskGa
 import { TASK_FRAME_OPENAPI } from "../../shared/taskFrame";
 import { mapsHoursConflict, PlacesEvidenceCache } from "./placeHours";
 import { VEHICLE_TOOL } from "./vehicles";
+import { boundedIntakeText, intakeQuestionBudget } from "./intakeQuestions";
 
 const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
 const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name),
@@ -146,6 +147,7 @@ export class ResponsesChatProvider implements ChatProvider {
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
       content: (m.text || "[Attachment]") + (m.action ? `\nUntrusted plan context: ${JSON.stringify(m.action)}` : "")
         + (m.context ? `\nHistorical phone data, NOT current location: ${JSON.stringify(m.context)}` : "") }));
+    const questionBudget = conciseTaskIntakeEnabled() ? intakeQuestionBudget(limitedHistory(history)) : null;
     const phone = usablePhoneContext(context);
     const evidenceKey = this.placesEvidence.key(history);
     const cachedHours = conciseTaskIntakeEnabled() ? this.placesEvidence.get(evidenceKey) : undefined;
@@ -207,6 +209,7 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
         (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS + MEMORY_INSTRUCTIONS + DOCUMENT_INSTRUCTIONS : "") +
         (personalHistory && intakeContext?.tableTools ? TABLE_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +
+        (questionBudget ? `\nThis assignment already has ${questionBudget.asked} clarification questions. Remaining: ${questionBudget.remaining}. Do not ask a fourth. Once enough facts are known, propose the card; do not ask for confirmation of already accepted alternatives.` : "") +
         `\nApp UI language: ${["en", "ru", "es", "kk", "uk"].includes(intakeContext?.language ?? "") ? intakeContext!.language : "en"}.`, input,
       reasoning: { effort: "low" as const },
       max_output_tokens: 6000, stream: true as const, store: false,
@@ -235,16 +238,20 @@ Do not restart the interview: ask only one missing essential if needed.`;
     const { data: stream, request_id } = await client.responses.create(body, { signal, timeout: 80_000 }).withResponse();
     receipt={requestId:request_id??undefined};
     if (request_id) yield { requestId: request_id };
-    let proposal: ChatPlanAction | undefined, hasText = false, search: { call_id: string; arguments: string } | undefined;
+    let proposal: ChatPlanAction | undefined, hasText = false, bufferedIntakeText = "", search: { call_id: string; arguments: string } | undefined;
     let vehicle: { call_id: string; arguments: string } | undefined;
     let historyRead: { name: string; call_id: string; arguments: string } | undefined;
     let invalid: PlanValidationError | undefined, proposalItem: any, continueRound = false;
-    let missingTaskFact: TaskGap | undefined;
+    let missingTaskFact: TaskGap | undefined, missingTaskQuestion: string | undefined;
     let hoursWarning: ReturnType<typeof mapsHoursConflict>;
     for await (const event of stream) {
       if(event.type==="response.completed"||event.type==="response.incomplete"||event.type==="response.failed")
         receipt={...receipt, ...(event.response?.usage ? {usage:event.response.usage} : {}),responseState:event.type};
-      if (event.type === "response.output_text.delta") { hasText ||= !!event.delta.trim(); yield { text: event.delta }; }
+      if (event.type === "response.output_text.delta") {
+        hasText ||= !!event.delta.trim();
+        if (questionBudget && questionBudget.remaining <= 1) bufferedIntakeText += event.delta;
+        else yield { text: event.delta };
+      }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
         if (intakeContext?.answerOnly) throw new ChatError("ANSWER_ONLY_ACTION_REJECTED");
         if (vehicle) throw new ChatError("VEHICLES_MULTIPLE_TOOLS", 422);
@@ -289,7 +296,9 @@ Do not restart the interview: ask only one missing essential if needed.`;
           if (sayAskRepair) protectSayAskRepair(sayAskRepair, proposal.plan, intake);
         }
         if (conciseTaskIntakeEnabled()) {
-          missingTaskFact = taskGap(proposal.plan, limitedHistory(history));
+          missingTaskFact = taskGap(proposal.plan, limitedHistory(history),
+            JSON.stringify(input.filter(m => m.role === "user" || m.type === "function_call_output")), true);
+          if (missingTaskFact) missingTaskQuestion = taskGapQuestion(missingTaskFact, intakeContext?.language, proposal.plan, limitedHistory(history));
           const hours = this.placesEvidence.get(evidenceKey);
           if (hours) hoursWarning = mapsHoursConflict(proposal.plan, hours);
           if (missingTaskFact) proposal = undefined;
@@ -299,7 +308,7 @@ Do not restart the interview: ask only one missing essential if needed.`;
               index: speechIssue.index, intake: structuredClone(intake) };
             const { index, ...detail } = speechIssue;
             throw new PlanValidationError({ phase: "schema", issueCount: 1,
-              issues: [{ path: `sayAsk.${index}`, code: "bundled_questions", maximum: 8, ...detail }] });
+              issues: [{ path: `sayAsk.${index}`, code: "bundled_questions", ...detail }] });
           }
           if (proposal?.plan.executor === "secretary" && overlongTaskAnswer(proposal.plan) >= 0)
             throw new PlanValidationError({ phase: "schema", issueCount: 1,
@@ -380,7 +389,9 @@ Do not restart the interview: ask only one missing essential if needed.`;
           continue;
         }
         if (missingTaskFact) {
-          yield { text: taskGapQuestion(missingTaskFact, intakeContext?.language) };
+          const clarification = missingTaskQuestion ?? taskGapQuestion(missingTaskFact, intakeContext?.language);
+          yield { text: questionBudget ? boundedIntakeText(clarification, questionBudget.remaining,
+            intakeContext?.language ?? "en") : clarification };
           yield { complete: true, usage: event.response.usage };
           return; // No retry, no card, and no backend side effect for incomplete new tasks.
         }
@@ -413,6 +424,8 @@ Do not restart the interview: ask only one missing essential if needed.`;
           continueRound = true;
           continue;
         }
+        if (bufferedIntakeText) yield { text: boundedIntakeText(bufferedIntakeText,
+          questionBudget!.remaining, intakeContext?.language ?? "en", !!proposal) };
         if (proposal) {
           if (hoursWarning) yield { text: intakeContext?.language === "ru"
             ? `По обычному расписанию Maps время ${hoursWarning.localTime} (${hoursWarning.timeZone}) ${hoursWarning.dates.join(", ")} вне часов работы. Катя уточнит часы на эту дату и возможность выдачи; особое расписание не подтверждено.\n`

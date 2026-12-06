@@ -34,7 +34,12 @@ export function proposedPlan(raw: unknown): ChatPlanAction {
     plan = presented.data;
   }
   if (plan.executor === "secretary" && plan.taskFrame) {
-    const presented = callPlanSchema.safeParse({ ...plan, ownerFacts: [...plan.ownerFacts,
+    const p = plan.taskFrame.preparation;
+    const waived = p?.proceedWithout ? p.essentialFacts.filter(f => f.state !== "known").map(f => `${f.label}: ${f.state}`) : [];
+    const presented = callPlanSchema.safeParse({ ...plan,
+      unknowns: Array.from(new Set([...plan.unknowns, ...waived])),
+      ownerFacts: [...plan.ownerFacts,
+      ...(p?.proceedWithout ? [`Владелец разрешил уточнить без данных: ${p.proceedWithout}`] : []),
       ...taskFrameFacts(plan.taskFrame)].filter((s, i, all) => all.indexOf(s) === i) });
     if (!presented.success) throw new PlanValidationError(planValidation("schema", presented.error.issues));
     plan = presented.data;

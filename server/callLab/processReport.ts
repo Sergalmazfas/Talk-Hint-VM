@@ -5,6 +5,7 @@ import { productLetterSection } from "./productFollowup";
 import { actionReportText } from "../team/actionReports";
 import { teamMailHeader, teamMailDetails } from "../../shared/teamReview";
 import { renderHintSummary } from "./hintSummary";
+import { secretaryLengthLine } from "../../shared/secretaryTurnLengths";
 
 export function preparationLetterSection(report: any): string {
   const p = report?.preparation;
@@ -99,7 +100,7 @@ export function renderProcessLetter(report: any): { subject: string; body: strin
     const link = typeof path === "string" && /^\/api\/admin\/call-lab\/reports\/[a-f0-9]{64}$/.test(path)
       ? `${reportOrigin(report.environment)}${path} (вход владельца)` : "В закрытой лаборатории владельца.";
     return { subject: "Катя · что узнали и что исправить",
-      body: [...teamMailHeader(report), `Полный разбор: ${link}`,
+      body: [...teamMailHeader(report), secretaryLengthLine(report.secretaryReview?.speechLengths), `Полный разбор: ${link}`,
         "Новое правило на сохранённом звонке; разбор команды не является вашим согласием. Ответьте да/нет по ID."].join("\n") };
   }
   const rendered = renderProcessLetterContent(report), v = report.code_version;
@@ -121,7 +122,7 @@ export function renderProcessLetter(report: any): { subject: string; body: strin
       : issues.join("; ") || "причина расхождения не сохранена; независимая проверка не выполнена или её результат не сохранён."}\n\n` : "";
   const header = teamMailHeader(report);
   const details = teamMailDetails(report);
-  return { ...rendered, body: `${qaLine}${header.length ? header.join("\n") + "\n\n" : ""}${details ? details + "\n\n" : ""}${rendered.body}\n\n${versionLine}${report.mode === "secretary" ? "" : preparationLetterSection(report)}` };
+  return { ...rendered, body: `${qaLine}${header.length ? header.join("\n") + "\n\n" : ""}${details ? details + "\n\n" : ""}${rendered.body}\n\n${versionLine}${report.mode === "secretary" ? "\n" + secretaryLengthLine(report.secretaryReview?.speechLengths) : preparationLetterSection(report)}` };
 }
 function renderProcessLetterContent(report: any): { subject: string; body: string } {
   const reports = Array.isArray(report.action_reports) ? report.action_reports : [];
