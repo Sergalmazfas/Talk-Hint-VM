@@ -6375,3 +6375,17 @@ mtime_ms = 1796533672631
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/8f64251e-868d-48ad-9227-4566b6cb2622/06971d5e-c443-47ea-a016-2c915bd4fbf7"
 storage_version_token = "1796534282374653"
 content_type = "text/html"
+
+[[outputs]]
+id = "xEn5vIvjijz3LaIOkulG2"
+uri = "file://generated-artifacts/hintfox-session-audit-2026-12-06.txt"
+type = "text"
+title = "HintFox: дословные фрагменты пяти сессий"
+description = "Частный экспорт:2 сессии после Publish и3 до,68 фрагментов без исправлений; ограничения данных и последовательность закрытия."
+logical_id = "3ddbbd45-b938-4721-925a-d9ae8bde6ad5"
+content_hash = "sha256:c40d64a4f0d6d06fb45d605ac4136a0f8b831e1ae2a10c4cb02cd45b10214d0f"
+size = 12614
+mtime_ms = 1796600679321
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3ddbbd45-b938-4721-925a-d9ae8bde6ad5/1957a9aa-d2ee-4e5f-914f-1ab78c580878"
+storage_version_token = "1796600680025513"
+content_type = "text/plain"
