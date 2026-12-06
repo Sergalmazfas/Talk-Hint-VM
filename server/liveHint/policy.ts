@@ -69,3 +69,12 @@ export const deviceTiming = z.object({
   clockId: z.string().uuid(),
 }).strict().refine(x => x.cardVisibleMonoMs >= x.speechEndMonoMs &&
   x.cardVisibleMonoMs - x.speechEndMonoMs <= 60_000);
+
+export const eagerDeviceTiming = z.object({
+  callSid: z.string().regex(/^CA[a-fA-F0-9]{32}$/), provider: providerSchema,
+  contractVersion: z.literal(2), utteranceId: z.number().int().positive(),
+  hintId: z.string().uuid(), epoch: z.number().int().positive(), hintRevision: z.number().int().positive(),
+  visiblePhase: z.enum(["first_words", "english_complete", "final"]),
+  speechEndMonoMs: z.number().finite().nonnegative(), cardVisibleMonoMs: z.number().finite().nonnegative(),
+  clockId: z.string().uuid(),
+}).strict().refine(x => Math.abs(x.cardVisibleMonoMs - x.speechEndMonoMs) <= 60_000);

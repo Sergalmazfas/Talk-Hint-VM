@@ -29,6 +29,9 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "0");
   vi.stubEnv("BENCHMARK_ADMIN_EMAILS", "test-owner@example.invalid");
   vi.stubEnv("LIVEHINT_DEV_VERIFIED", "true");
+  vi.stubEnv("HINT_EAGER_DEV_ENABLED", "");
+  vi.stubEnv("HINT_EAGER_OWNER_PILOT", "");
+  vi.stubEnv("REALHINT_PRODUCTION_OWNER_PILOT", "");
   db.query.mockReset(); db.query.mockResolvedValue({ rows: [], rowCount: 1 });
   prefs.status.mockResolvedValue({ remainingMicroUsd: 20e6 });
   prefs.preference.mockResolvedValue("deepHint");
@@ -92,4 +95,32 @@ it("a legacy call without /start stays DeepHint even when the saved preference i
   expect(calls.mergeCallMetadataByCallSid).toHaveBeenCalledWith(sid,
     expect.objectContaining({ hintProvider: "deepHint", liveHintModel: null }));
   stopHintProvider(sid);
+});
+it("v2 exposes the same pipeline for both models only behind the Dev gate", async () => {
+  expect((await (await req("?contractVersion=2")).json()).sharedHintAvailable).toBe(false);
+  vi.stubEnv("HINT_EAGER_DEV_ENABLED", "true");
+  expect(await (await req("?contractVersion=2")).json()).toMatchObject({
+    provider: "deepHint", sharedHintAvailable: true, liveHintAvailable: true, contractVersion: 2,
+    labels: { deepHint: "DeepHint", liveHint: "RealHint" }, budgetScope: "hint-eager-dev-15",
+  });
+  const body = { provider: "deepHint", clientRequestId: "43d94521-baf0-4477-b58d-186740def41d",
+    contractVersion: 2, supportsHintRevisions: true };
+  expect((await req("/start", { ...body, supportsHintRevisions: false })).status).toBe(400);
+  expect((await req("/start", body)).status).toBe(200);
+  const s = await startHintProvider("owner-test", `CA${"d".repeat(32)}`, () => "", () => {});
+  expect(s && "flux" in s).toBe(true);
+  stopHintProvider(`CA${"d".repeat(32)}`);
+});
+it("production v2 uses voiceMonthly; deployment marker suffices and018 never gets new frames", async () => {
+  vi.stubEnv("REPLIT_DEPLOYMENT", "1"); vi.stubEnv("NODE_ENV", undefined);
+  vi.stubEnv("HINT_EAGER_OWNER_PILOT", "true"); vi.stubEnv("REALHINT_PRODUCTION_OWNER_PILOT", "true");
+  expect((await req()).status).toBe(404);
+  expect(await (await req("?contractVersion=2")).json()).toMatchObject({
+    environment: "production", ownerPilot: true, budgetScope: "voiceMonthly", liveHintAvailable: true,
+  });
+  expect(db.query.mock.calls.some(([sql]) => String(sql).includes("chat_agata_sessions"))).toBe(true);
+  expect((await req("?contractVersion=2", undefined, false)).status).toBe(403);
+  vi.stubEnv("REALHINT_PRODUCTION_OWNER_PILOT", "");
+  expect((await req("/start", { provider: "liveHint", clientRequestId: "43d94521-baf0-4477-b58d-186740def41d",
+    contractVersion: 2, supportsHintRevisions: true })).status).toBe(503);
 });

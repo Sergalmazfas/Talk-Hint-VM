@@ -21,6 +21,8 @@ import { handleTranslatorTwilioStream, subscribeTranslatorFeed } from "./transla
 import { storage } from "./storage";
 import { startHintProvider, stopHintProvider, recordHintDeviceTiming, recordLiveHintAck } from "./liveHint/runtime";
 import type { LiveHintSession } from "./liveHint/session";
+import type { SharedHintSession } from "./hintEager/controller";
+import { eagerConfigure } from "./hintEager/policy";
 import { cardsForCall, profileForCall } from "./callProfiles/policy";
 import { handleIncomingSocket } from "./incomingSecretary/runtime";
 import { handleIncomingDevSocket } from "./incomingSecretary/devMicrophone";
@@ -1571,7 +1573,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // Per-user live-call feature toggles (Live Hints + Translation), loaded once on "start".
     // Defaults ON so a load failure never silently disables hints for a paying user.
     let callSettings = { liveHintsEnabled: true, translationEnabled: true };
-    let liveHint: LiveHintSession | undefined;
+    let liveHint: LiveHintSession | SharedHintSession | undefined;
     let liveHintSelected = false;
     let hintProviderSelectionReady: Promise<void> = Promise.resolve();
     const liveHintEarlyAudio: Buffer[] = [];
@@ -1619,7 +1621,15 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // bridged agent (OWNER) — i.e. mirror of a browser outbound call.
     let streamOnCallerLeg = false;
     // Route this call's transcripts/suggestions only to the owning user's UI clients.
-    const uiBroadcast = (message: object) => sendToUser(streamUserId, message);
+    const uiBroadcast = (message: object) => {
+      const m = message as any;
+      // The new owner pilot has ONE automatic card producer. Manual ask_ai
+      // remains an explicit user action, not an automatic fallback model.
+      if (liveHintSelected && (!liveHint || "flux" in liveHint) &&
+        (m.type === "suggestion" || m.type === "fast_phrase") &&
+        m.contractVersion !== 2 && m.source !== "ask") return;
+      sendToUser(streamUserId, message);
+    };
     let goalEngine: GoalEngine | null = null; // Goal State Engine per call
     let deepgramReady = false; // Flag to track if Deepgram is ready
     const audioBuffer: { track: string; data: Buffer }[] = []; // Buffer for early audio
@@ -2585,6 +2595,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       recentOwnerUtterances.push(text);
       if (recentOwnerUtterances.length > RECENT_OWNER_MAX) recentOwnerUtterances.shift();
       ownerTurnsTimed.push({ text, ts: Date.now() });
+      if (liveHint && "ownerText" in liveHint) liveHint.ownerText(text);
       // Strategy Memory: actual Owner speech — the ONLY thing that can turn a
       // suggestion into something "actually said" (suggestion ≠ fact).
       strategyMemory.recordOwnerTurn(text);
@@ -2726,7 +2737,18 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       });
       
       // Wrapper to match SDK interface
+      let eagerConfigured = false;
       const connection = {
+        enableHintEager: () => {
+          const configure = () => {
+            if (!eagerConfigured && liveHint && "flux" in liveHint && resolveSpeakerRole(track, streamOnCallerLeg).isGuestTrack) {
+              eagerConfigured = true;
+              dgWs.send(JSON.stringify(eagerConfigure));
+            }
+          };
+          if (dgWs.readyState === WebSocket.OPEN) configure();
+          else dgWs.once("open", configure);
+        },
         send: (data: Buffer) => {
           if (dgWs.readyState === WebSocket.OPEN) {
             dgWs.send(data);
@@ -2744,6 +2766,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       
       dgWs.on("open", () => {
         log(`[DG] ${track}: open`, "deepgram");
+        connection.enableHintEager();
         reconnectAttempts = 0;
         // Flux has a server-side watchdog (it injects silence on gaps), so no
         // manual KeepAlive ping is needed — and v2 ignores the v1 KeepAlive msg.
@@ -2773,6 +2796,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           //   This is the mirror of the owner-leg case and is what fixes iOS CALLER/YOU being swapped.
           const { isGuestTrack, speakerLabel, speakerCode } =
             resolveSpeakerRole(track, streamOnCallerLeg);
+          if (isGuestTrack && callSettings.liveHintsEnabled && liveHint && "flux" in liveHint)
+            liveHint.flux(event, transcript, response.turn_index);
           
           if (event === "StartOfTurn") {
             log(`[DG] ${track}: StartOfTurn speaker=${speakerLabel}`, "deepgram");
@@ -3276,17 +3301,25 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 const sid = callSid;
                 liveHint = await startHintProvider(streamUserId, sid,
                   () => JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
-                    plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast);
+                    plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
+                    () => callSettings.translationEnabled && callSettings.liveHintsEnabled,
+                    () => callSettings.liveHintsEnabled);
                 if (streamClosed) { stopHintProvider(sid); return; }
                 liveHintSelected = !!liveHint;
+                if (liveHint && "flux" in liveHint) {
+                  deepgramInbound?.enableHintEager?.();
+                  deepgramOutbound?.enableHintEager?.();
+                }
                 if (callSettings.liveHintsEnabled) for (const b of liveHintEarlyAudio) liveHint?.append(b);
                 liveHintEarlyAudio.length = 0;
               }).catch((error: unknown) => {
                 // Selection could not be read: never silently activate a paid Live path.
                 // Preserve default DeepHint on unrelated settings/storage failures.
                 // A KNOWN rejected Live selection must not silently fall back.
-                liveHintSelected = error instanceof Error && error.message === "LIVEHINT_VALIDATION_FAILED";
-                uiBroadcast({ type: "hint_provider_error", code: "HINT_PROVIDER_SELECTION_UNAVAILABLE", callSid });
+                liveHintSelected = (error instanceof Error && error.message === "LIVEHINT_VALIDATION_FAILED") ||
+                  (error as any)?.hintSelected === true;
+                uiBroadcast({ type: "hint_provider_error", code: (error as any)?.code === "VOICE_MONTHLY_LIMIT_REACHED"
+                  ? "VOICE_MONTHLY_LIMIT_REACHED" : "HINT_PROVIDER_SELECTION_UNAVAILABLE", callSid });
               });
 
               // Check for PSTN forwarding mode (roles inverted)

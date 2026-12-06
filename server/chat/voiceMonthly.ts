@@ -58,8 +58,19 @@ export class MonthlyVoiceBudget {
       WHERE user_id=$1 AND day LIKE $2 AND NOT (evidence ? 'labSeries') ORDER BY created_at,id`,
     [user, month + "-%"])).rows;
     const costs = rows.map(row => voiceCost(row));
-    const actualMicroUsd = costs.reduce((n, c) => n + c.actual, 0);
-    const estimatedMicroUsd = costs.reduce((n, c) => n + c.estimated, 0);
+    // Existing calls JSONB is the durable ledger for the Hint owner pilot.
+    // No pseudo voice sessions, new tables, active-session locks or Dev budget.
+    const hintRows = (await db.query(`SELECT v.value AS charge FROM calls c
+      CROSS JOIN LATERAL jsonb_each(COALESCE(c.metadata->'hintVoiceCosts','{}'::jsonb)) v
+      WHERE c.user_id=$1 AND v.value->>'month'=$2`, [user, month])).rows;
+    let hintActual = 0, hintEstimated = 0;
+    for (const row of hintRows) {
+      const x = row.charge;
+      if (!x || !Number.isSafeInteger(x.microUsd) || x.microUsd < 0) continue;
+      if (x.estimated) hintEstimated += x.microUsd; else hintActual += x.microUsd;
+    }
+    const actualMicroUsd = costs.reduce((n, c) => n + c.actual, 0) + hintActual;
+    const estimatedMicroUsd = costs.reduce((n, c) => n + c.estimated, 0) + hintEstimated;
     const occupiedMicroUsd = actualMicroUsd + estimatedMicroUsd;
     return { scope: "chat-voice-shared", policy: VOICE_MONTHLY_POLICY, month, day: voiceDay(),
       timeZone: "America/Chicago", limitMicroUsd: VOICE_MONTHLY_LIMIT, occupiedMicroUsd,
@@ -67,6 +78,22 @@ export class MonthlyVoiceBudget {
       blocked: occupiedMicroUsd >= VOICE_MONTHLY_LIMIT, revision: voiceBudgetRevision,
       blockedByUnknown: false, activeSession: null,
       mailStatus: rows[0]?.evidence?.monthlyWarning?.state ?? "not_needed" };
+  }
+  async recordHintCharge(user: string, callSid: string, attemptId: string, charge: {
+    microUsd: number; estimated: boolean; model: string; cancelled: boolean; usage?: unknown;
+  }) {
+    if (!Number.isSafeInteger(charge.microUsd) || charge.microUsd < 0 ||
+      !/^[a-f0-9-]{36}$/i.test(attemptId)) throw Error("HINT_USAGE_INVALID");
+    const value = { ...charge, month: voiceDay().slice(0, 7), at: new Date().toISOString() };
+    const row = await this.pool.query(`UPDATE calls SET metadata=jsonb_set(
+      COALESCE(metadata,'{}'::jsonb),'{hintVoiceCosts}',
+      COALESCE(metadata->'hintVoiceCosts','{}'::jsonb)||jsonb_build_object($3::text,
+        $4::jsonb||jsonb_build_object('month',COALESCE(metadata->'hintVoiceCosts'->$3->>'month',$4::jsonb->>'month'))))
+      WHERE user_id=$1 AND call_sid=$2
+      AND (NOT (COALESCE(metadata->'hintVoiceCosts','{}'::jsonb) ? $3)
+        OR ((metadata->'hintVoiceCosts'->$3->>'estimated')::boolean=true AND ($4::jsonb->>'estimated')::boolean=false))
+      RETURNING id`, [user, callSid, attemptId, JSON.stringify(value)]);
+    return !!row.rowCount;
   }
   async assertStart(user: string, db: Pool | PoolClient) {
     const budget = await this.status(user, db);
@@ -84,6 +111,12 @@ export class MonthlyVoiceBudget {
     try {
       await db.query("BEGIN");
       await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,66218))", [user]);
+      const claimed = (await db.query(`SELECT 1 AS claimed FROM (
+        SELECT evidence->'monthlyWarning' AS warning FROM chat_agata_sessions WHERE user_id=$1 AND day LIKE $2
+        UNION ALL SELECT metadata->'voiceMonthlyWarning' FROM calls WHERE user_id=$1) w
+        WHERE warning->>'month'=$3 AND warning->>'state' IN ('sending','delivered','unknown_no_retry') LIMIT 1`,
+      [user, month + "-%", month])).rows[0]?.claimed;
+      if (claimed) { await db.query("COMMIT"); return; }
       const row = (await db.query(`SELECT id,evidence FROM chat_agata_sessions WHERE user_id=$1
         AND day LIKE $2 AND NOT (evidence ? 'labSeries') ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
       [user, month + "-%"])).rows[0];
@@ -93,6 +126,19 @@ export class MonthlyVoiceBudget {
         anchor = row.id;
         await db.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{monthlyWarning}',$2::jsonb)
           WHERE id=$1`, [anchor, JSON.stringify({ month, state: "preparing", at: new Date().toISOString() })]);
+      }
+      if (!row) {
+        const hint = (await db.query(`SELECT id,metadata FROM calls c WHERE user_id=$1
+          AND EXISTS(SELECT 1 FROM jsonb_each(COALESCE(c.metadata->'hintVoiceCosts','{}'::jsonb)) v
+            WHERE v.value->>'month'=$2) ORDER BY started_at,id LIMIT 1 FOR UPDATE`, [user, month])).rows[0];
+        const w = hint?.metadata?.voiceMonthlyWarning;
+        if (hint && (!w || w.state === "preflight_failed" ||
+          (w.state === "preparing" && Date.now() - Date.parse(w.at) > 60_000))) {
+          anchor = "hint:" + hint.id;
+          await db.query(`UPDATE calls SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),
+            '{voiceMonthlyWarning}',$2::jsonb) WHERE id=$1`, [hint.id,
+            JSON.stringify({ month, state: "preparing", at: new Date().toISOString() })]);
+        }
       }
       await db.query("COMMIT");
     } catch (e) { await db.query("ROLLBACK"); throw e; } finally { db.release(); }
@@ -105,7 +151,7 @@ export class MonthlyVoiceBudget {
       const messageId = createHash("sha256").update(`chat-voice-month:${user}:${month}`).digest("hex") + "@talkhint-lab.invalid";
       const until = Date.now() + 10_000;
       const id = await deadline(this.mail.sendNotice(binding, messageId, "TalkHint: использовано 80% месячного лимита голоса",
-        `Агата + HintFox, ${month}, America/Chicago.\nМесячный порог новых запусков — $60.\n`
+        `Агата + HintFox + пилот Hint, ${month}, America/Chicago.\nМесячный порог новых запусков — $60.\n`
         + `Фактический учёт: $${(budget.actualMicroUsd / 1e6).toFixed(4)}; `
         + `оценка неподтверждённого: $${(budget.estimatedMicroUsd / 1e6).toFixed(4)}.\n`
         + `При $60 новые разговоры не стартуют. Текущий разговор не обрывается из-за денег, `
@@ -118,6 +164,8 @@ export class MonthlyVoiceBudget {
     }
   }
   private warning(id: string, value: object) {
+    if (id.startsWith("hint:")) return this.pool.query(`UPDATE calls SET metadata=jsonb_set(
+      COALESCE(metadata,'{}'::jsonb),'{voiceMonthlyWarning}',$2::jsonb) WHERE id=$1`, [id.slice(5), JSON.stringify(value)]);
     return this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{monthlyWarning}',$2::jsonb)
       WHERE id=$1`, [id, JSON.stringify(value)]);
   }

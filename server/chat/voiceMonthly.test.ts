@@ -50,6 +50,22 @@ describe("Monthly postpaid chat voice policy", () => {
     expect(status).toMatchObject({ limitMicroUsd: 60_000_000, blockedByUnknown: false, activeSession: null, blocked: false });
     expect(query.mock.calls[0][0]).toContain("day LIKE $2");
   });
+  it("adds the Hint pilot's actual and estimated cancelled requests to the existing $60 month", async () => {
+    const query = vi.fn(async (sql: string) => ({ rows: sql.includes("jsonb_each")
+      ? [{ charge: { microUsd: 10_000_000, estimated: false } }, { charge: { microUsd: 500_000, estimated: true } }]
+      : [row({ agent_id: "retell", provider_cost: { combined_cost: 5000 } })] }));
+    const b = await new MonthlyVoiceBudget({ query } as any).status("owner");
+    expect(b).toMatchObject({ actualMicroUsd: 60_000_000, estimatedMicroUsd: 500_000, blocked: true,
+      blockedByUnknown: false, activeSession: null });
+  });
+  it("Hint usage upgrades unknown to known idempotently without tables or active-voice locks", async () => {
+    const query = vi.fn(async () => ({ rows: [{ id: "call" }], rowCount: 1 }));
+    const b = new MonthlyVoiceBudget({ query } as any);
+    await b.recordHintCharge("owner", "CA" + "a".repeat(32), "43d94521-baf0-4477-b58d-186740def41d",
+      { microUsd: 100, estimated: false, cancelled: true, model: "gpt-5.6-terra" });
+    expect(query.mock.calls[0][0]).toContain("hintVoiceCosts");
+    expect(query.mock.calls[0][0]).not.toMatch(/ALTER|DROP|DELETE|INSERT|reserve_micro_usd/);
+  });
   it.each([59.99, 60, 60.01])("checks $%s only at start, not on the running voice", async dollars => {
     const query = vi.fn(async () => ({ rows: [row({ agent_id: "retell", provider_cost: { combined_cost: dollars * 100 } })] }));
     const budget = new MonthlyVoiceBudget({ query } as any);
