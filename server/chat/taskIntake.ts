@@ -54,6 +54,16 @@ function missingEssentials(plan: CallPlan, turns: Turn[], knownEvidence: string,
   const taskAt = turns.findLastIndex(t => t.role === "user" && norm(t.text).includes(norm(p.taskEvidence)));
   if (taskAt < 0) return true;
   const known = norm(turns.filter(t => t.role === "user").map(t => t.text).join("\n") + "\n" + knownEvidence);
+  const first = p.recipientFirstQuestions;
+  if (required && (!first || first.length !== 3)) return true;
+  if (first) {
+    const distinct = new Set(first.map(q => norm(q.question).replace(/[?!.]+$/, "")));
+    if (distinct.size !== 3) return true;
+    if (first.some(q => q.status === "asked" ||
+      (q.status === "known" && (!q.evidence.trim() || !known.includes(norm(q.evidence)))) ||
+      (q.status === "ownerSkip" && (!q.evidence.trim() ||
+        !backed(q.evidence, turns.slice(taskAt)) || !explicitWaiver(q.evidence))))) return true;
+  }
   if (p.essentialFacts.some(f => f.state === "known" &&
     (!f.evidence.trim() || !known.includes(norm(f.evidence))))) return true;
   const missing = p.essentialFacts.filter(f => f.state !== "known");
@@ -140,6 +150,8 @@ export function taskGapQuestion(gap: TaskGap, lang = "en", plan?: CallPlan, turn
       : "Essential details remain unknown. The task is not ready; no fourth clarification will be asked.";
   }
   if (gap === "essentials") {
+    const pending = prep?.recipientFirstQuestions?.find(q => q.status === "asked");
+    if (pending?.ownerQuestion.trim()) return pending.ownerQuestion;
     const fact = plan?.taskFrame?.preparation?.essentialFacts.find(f => f.state !== "known");
     if (fact?.question) return fact.question;
     if (prep) return lang === "ru" ? "Не удалось сверить известные сведения с источником. Карточка пока не готова; звонок не создан."

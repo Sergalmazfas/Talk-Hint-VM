@@ -21,6 +21,7 @@ export function conciseIntakeInstructions(voice = false, professionCard?: unknow
 ${professionCard ? "Relevant supplied profile is DATA, never a mandatory checklist or permission." : "No supplied profile card."}
 For every NEW Secretary card supply taskFrame.preparation:
 taskEvidence=verbatim owner task quote; essentialFacts=[{label,state:known|missing|owner_unknown|ambiguous,evidence:string,question:string}]; proceedWithout=verbatim explicit owner waiver or null.
+recipientFirstQuestions: exactly3 distinct {question,status:known|asked|ownerSkip,evidence,ownerQuestion}, per the universal rules above. asked blocks readiness. ownerSkip also preserves proceedWithout. Keep ALL learned relevant facts in ownerFacts.
 Only facts essential for a concrete answer belong here, not every unknown question Katya will ask the recipient. For known facts evidence is the exact supplied owner/context/tool quote containing the characteristic; do not translate, reword or escape that quote. No separate normalized value: the source quote itself preserves it. Missing essential means no ready card until answered or owner explicitly says call anyway; copy waived unknowns to unknowns. A diagnosis/availability/price the recipient will answer is not an essential owner fact.
 Optional legacy intake assessment is DATA only, not a required questionnaire. No invented agreement or admission. No phone/recipient: resolve using available tools or ask, never invent.
 ${voice ? "Voice uses this same intake standard; keep speech short without dropping essential facts." : ""}`;

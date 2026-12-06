@@ -15,6 +15,11 @@ const preparationSchema = z.object({
     label: line, state: z.enum(["known", "missing", "owner_unknown", "ambiguous"]),
     evidence: z.string().max(700), question: z.string().max(500),
   }).strict()).max(12),
+  // Optional on historical/signed plans; mandatory for new chat readiness.
+  recipientFirstQuestions: z.array(z.object({
+    question: line, status: z.enum(["known", "asked", "ownerSkip"]),
+    evidence: z.string().max(700), ownerQuestion: z.string().max(500),
+  }).strict()).length(3).optional(),
   proceedWithout: z.string().min(1).max(500).nullable(),
 }).strict();
 /** Optional, signed task DATA; never grants payments, identity access or tool authority. */
@@ -62,6 +67,10 @@ export const TASK_FRAME_OPENAPI = object({
     essentialFacts: { type: "array", maxItems: 12, items: object({
       label: str, state: { type: "string", enum: ["known", "missing", "owner_unknown", "ambiguous"] },
       evidence: { type: "string", maxLength: 700 }, question: { type: "string", maxLength: 500 },
+    }) },
+    recipientFirstQuestions: { type: "array", minItems: 3, maxItems: 3, items: object({
+      question: str, status: { type: "string", enum: ["known", "asked", "ownerSkip"] },
+      evidence: { type: "string", maxLength: 700 }, ownerQuestion: { type: "string", maxLength: 500 },
     }) },
     proceedWithout: { type: ["string", "null"], minLength: 1, maxLength: 500 },
   }),

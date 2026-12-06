@@ -82,5 +82,7 @@ export const shortTaskCases: { id: string; plan: CallPlan; user: string; replies
 for (const c of shortTaskCases) {
   c.plan.taskFrame!.preparation = {
     taskEvidence: c.user.slice(0, 400), essentialFacts: [], proceedWithout: null,
+    recipientFirstQuestions: ["What is requested?", "Which conditions apply?", "What result is needed?"]
+      .map(question => ({ question, status: "known" as const, evidence: c.user.slice(0, 700), ownerQuestion: "" })),
   };
 }
