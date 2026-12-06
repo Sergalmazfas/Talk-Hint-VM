@@ -80,6 +80,7 @@
     "google-auth-library": "^9.15.1",
     "http-proxy-middleware": "^3.0.5",
     "input-otp": "^1.4.2",
+    "js-tiktoken": "^1.0.21",
     "localtunnel": "^2.0.2",
     "lucide-react": "^0.545.0",
     "memoizee": "^0.4.17",

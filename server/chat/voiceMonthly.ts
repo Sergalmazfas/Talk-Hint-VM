@@ -81,6 +81,7 @@ export class MonthlyVoiceBudget {
   }
   async recordHintCharge(user: string, callSid: string, attemptId: string, charge: {
     microUsd: number; estimated: boolean; model: string; cancelled: boolean; usage?: unknown;
+    evidenceRank?: number; observation?: { outputTokens: number; outputBytes?: number };
   }) {
     if (!Number.isSafeInteger(charge.microUsd) || charge.microUsd < 0 ||
       !/^[a-f0-9-]{36}$/i.test(attemptId)) throw Error("HINT_USAGE_INVALID");
@@ -91,7 +92,18 @@ export class MonthlyVoiceBudget {
         $4::jsonb||jsonb_build_object('month',COALESCE(metadata->'hintVoiceCosts'->$3->>'month',$4::jsonb->>'month'))))
       WHERE user_id=$1 AND call_sid=$2
       AND (NOT (COALESCE(metadata->'hintVoiceCosts','{}'::jsonb) ? $3)
-        OR ((metadata->'hintVoiceCosts'->$3->>'estimated')::boolean=true AND ($4::jsonb->>'estimated')::boolean=false))
+        OR ((metadata->'hintVoiceCosts'->$3->>'estimated')::boolean=true AND (
+          ($4::jsonb->>'estimated')::boolean=false OR
+          COALESCE(($4::jsonb->>'evidenceRank')::int,0) >
+            COALESCE((metadata->'hintVoiceCosts'->$3->>'evidenceRank')::int,0) OR (
+          ($4::jsonb->>'evidenceRank')::int=10 AND
+          (metadata->'hintVoiceCosts'->$3->>'evidenceRank')::int=10 AND
+          (COALESCE(($4::jsonb->'observation'->>'outputBytes')::int,0) >
+            COALESCE((metadata->'hintVoiceCosts'->$3->'observation'->>'outputBytes')::int,0) OR (
+          COALESCE(($4::jsonb->'observation'->>'outputBytes')::int,0) =
+            COALESCE((metadata->'hintVoiceCosts'->$3->'observation'->>'outputBytes')::int,0) AND
+          (($4::jsonb->>'cancelled')::boolean=true AND
+            COALESCE((metadata->'hintVoiceCosts'->$3->>'cancelled')::boolean,false)=false)))))))
       RETURNING id`, [user, callSid, attemptId, JSON.stringify(value)]);
     return !!row.rowCount;
   }

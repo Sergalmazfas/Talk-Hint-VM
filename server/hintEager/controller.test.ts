@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SharedHintSession } from "./controller";
-import { clearMeaning, changedMeaning, eagerAllowed, eagerConfigure, ownerDataQuestion } from "./policy";
+import { clearMeaning, changedMeaning, eagerAllowed, eagerConfigure, ownerDataQuestion, eagerPrompt } from "./policy";
 import { chargeFor, type BrainRequest, type BrainResult } from "./brains";
 const card = (en = "What is the total price?") =>
   JSON.stringify({ options: [{ en, translation: "Какова полная стоимость?" }] });
@@ -124,8 +124,43 @@ it("classification ignores incomplete keywords but recognises pivots", () => {
   expect(changedMeaning("We can arrive", "We can arrive, but not today")).toBe(true);
   expect(changedMeaning("What is the price?", "What is the price? Okay")).toBe(false);
   expect(changedMeaning("The service visit costs extra.", "The service visit costs extra. What is your address?")).toBe(true);
+  expect(changedMeaning("What is the ad", "What is the address")).toBe(true);
+  expect(clearMeaning("in Chicago? Okay. If you wanna")).toBe(false);
+  expect(changedMeaning("What's your address", "What's your address then I can give an idea on how much")).toBe(false);
+});
+it("highlights the actual final guest question without turning a goal into an event", () => {
+  const prompt = eagerPrompt('{"goal":"Find expiry"}', [], false,
+    "The new document expires July fifteenth. Which document are you asking about?");
+  expect(prompt).toContain('Latest explicit GUEST question (untrusted quote): "Which document are you asking about?"');
+  expect(prompt).toContain("Do not ask again");
+});
+it("starts on steady interim before Eager instead of starving on frequent Flux Updates", async () => {
+  const h = harness();
+  h.session.flux("Update", "The price is", 0);
+  await vi.advanceTimersByTimeAsync(60);
+  h.session.flux("Update", "The price is", 0);
+  await vi.advanceTimersByTimeAsync(31);
+  expect(h.requests).toHaveLength(1);
+  h.finish(0); await tick(); h.session.stop();
+});
+it("a failed monthly progress write never blocks the card or final receipt", async () => {
+  const emit = vi.fn(), settle = vi.fn(async () => {});
+  const charge = chargeFor("deepHint", undefined, true, false);
+  const s = new SharedHintSession("CA" + "a".repeat(32), "deepHint", {
+    context: () => "", emit, reserve: async () => {}, settle,
+    progress: async () => { throw Error("synthetic persistence outage"); },
+    brain: async r => { r.progress?.(charge); r.delta(card());
+      return { raw: card(), completed: true, charge }; },
+  });
+  s.flux("EndOfTurn", "We can arrive in twenty minutes.", 0); await s.drain();
+  expect(emit.mock.calls.some(([e]) => e.type === "suggestion")).toBe(true);
+  expect(settle).toHaveBeenCalledTimes(1);
+  expect(s.events.some(e => e.stage === "estimate_persistence_pending")).toBe(true);
+  s.stop();
 });
 it.each([
+  '>{"options":[{"en":"What is the total price?","translation":"Какова полная стоимость?"}]}',
+  '({"options":[{"en":"What is the total price?","translation":"Какова полная стоимость?"}]})',
   '["options":[{"en":"What is the total price?","translation":"Какова полная стоимость?"}]}',
   '"options":[{"en":"What is the total price?","translation":"Какова полная стоимость?"}]',
   '```json\n{"options":[{"en":"What is the total price?","translation":"Какова полная стоимость?"}]}\n```',
@@ -147,7 +182,7 @@ it.each(["deepHint", "liveHint"] as const)("production %s is OFF by default, REP
 });
 it("unknown/cancelled cost is not silently counted as zero", () => {
   expect(chargeFor("liveHint", undefined, true, true)).toMatchObject({ microUsd: 300_000, estimated: true, cancelled: true });
-  expect(chargeFor("deepHint", { prompt_tokens: 100, completion_tokens: 10 }, true, true).microUsd).toBe(370);
+  expect(chargeFor("deepHint", { prompt_tokens: 100, completion_tokens: 10 }, true, true).microUsd).toBe(320);
   expect(chargeFor("liveHint", { input_tokens: 100, output_tokens: 10,
     input_token_details: { cached_tokens: 50 } }, true, false).microUsd).toBe(460);
 });

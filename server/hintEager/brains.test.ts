@@ -16,7 +16,7 @@ vi.mock("ws", () => ({ default: class extends EventEmitter {
       reply({ type: "response.output_text.delta", response_id: "old-response", delta: "WRONG" });
       reply({ type: "response.output_text.delta", response_id: "response-1", delta: "OK" });
       reply({ type: "response.done", response: { id: "response-1", status: "completed",
-        usage: { input_tokens: 10, output_tokens: 2 } } });
+        usage: state.mode === "noUsage" ? undefined : { input_tokens: 10, output_tokens: 2 } } });
     }
     if (e.type === "response.cancel") reply({ type: "response.done", response: {
       id: "response-1", status: "cancelled", usage: { input_tokens: 10, output_tokens: 2 } } });
@@ -40,6 +40,12 @@ it("Realtime rejects wrong model echo without a paid response", async () => {
   const result = await realtimeBrain({ system: "", text: "", signal: new AbortController().signal, delta: vi.fn() });
   expect(result.charge).toMatchObject({ microUsd: 0, estimated: false });
   expect(state.sent.some(e => e.type === "response.create")).toBe(false);
+});
+it("missing Realtime usage is an observed prompt/delta estimate, not $0.30", async () => {
+  state.mode = "noUsage";
+  const result = await realtimeBrain({ system: "common", text: "guest", signal: new AbortController().signal, delta: vi.fn() });
+  expect(result.charge).toMatchObject({ estimated: true, bounded: true, evidenceRank: 10 });
+  expect(result.charge.microUsd).toBeLessThan(1000);
 });
 it("a warm handshake creates NO paid response or audio before the reserved request", async () => {
   const b = brainFor("liveHint"); b.prepare!();
@@ -66,7 +72,7 @@ it("Terra streams content and charges actual usage including cancellation-indepe
   ].join("\n")));
   vi.stubGlobal("fetch", fetchMock);
   const result = await terraBrain({ system: "common", text: "guest", signal: new AbortController().signal, delta: vi.fn() });
-  expect(result).toMatchObject({ raw: "OK", completed: true, charge: { microUsd: 49, estimated: false } });
+  expect(result).toMatchObject({ raw: "OK", completed: true, charge: { microUsd: 44, estimated: false } });
   const body = JSON.parse((fetchMock.mock.calls[0] as any)[1].body);
   expect(body.model).toBe("gpt-5.6-terra"); expect(body.stream).toBe(true);
   expect(body.reasoning_effort).toBe("none");

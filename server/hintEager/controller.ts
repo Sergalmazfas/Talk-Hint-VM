@@ -4,10 +4,12 @@ import { normalizeSuggestion } from "../hintShape";
 import { SuggestionDedupGuard } from "../hintDedup";
 import { brainFor, type Brain } from "./brains";
 import type { Charge } from "./budget";
-import { changedMeaning, clearMeaning, eagerPrompt, key, models, ownerDataQuestion } from "./policy";
+import { changedMeaning, clearMeaning, legacyChangedMeaning, legacyClearMeaning,
+  eagerPrompt, legacyEagerPrompt, key, models, ownerDataQuestion } from "./policy";
 
 type Deps = { context: () => string; emit: (e: any) => void; reserve: (id: string) => Promise<void>;
-  settle: (id: string, c: Charge) => Promise<void>; translateEnabled?: () => boolean;
+  settle: (id: string, c: Charge) => Promise<void>; progress?: (id: string, c: Charge) => Promise<void>;
+  translateEnabled?: () => boolean; profile?: "before" | "short";
   enabled?: () => boolean;
   brain?: Brain; now?: () => number };
 type Job = { id: string; epoch: number; text: string; abort: AbortController; raw: string; sent: string;
@@ -36,12 +38,14 @@ export class SharedHintSession {
   private lastDisplay = "";
   private readonly brain: Brain;
   private tasks = new Set<Promise<void>>();
+  private progressWrites = new Set<Promise<void>>();
   private queued?: { text: string; final: boolean };
   constructor(readonly callSid: string, readonly provider: HintProvider, private deps: Deps) {
     this.brain = deps.brain ?? brainFor(provider);
     this.brain.prepare?.();
   }
   private now() { return this.deps.now?.() ?? Date.now(); }
+  private clearPending() { clearTimeout(this.pending); this.pending = undefined; }
   private audit(e: any) {
     if (e.stage === "flux" && e.event === "Update") return; // not 12+ log entries/second
     const row = { at: this.now(), provider: this.provider, ...e };
@@ -62,7 +66,7 @@ export class SharedHintSession {
   flux(event: string, text: string, turnIndex?: number) {
     if (this.closed || this.deps.enabled?.() === false) { this.invalidate("hints_disabled"); return; }
     if (event === "TurnResumed") {
-      clearTimeout(this.pending); this.invalidate("TurnResumed"); this.latest = text; return;
+      this.clearPending(); this.invalidate("TurnResumed"); this.latest = text; return;
     }
     if (!["StartOfTurn", "Update", "EagerEndOfTurn", "EndOfTurn"].includes(event)) return;
     // Flux emits empty Updates carrying the NEXT turn_index during silence.
@@ -72,7 +76,7 @@ export class SharedHintSession {
     const nextTurn = Number.isInteger(turnIndex) ? turnIndex! : this.turn;
     if (event === "StartOfTurn" || nextTurn !== this.turn) {
       if (nextTurn === this.turn && event !== "StartOfTurn") return;
-      clearTimeout(this.pending); this.invalidate("new_turn"); this.turn = nextTurn;
+      this.clearPending(); this.invalidate("new_turn"); this.turn = nextTurn;
       this.utteranceId = ++this.serial; this.latest = ""; this.speculative = 0;
       // Only a new guest turn AFTER real owner speech can release unanswered hints.
       if (this.spokenSinceHint) { this.unanswered.clear(); this.spokenSinceHint = false; }
@@ -81,17 +85,24 @@ export class SharedHintSession {
     if (!this.utteranceId) this.utteranceId = ++this.serial;
     this.audit({ stage: "flux", event, turnIndex: this.turn });
     this.latest = text;
-    if (this.current && changedMeaning(this.current.text, text)) this.invalidate("meaning_changed");
+    const before = this.deps.profile === "before" || this.deps.profile === "short";
+    if (this.current && (before ? legacyChangedMeaning : changedMeaning)(this.current.text, text))
+      this.invalidate("meaning_changed");
     if (event === "Update") {
-      if (!clearMeaning(text) || this.current || this.speculative >= 3 || this.now() - this.lastLaunch < 750) return;
-      clearTimeout(this.pending);
+      if (!(before ? legacyClearMeaning(text) : clearMeaning(text)) ||
+        this.current || this.speculative >= 3 || this.now() - this.lastLaunch < (before ? 750 : 400)) return;
+      // A trailing debounce starves on Flux's 80ms Updates. Keep the FIRST
+      // stable-semantic timer; late meaning changes still invalidate the job.
+      if (!before && this.pending) return;
+      this.clearPending();
       this.pending = setTimeout(() => {
+        this.pending = undefined;
         if (!this.closed && !this.current) void this.launch(this.latest, false);
-      }, 160);
+      }, before ? 160 : 90);
       return;
     }
     if (event === "StartOfTurn") return;
-    clearTimeout(this.pending);
+    this.clearPending();
     if (this.current) {
       if (event === "EndOfTurn") this.current.final = true;
       return;
@@ -114,6 +125,8 @@ export class SharedHintSession {
       // Exact structural envelopes observed in paid synthetic traces, not JSON
       // extraction from prose or content repair. Both brains use this parser.
       let text = raw.trim();
+      if (text.startsWith(">{") && text.endsWith("}")) text = text.slice(1);
+      else if (text.startsWith("({") && text.endsWith("})")) text = text.slice(1, -1);
       if (text.startsWith("```json\n") && text.endsWith("\n```")) text = text.slice(8, -4).trim();
       else if (text.startsWith('["options":[') && text.endsWith("}")) text = "{" + text.slice(1);
       else if (text.startsWith('"options":[') && text.endsWith("]")) text = "{" + text + "}";
@@ -188,7 +201,7 @@ export class SharedHintSession {
       englishComplete: frame.englishComplete,
       requestToCardMs: this.now() - job.started, phoneLatencyMs: null });
     for (const o of options) {
-      this.unanswered.add(key(o.en));
+      if (frame.englishComplete) this.unanswered.add(key(o.en));
       if (/let me (check|verify|confirm) that/i.test(o.en)) this.checkUsed = true;
     }
   }
@@ -218,8 +231,18 @@ export class SharedHintSession {
         await this.deps.settle(job.id, { microUsd: 0, estimated: false, model: models[this.provider], cancelled: true });
         return;
       }
-      const result = await this.brain({ system: eagerPrompt(this.deps.context(), Array.from(this.unanswered), this.checkUsed, text),
-        text, signal: job.abort.signal, delta: d => { job.raw += d; this.deliver(job, false); } });
+      const prompt = this.deps.profile === "before" ? legacyEagerPrompt : eagerPrompt;
+      const result = await this.brain({ system: prompt(this.deps.context(), Array.from(this.unanswered), this.checkUsed, text),
+        cache: this.deps.profile !== "before", text, signal: job.abort.signal,
+        progress: charge => {
+          this.audit({ stage: "request_estimate", attemptId: job.id, ...charge });
+          if (!this.deps.progress) return;
+          const write = this.deps.progress(job.id, charge).catch(() => {
+            this.audit({ stage: "estimate_persistence_pending", attemptId: job.id });
+          }).finally(() => this.progressWrites.delete(write));
+          this.progressWrites.add(write);
+        },
+        delta: d => { job.raw += d; this.deliver(job, false); } });
       job.finished = true;
       this.audit({ stage: "request_settled", attemptId: job.id, ...result.charge, error: result.error });
       await this.deps.settle(job.id, result.charge);
@@ -232,6 +255,6 @@ export class SharedHintSession {
         provider: this.provider, callSid: this.callSid, code: "HINT_GENERATION_UNAVAILABLE" });
     } finally { clearTimeout(timer); }
   }
-  stop() { this.closed = true; this.queued = undefined; clearTimeout(this.pending); this.invalidate("call_ended"); this.brain.close?.(); }
-  async drain() { await Promise.all(Array.from(this.tasks)); }
+  stop() { this.closed = true; this.queued = undefined; this.clearPending(); this.invalidate("call_ended"); this.brain.close?.(); }
+  async drain() { await Promise.all(Array.from(this.tasks)); await Promise.all(Array.from(this.progressWrites)); }
 }

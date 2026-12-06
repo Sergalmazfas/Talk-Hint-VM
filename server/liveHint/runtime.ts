@@ -9,7 +9,7 @@ import { LiveHintSession } from "./session";
 import { computeHintUsage, type OwnerTurn } from "../hintUsage";
 import { SharedHintSession } from "../hintEager/controller";
 import { eagerAllowed, eagerStart, EAGER_HOLD, production } from "../hintEager/policy";
-import { EagerTestBudget } from "../hintEager/budget";
+import { refinementBudget } from "../hintEager/budget";
 import { hintUsageSnapshots } from "../hintEager/usage";
 import { MonthlyVoiceBudget } from "../chat/voiceMonthly";
 
@@ -56,7 +56,7 @@ export async function startHintProvider(owner: string, callSid: string, context:
   let session: LiveHintSession | SharedHintSession | undefined;
   if (shared) {
     try {
-    const test = new EagerTestBudget();
+    const test = refinementBudget();
     if (production()) {
       if (!pool) throw Error("HINT_PROVIDER_STORAGE_UNAVAILABLE");
       await new MonthlyVoiceBudget(pool).assertStart(owner, pool);
@@ -65,9 +65,11 @@ export async function startHintProvider(owner: string, callSid: string, context:
       context, emit, translateEnabled, enabled,
       reserve: async id => {
         if (!production()) await test.reserve(id, provider, EAGER_HOLD);
-        else await new MonthlyVoiceBudget(pool!).recordHintCharge(owner, callSid, id,
-          { microUsd: EAGER_HOLD, estimated: true, model: provider === "deepHint" ? "gpt-5.6-terra" : LIVEHINT_MODEL,
-            cancelled: false }).catch(() => console.warn("[HintEager] monthly estimated receipt pending"));
+        // Production has no financial reservation. Only wire observations and
+        // provider receipts are booked, never the Dev safety envelope.
+      },
+      progress: async (id, charge) => {
+        if (production()) await new MonthlyVoiceBudget(pool!).recordHintCharge(owner, callSid, id, charge);
       },
       settle: async (id, charge) => {
         if (production()) {
@@ -102,10 +104,12 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
       const budget = new MonthlyVoiceBudget(pool);
       const started = events.filter(e => e.stage === "request_started");
       for (const request of started) {
-        const receipt = events.find(e => e.stage === "request_settled" && e.attemptId === request.attemptId);
+        const receipt = events.find(e => e.stage === "request_settled" && e.attemptId === request.attemptId)
+          ?? events.filter(e => e.stage === "request_estimate" && e.attemptId === request.attemptId).at(-1);
         await budget.recordHintCharge(bound.owner, callSid, request.attemptId, receipt ?? {
           microUsd: EAGER_HOLD, estimated: true, model: bound.provider === "deepHint" ? "gpt-5.6-terra" : LIVEHINT_MODEL,
           cancelled: true,
+          basis: "unmeasurable_full_hold", evidenceRank: 0,
         }).catch(() => console.warn("[HintEager] final monthly reconciliation pending"));
       }
       void budget.notify(bound.owner).catch(() => console.warn("[HintEager] monthly warning unavailable"));
@@ -168,7 +172,7 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
       if (req.query.contractVersion === "2") {
         const available = eagerAllowed("liveHint"), env = production() ? "production" : "development";
         const budget = production() ? await new MonthlyVoiceBudget(pool!).status((req.user as any).id)
-          : await new EagerTestBudget().read();
+          : await refinementBudget().read();
         const funded = production() ? !(budget as any).blocked : (budget as any).limit - (budget as any).occupied >= EAGER_HOLD;
         res.json({ provider: await preference((req.user as any).id), providers: ["deepHint", "liveHint"],
           labels: { deepHint: "DeepHint", liveHint: "RealHint" }, contractVersion: 2, environment: env,
@@ -204,7 +208,7 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
       if (!eagerAllowed(p.data.provider)) { res.status(503).json({ error: "HINT_EAGER_DISABLED" }); return; }
       try {
         if (production()) await new MonthlyVoiceBudget(pool!).assertStart((req.user as any).id, pool!);
-        else { const b = await new EagerTestBudget().read();
+        else { const b = await refinementBudget().read();
           if (b.limit - b.occupied < EAGER_HOLD) { res.status(503).json({ error: "HINT_TEST_BUDGET_BLOCKED" }); return; } }
         const owner = (req.user as any).id, old = pending.get(owner);
         if (old && old.expires > Date.now() && (old.requestId !== p.data.clientRequestId ||

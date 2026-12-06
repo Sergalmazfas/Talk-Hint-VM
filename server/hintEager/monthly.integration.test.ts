@@ -21,6 +21,15 @@ it.skipIf(!process.env.DATABASE_URL || process.env.REPLIT_DEPLOYMENT === "1")(
         microUsd: 500_000, estimated: true, model: "gpt-realtime-2.1", cancelled: false,
       });
       expect(await b.status(user, db)).toMatchObject({ estimatedMicroUsd: 500_000, actualMicroUsd: 0, blocked: false });
+      const measured = { microUsd: 120, estimated: true, evidenceRank: 10,
+        observation: { outputTokens: 2, outputBytes: 10 }, model: "gpt-realtime-2.1", cancelled: false };
+      expect(await b.recordHintCharge(user, call, attempt, measured)).toBe(true);
+      expect(await b.recordHintCharge(user, call, attempt, { ...measured, cancelled: true })).toBe(true);
+      expect(await b.recordHintCharge(user, call, attempt, measured)).toBe(false);
+      expect(await b.recordHintCharge(user, call, attempt, { ...measured, microUsd: 144,
+        observation: { outputTokens: 1, outputBytes: 15 } })).toBe(true);
+      expect(await b.recordHintCharge(user, call, attempt, measured)).toBe(false);
+      expect(await b.status(user, db)).toMatchObject({ estimatedMicroUsd: 144, actualMicroUsd: 0 });
       await b.recordHintCharge(user, call, attempt, {
         microUsd: 100, estimated: false, model: "gpt-realtime-2.1", cancelled: true,
       });
@@ -28,6 +37,7 @@ it.skipIf(!process.env.DATABASE_URL || process.env.REPLIT_DEPLOYMENT === "1")(
         microUsd: 1, estimated: false, model: "gpt-realtime-2.1", cancelled: true,
       });
       expect(await b.status(user, db)).toMatchObject({ estimatedMicroUsd: 0, actualMicroUsd: 100 });
+      expect(await b.recordHintCharge(user, call, attempt, measured)).toBe(false);
       const metadata = (await db.query("SELECT metadata FROM calls WHERE id=$1", [id])).rows[0].metadata;
       expect(metadata.preserve).toBe(true);
       expect(metadata.hintVoiceCosts[attempt]).toMatchObject({ month: voiceDay().slice(0, 7),

@@ -2,37 +2,35 @@ import WebSocket from "ws";
 import { models, EAGER_HOLD } from "./policy";
 import type { HintProvider } from "../liveHint/policy";
 import type { Charge } from "./budget";
+import { observe, chargeFor, tokens } from "./accounting";
+export { chargeFor } from "./accounting";
 
 export type BrainRequest = { system: string; text: string; signal: AbortSignal; delta: (text: string) => void;
-  trace?: (event: any) => void };
+  trace?: (event: any) => void; progress?: (charge: Charge) => void; cache?: boolean };
 export type BrainResult = { raw: string; charge: Charge; completed: boolean; error?: string };
 export type Brain = ((r: BrainRequest) => Promise<BrainResult>) & { prepare?: () => void; close?: () => void };
-/** Frozen public tariffs. Known usage is priced conservatively, not an invoice:
- * Terra uncached input <=$2.50/M including possible1.25x cache writes, cached
- * reads $0.20/M, output $12/M. Realtime text $4/$0.40/$24. Never reprice history. */
-export function chargeFor(provider: HintProvider, usage: any, attempted: boolean, cancelled: boolean): Charge {
-  const input = usage?.input_tokens ?? usage?.prompt_tokens;
-  const output = usage?.output_tokens ?? usage?.completion_tokens;
-  const cached = usage?.input_token_details?.cached_tokens ?? usage?.prompt_tokens_details?.cached_tokens ?? 0;
-  const known = Number.isSafeInteger(input) && input >= 0 && Number.isSafeInteger(output) && output >= 0 &&
-    Number.isSafeInteger(cached) && cached >= 0 && cached <= input;
-  return { model: models[provider], cancelled, usage,
-    basis: known ? "known_usage_frozen_tariff_upper_including_cache_write_where_possible" : "unknown_usage_full_hold",
-    estimated: attempted && !known,
-    microUsd: !attempted ? 0 : known ? Math.ceil((input - cached) * (provider === "deepHint" ? 2.5 : 4)
-      + cached * (provider === "deepHint" ? 0.2 : 0.4)
-      + output * (provider === "deepHint" ? 12 : 24)) : EAGER_HOLD };
-}
 export const terraBrain: Brain = async r => {
   let raw = "", usage: any, attempted = false, completed = false, error: string | undefined;
+  let observation: ReturnType<typeof observe> | undefined;
+  let checkpoint = 0;
+  const progress = () => {
+    if (observation && Date.now() - checkpoint >= 100) {
+      checkpoint = Date.now();
+      r.progress?.(chargeFor("deepHint", undefined, attempted, r.signal.aborted,
+        { ...observation, outputTokens: tokens(raw), outputBytes: Buffer.byteLength(raw) }));
+    }
+  };
   try {
     if (Buffer.byteLength(r.system + r.text) > 60_000) throw Error("HINT_INPUT_BOUND");
+    try { observation = observe(r.system, r.text); } catch {}
     r.signal.throwIfAborted(); attempted = true;
+    r.progress?.(chargeFor("deepHint", undefined, true, false, observation));
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: models.deepHint, messages: [{ role: "system", content: r.system },
         { role: "user", content: r.text }], stream: true, stream_options: { include_usage: true },
-        max_completion_tokens: 512, reasoning_effort: "none" }), signal: r.signal,
+        max_completion_tokens: 512, reasoning_effort: "none",
+        ...(r.cache === false ? {} : { prompt_cache_key: "talkhint-shared-hint-v3" }) }), signal: r.signal,
     });
     if (!response.ok || !response.body) {
       const body: any = await response.json().catch(() => ({}));
@@ -52,12 +50,13 @@ export const terraBrain: Brain = async r => {
         if (e.usage) usage = e.usage;
         if (e.choices?.[0]?.finish_reason === "stop") completed = true;
         const d = e.choices?.[0]?.delta?.content;
-        if (typeof d === "string") { raw += d; r.delta(d); }
+        if (typeof d === "string") { raw += d; progress(); if (!r.signal.aborted) r.delta(d); }
       }
     }
   } catch (e: any) { error = String(e?.message ?? "unknown").slice(0, 300); }
   return { raw, completed: completed && !r.signal.aborted, error,
-    charge: chargeFor("deepHint", usage, attempted, r.signal.aborted) };
+    charge: chargeFor("deepHint", usage, attempted, r.signal.aborted,
+      observation ? { ...observation, outputTokens: tokens(raw), outputBytes: Buffer.byteLength(raw) } : undefined) };
 };
 
 type Prepared = { ws: WebSocket; configSent: boolean; echo?: any; frames: any[]; timer: ReturnType<typeof setTimeout> };
@@ -67,6 +66,9 @@ function realtimeRequest(r: BrainRequest, prepared?: Prepared): Promise<BrainRes
   }
   let raw = "", usage: any, attempted = false, completed = false, done = false, responseId: string | undefined,
     error: string | undefined;
+  let observation: ReturnType<typeof observe> | undefined;
+  let checkpoint = 0;
+  try { observation = observe(r.system, r.text); } catch {}
   const ws = prepared?.ws ?? new WebSocket("wss://api.openai.com/v1/realtime?model=" + models.liveHint,
     { headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` } });
   if (prepared) {
@@ -78,7 +80,8 @@ function realtimeRequest(r: BrainRequest, prepared?: Prepared): Promise<BrainRes
     clearTimeout(timer); clearTimeout(cancelTimer); r.signal.removeEventListener("abort", cancel);
     if (ws.readyState === WebSocket.OPEN) ws.close(); else ws.terminate();
     resolve({ raw, completed: completed && !r.signal.aborted, error,
-      charge: chargeFor("liveHint", usage, attempted, r.signal.aborted) });
+      charge: chargeFor("liveHint", usage, attempted, r.signal.aborted,
+        observation ? { ...observation, outputTokens: tokens(raw), outputBytes: Buffer.byteLength(raw) } : undefined) });
   };
   const send = (e: object) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(e)); };
   let cancelTimer: ReturnType<typeof setTimeout> | undefined;
@@ -105,13 +108,20 @@ function realtimeRequest(r: BrainRequest, prepared?: Prepared): Promise<BrainRes
         }
         if (attempted || r.signal.aborted) return;
         attempted = true;
+        r.progress?.(chargeFor("liveHint", undefined, true, false, observation));
         send({ type: "response.create", response: { conversation: "none", output_modalities: ["text"],
           instructions: r.system, max_output_tokens: 512,
           input: [{ type: "message", role: "user", content: [{ type: "input_text", text: r.text }] }] } });
       } else if (e.type === "response.created") {
         responseId = e.response?.id; if (r.signal.aborted) cancel();
       } else if (e.type === "response.output_text.delta" && e.response_id === responseId) {
-        raw += e.delta; if (!r.signal.aborted) r.delta(e.delta);
+        raw += e.delta;
+        if (observation && Date.now() - checkpoint >= 100) {
+          checkpoint = Date.now();
+          r.progress?.(chargeFor("liveHint", undefined, true, r.signal.aborted,
+            { ...observation, outputTokens: tokens(raw), outputBytes: Buffer.byteLength(raw) }));
+        }
+        if (!r.signal.aborted) r.delta(e.delta);
       } else if (e.type === "response.done" && e.response?.id === responseId) {
         usage = e.response.usage; completed = e.response.status === "completed"; finish();
       } else if (e.type === "error" && r.signal.aborted && e.error?.code === "response_cancel_not_active") {
