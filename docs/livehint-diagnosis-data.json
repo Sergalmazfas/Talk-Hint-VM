@@ -1,0 +1,1599 @@
+{
+  "scope": "synthetic_voice_not_original_calls_not_iPhone",
+  "historicalRawAvailability": "original uninstrumented 0/6 raw was not retained; baseline is an explicit reproduction",
+  "audioStorage": "No input/output audio stored; raw output-audio chunks represented by size/SHA256",
+  "clockBasis": "same harness monotonic clock; last voiced 20ms input packet to validated completed card",
+  "baseline": [
+    {
+      "fixture": 1,
+      "guest": "You're in Chicago? Okay. If you want, what's the address then I could give you an idea on how much it would be?",
+      "rawText": "Sure—let me give the address again; and how soon could you get here?",
+      "words": 13,
+      "rawOldPaidResponseAvailable": false,
+      "source": "instrumented_reproduction_not_original_0_of_6",
+      "firstAudioMs": 729,
+      "firstTextMs": 7334,
+      "lastTextMs": 10916,
+      "audioChunks": 139,
+      "rawTextEvents": [
+        {
+          "elapsedMs": 7334,
+          "at": "2026-12-06T04:44:59.885Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4800,
+            "end_ms": 5000,
+            "delta": " Sure—",
+            "event_id": "event_EryPLSOr5JIsIK5ZzXenH"
+          }
+        },
+        {
+          "elapsedMs": 7523,
+          "at": "2026-12-06T04:45:00.074Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 5000,
+            "end_ms": 5200,
+            "delta": "let",
+            "event_id": "event_EryPMWc4qsQ2UU17Wnjna"
+          }
+        },
+        {
+          "elapsedMs": 7961,
+          "at": "2026-12-06T04:45:00.512Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 5400,
+            "end_ms": 5600,
+            "delta": " me",
+            "event_id": "event_EryPMxTfa20Gkm2Q934oj"
+          }
+        },
+        {
+          "elapsedMs": 8148,
+          "at": "2026-12-06T04:45:00.699Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 5600,
+            "end_ms": 5800,
+            "delta": " give",
+            "event_id": "event_EryPMDX7SrqxP0zYBliuj"
+          }
+        },
+        {
+          "elapsedMs": 8330,
+          "at": "2026-12-06T04:45:00.881Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 5800,
+            "end_ms": 6000,
+            "delta": " the",
+            "event_id": "event_EryPMBOCb47Ph5j36fh6I"
+          }
+        },
+        {
+          "elapsedMs": 8529,
+          "at": "2026-12-06T04:45:01.079Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 6000,
+            "end_ms": 6200,
+            "delta": " address",
+            "event_id": "event_EryPNTACiY03LH7RywguP"
+          }
+        },
+        {
+          "elapsedMs": 8738,
+          "at": "2026-12-06T04:45:01.289Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 6200,
+            "end_ms": 6400,
+            "delta": " again",
+            "event_id": "event_EryPNrcnrelBFyhsz3TTF"
+          }
+        },
+        {
+          "elapsedMs": 9115,
+          "at": "2026-12-06T04:45:01.666Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 6600,
+            "end_ms": 6800,
+            "delta": ";",
+            "event_id": "event_EryPNzZzFEpL0fBT3vZOH"
+          }
+        },
+        {
+          "elapsedMs": 9516,
+          "at": "2026-12-06T04:45:02.067Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 7000,
+            "end_ms": 7200,
+            "delta": " and",
+            "event_id": "event_EryPOEcyLBOWmhHGuSLub"
+          }
+        },
+        {
+          "elapsedMs": 9932,
+          "at": "2026-12-06T04:45:02.483Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 7400,
+            "end_ms": 7600,
+            "delta": " how",
+            "event_id": "event_EryPOBhpyjrEzVFTdtZf7"
+          }
+        },
+        {
+          "elapsedMs": 10151,
+          "at": "2026-12-06T04:45:02.702Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 7600,
+            "end_ms": 7800,
+            "delta": " soon",
+            "event_id": "event_EryPOxhKHK9wOUfKPW9UV"
+          }
+        },
+        {
+          "elapsedMs": 10339,
+          "at": "2026-12-06T04:45:02.890Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 7800,
+            "end_ms": 8000,
+            "delta": " could",
+            "event_id": "event_EryPO5PBhTxDjp1KQyrMc"
+          }
+        },
+        {
+          "elapsedMs": 10558,
+          "at": "2026-12-06T04:45:03.109Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 8000,
+            "end_ms": 8200,
+            "delta": " you get",
+            "event_id": "event_EryPPxTz8syuEkkilEr0i"
+          }
+        },
+        {
+          "elapsedMs": 10727,
+          "at": "2026-12-06T04:45:03.278Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 8200,
+            "end_ms": 8400,
+            "delta": " here",
+            "event_id": "event_EryPP5P9lY8z2otp3kYBJ"
+          }
+        },
+        {
+          "elapsedMs": 10916,
+          "at": "2026-12-06T04:45:03.467Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 8400,
+            "end_ms": 8600,
+            "delta": "?",
+            "event_id": "event_EryPPA5F057cyYl7Ea2b7"
+          }
+        }
+      ],
+      "primaryRejection": "JSON.parse: ordinary speech, not a JSON object",
+      "secondary": [
+        "missing_RU",
+        "EN_over_six_words"
+      ]
+    },
+    {
+      "fixture": 2,
+      "guest": "Is it m a... how you spell it? M a n n h e i m",
+      "rawText": "We don’t have Mannheim; can you repeat the road spelling?",
+      "words": 10,
+      "rawOldPaidResponseAvailable": false,
+      "source": "instrumented_reproduction_not_original_0_of_6",
+      "firstAudioMs": 577,
+      "firstTextMs": 3564,
+      "lastTextMs": 5873,
+      "audioChunks": 115,
+      "rawTextEvents": [
+        {
+          "elapsedMs": 3564,
+          "at": "2026-12-06T04:45:11.830Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2800,
+            "end_ms": 3000,
+            "delta": " We don",
+            "event_id": "event_EryPXqJuJXAkgleCknTBp"
+          }
+        },
+        {
+          "elapsedMs": 3741,
+          "at": "2026-12-06T04:45:12.007Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3000,
+            "end_ms": 3200,
+            "delta": "’t",
+            "event_id": "event_EryPX2eupupQbepEMIymi"
+          }
+        },
+        {
+          "elapsedMs": 3926,
+          "at": "2026-12-06T04:45:12.192Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3200,
+            "end_ms": 3400,
+            "delta": " have",
+            "event_id": "event_EryPYb0YxXBuPA5ZSbsH6"
+          }
+        },
+        {
+          "elapsedMs": 4153,
+          "at": "2026-12-06T04:45:12.419Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3400,
+            "end_ms": 3600,
+            "delta": " Mannheim;",
+            "event_id": "event_EryPY75HCxFLy734UQYgg"
+          }
+        },
+        {
+          "elapsedMs": 4877,
+          "at": "2026-12-06T04:45:13.142Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4200,
+            "end_ms": 4400,
+            "delta": " can",
+            "event_id": "event_EryPZScy9IpX3aTSSWpRw"
+          }
+        },
+        {
+          "elapsedMs": 5077,
+          "at": "2026-12-06T04:45:13.342Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4400,
+            "end_ms": 4600,
+            "delta": " you",
+            "event_id": "event_EryPZcMHpX3o7Cxii5Fv8"
+          }
+        },
+        {
+          "elapsedMs": 5292,
+          "at": "2026-12-06T04:45:13.558Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4600,
+            "end_ms": 4800,
+            "delta": " repeat",
+            "event_id": "event_EryPZwH5vNVUoEM128Vcs"
+          }
+        },
+        {
+          "elapsedMs": 5476,
+          "at": "2026-12-06T04:45:13.742Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4800,
+            "end_ms": 5000,
+            "delta": " the",
+            "event_id": "event_EryPZul6vHLJ6JFaqvH0X"
+          }
+        },
+        {
+          "elapsedMs": 5675,
+          "at": "2026-12-06T04:45:13.941Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 5000,
+            "end_ms": 5200,
+            "delta": " road",
+            "event_id": "event_EryPZxYE7sLOciWbcBwMt"
+          }
+        },
+        {
+          "elapsedMs": 5873,
+          "at": "2026-12-06T04:45:14.139Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 5200,
+            "end_ms": 5400,
+            "delta": " spelling?",
+            "event_id": "event_EryPah2Das1BQ21Otfw4q"
+          }
+        }
+      ],
+      "primaryRejection": "JSON.parse: ordinary speech, not a JSON object",
+      "secondary": [
+        "missing_RU",
+        "EN_over_six_words"
+      ]
+    },
+    {
+      "fixture": 3,
+      "guest": "You'd be looking at probably about three fifty.",
+      "rawText": "What's the arrival time?",
+      "words": 4,
+      "rawOldPaidResponseAvailable": false,
+      "source": "instrumented_reproduction_not_original_0_of_6",
+      "firstAudioMs": 508,
+      "firstTextMs": 3854,
+      "lastTextMs": 4434,
+      "audioChunks": 117,
+      "rawTextEvents": [
+        {
+          "elapsedMs": 3854,
+          "at": "2026-12-06T04:45:24.381Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3200,
+            "end_ms": 3400,
+            "delta": " What's the",
+            "event_id": "event_EryPkEox3gBNXJbAtrS1l"
+          }
+        },
+        {
+          "elapsedMs": 4031,
+          "at": "2026-12-06T04:45:24.558Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3400,
+            "end_ms": 3600,
+            "delta": " arrival",
+            "event_id": "event_EryPkI3rrd2rhzkThlba9"
+          }
+        },
+        {
+          "elapsedMs": 4434,
+          "at": "2026-12-06T04:45:24.961Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3800,
+            "end_ms": 4000,
+            "delta": " time?",
+            "event_id": "event_EryPkA4cbJbNlqdfRbNcc"
+          }
+        }
+      ],
+      "primaryRejection": "JSON.parse: ordinary speech, not a JSON object",
+      "secondary": [
+        "missing_RU"
+      ]
+    },
+    {
+      "fixture": 4,
+      "guest": "What kind of truck you have?",
+      "rawText": "Semi Freightliner, year uncertain.",
+      "words": 4,
+      "rawOldPaidResponseAvailable": false,
+      "source": "instrumented_reproduction_not_original_0_of_6",
+      "firstAudioMs": 533,
+      "firstTextMs": 2881,
+      "lastTextMs": 4870,
+      "audioChunks": 104,
+      "rawTextEvents": [
+        {
+          "elapsedMs": 2881,
+          "at": "2026-12-06T04:45:35.857Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2200,
+            "end_ms": 2400,
+            "delta": " Semi",
+            "event_id": "event_EryPvJmqNBb0xTIEaCtCq"
+          }
+        },
+        {
+          "elapsedMs": 3254,
+          "at": "2026-12-06T04:45:36.230Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2600,
+            "end_ms": 2800,
+            "delta": " Freightliner",
+            "event_id": "event_EryPwHJ0h251ZqYvQ7fbe"
+          }
+        },
+        {
+          "elapsedMs": 3879,
+          "at": "2026-12-06T04:45:36.856Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3200,
+            "end_ms": 3400,
+            "delta": ",",
+            "event_id": "event_EryPwYORhBihbd2HkYKG7"
+          }
+        },
+        {
+          "elapsedMs": 4062,
+          "at": "2026-12-06T04:45:37.038Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3400,
+            "end_ms": 3600,
+            "delta": " year",
+            "event_id": "event_EryPxTkNxjLlIxIC0YfhB"
+          }
+        },
+        {
+          "elapsedMs": 4457,
+          "at": "2026-12-06T04:45:37.433Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3800,
+            "end_ms": 4000,
+            "delta": " uncertain",
+            "event_id": "event_EryPxwEPHngNDtuv9Tn0J"
+          }
+        },
+        {
+          "elapsedMs": 4870,
+          "at": "2026-12-06T04:45:37.846Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4200,
+            "end_ms": 4400,
+            "delta": ".",
+            "event_id": "event_EryPxuP4z7ngFmJcl11M4"
+          }
+        }
+      ],
+      "primaryRejection": "JSON.parse: ordinary speech, not a JSON object",
+      "secondary": [
+        "missing_RU"
+      ]
+    },
+    {
+      "fixture": 5,
+      "guest": "Okay. I'm sending my technician right now. He can be there in about twenty five, thirty minutes.",
+      "rawText": "Thanks—what’s the total price?",
+      "words": 4,
+      "rawOldPaidResponseAvailable": false,
+      "source": "instrumented_reproduction_not_original_0_of_6",
+      "firstAudioMs": 586,
+      "firstTextMs": 6336,
+      "lastTextMs": 7531,
+      "audioChunks": 135,
+      "rawTextEvents": [
+        {
+          "elapsedMs": 6336,
+          "at": "2026-12-06T04:45:50.470Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2800,
+            "end_ms": 3000,
+            "delta": " Thanks—",
+            "event_id": "event_EryQAG3lxznLfG8VRGueV"
+          }
+        },
+        {
+          "elapsedMs": 6524,
+          "at": "2026-12-06T04:45:50.658Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3000,
+            "end_ms": 3200,
+            "delta": "what",
+            "event_id": "event_EryQAOgpfUDZwCBKfURBs"
+          }
+        },
+        {
+          "elapsedMs": 6928,
+          "at": "2026-12-06T04:45:51.062Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3400,
+            "end_ms": 3600,
+            "delta": "’s",
+            "event_id": "event_EryQB6f7ukkplGzHv7YUV"
+          }
+        },
+        {
+          "elapsedMs": 7142,
+          "at": "2026-12-06T04:45:51.276Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3600,
+            "end_ms": 3800,
+            "delta": " the",
+            "event_id": "event_EryQBCQoLUnupJOaXYikU"
+          }
+        },
+        {
+          "elapsedMs": 7334,
+          "at": "2026-12-06T04:45:51.468Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3800,
+            "end_ms": 4000,
+            "delta": " total",
+            "event_id": "event_EryQBnAQOIgjg1VMswki2"
+          }
+        },
+        {
+          "elapsedMs": 7531,
+          "at": "2026-12-06T04:45:51.665Z",
+          "direction": "in",
+          "epoch": 2,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 4000,
+            "end_ms": 4200,
+            "delta": " price?",
+            "event_id": "event_EryQBoXjl3s6jOa6yqhNp"
+          }
+        }
+      ],
+      "primaryRejection": "JSON.parse: ordinary speech, not a JSON object",
+      "secondary": [
+        "missing_RU"
+      ]
+    },
+    {
+      "fixture": 6,
+      "guest": "The price is one eighty five.",
+      "rawText": "Is that total, including all fees?",
+      "words": 6,
+      "rawOldPaidResponseAvailable": false,
+      "source": "instrumented_reproduction_not_original_0_of_6",
+      "firstAudioMs": 524,
+      "firstTextMs": 2667,
+      "lastTextMs": 4245,
+      "audioChunks": 104,
+      "rawTextEvents": [
+        {
+          "elapsedMs": 2667,
+          "at": "2026-12-06T04:46:01.821Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2000,
+            "end_ms": 2200,
+            "delta": " Is that",
+            "event_id": "event_EryQLKrtdkKTUfCCFxwad"
+          }
+        },
+        {
+          "elapsedMs": 2840,
+          "at": "2026-12-06T04:46:01.994Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2200,
+            "end_ms": 2400,
+            "delta": " total,",
+            "event_id": "event_EryQLYbnXIOrbZUQdNStV"
+          }
+        },
+        {
+          "elapsedMs": 3441,
+          "at": "2026-12-06T04:46:02.595Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 2800,
+            "end_ms": 3000,
+            "delta": " including",
+            "event_id": "event_EryQMFv2DC0cMakt4Nt2g"
+          }
+        },
+        {
+          "elapsedMs": 4056,
+          "at": "2026-12-06T04:46:03.210Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3400,
+            "end_ms": 3600,
+            "delta": " all",
+            "event_id": "event_EryQNcYB8balCRxtkyHbs"
+          }
+        },
+        {
+          "elapsedMs": 4245,
+          "at": "2026-12-06T04:46:03.399Z",
+          "direction": "in",
+          "epoch": 1,
+          "event": {
+            "type": "session.output_transcript.delta",
+            "start_ms": 3600,
+            "end_ms": 3800,
+            "delta": " fees?",
+            "event_id": "event_EryQNGFiURaOs2a4ZRui0"
+          }
+        }
+      ],
+      "primaryRejection": "JSON.parse: ordinary speech, not a JSON object",
+      "secondary": [
+        "missing_RU"
+      ]
+    }
+  ],
+  "comparison": [
+    {
+      "variant": "live-transcript",
+      "fixture": 1,
+      "rawText": " Please repeat the address—what’s the correct place name?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "9fec0bffe0339f09c4593946e4cee06f0093bdc4bef6f7c6e43e23b90bc9f666",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 2,
+      "rawText": " Could you repeat the full road name and address?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "9d8508ee655a03b15eb749eb38f5c1d492b0754a1e97572b74df92bac40d511f",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 3,
+      "rawText": " What's the expected arrival time?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "09add1c24d98d3f67e08acf95358bac2f3b2975982b101776eed191c62518fa6",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 4,
+      "rawText": " It's a Freightliner semi, probably 2026, not 100 percent sure.",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "de1ae87f933372c724a7109b6d3cfdec7b26df6874e28f819d035e954484f763",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 5,
+      "rawText": " What's the full price before you send anyone?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "e0268b7a917ffb5df1146a2923babfc97e5ff91569787c6e1936dc41d299276f",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 6,
+      "rawText": " Is that total including all fees?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "803b978c117e21d710859272daa8888a211c278e62b4d108ea27cb5c578ea1e0",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 7,
+      "rawText": " Is that all fees included?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "696a547def8358d56286b9aac5c56b7fb5dd3c234b400ac46de7edaec996637f",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 8,
+      "rawText": " Could you please repeat the full address slowly?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "ad56d19f6b5cb528254052ce10e332af793f1c2afcb6a98c8d9e7004ba089070",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "live-transcript",
+      "fixture": 9,
+      "rawText": " Thanks—what's the total price?",
+      "cardAfterFinalNormalizer": null,
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": null,
+      "promptHash": "b2deb3a8ea7063c5ac821d16893b6cdeebb95a7766a2b6ef133ddd95e563b8af",
+      "rawTextDoneEvent": null,
+      "qualityAtComparison": "no_card"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 1,
+      "rawText": "({\"options\":[{\"en\":\"Please repeat the exact address.\",\"translation\":\"Повторите точный адрес, пожалуйста.\"}]})",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Please repeat the exact address.",
+            "translation": "Повторите точный адрес, пожалуйста."
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2609,
+      "promptHash": "9fec0bffe0339f09c4593946e4cee06f0093bdc4bef6f7c6e43e23b90bc9f666",
+      "rawTextDoneEvent": {
+        "elapsedMs": 8496,
+        "at": "2026-12-06T04:53:21.244Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryXRWKFZrg4HJstJQVuN",
+          "response_id": "resp_EryXPigv99sbOUSZssqtE",
+          "item_id": "item_EryXPUhIFQzi0fwfGFG05",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Please repeat the exact address.\",\"translation\":\"Повторите точный адрес, пожалуйста.\"}]})"
+        }
+      },
+      "qualityAtComparison": "wrong_owner_guest_role"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 2,
+      "rawText": "({\"options\":[{\"en\":\"Please repeat the exact address.\",\"translation\":\"Пожалуйста, повторите точный адрес.\"}]})",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Please repeat the exact address.",
+            "translation": "Пожалуйста, повторите точный адрес."
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2245,
+      "promptHash": "9d8508ee655a03b15eb749eb38f5c1d492b0754a1e97572b74df92bac40d511f",
+      "rawTextDoneEvent": {
+        "elapsedMs": 4644,
+        "at": "2026-12-06T04:53:35.055Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryXfvZd33otZdNKFFHRr",
+          "response_id": "resp_EryXdZJcTq6ArCP7y52uz",
+          "item_id": "item_EryXdmVb51tg9ZeEy8hV2",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Please repeat the exact address.\",\"translation\":\"Пожалуйста, повторите точный адрес.\"}]})"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 3,
+      "rawText": "={\"options\":[{\"en\":\"Is that the total price?\",\"translation\":\"Это полная стоимость?\"}]}",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Is that the total price?",
+            "translation": "Это полная стоимость?"
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2090,
+      "promptHash": "09add1c24d98d3f67e08acf95358bac2f3b2975982b101776eed191c62518fa6",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3992,
+        "at": "2026-12-06T04:53:48.662Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryXsf65HHEtDcIyhtvTE",
+          "response_id": "resp_EryXrSbzGiA2WF5sY0hWn",
+          "item_id": "item_EryXrBWWwf2nXcU6oidGr",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "={\"options\":[{\"en\":\"Is that the total price?\",\"translation\":\"Это полная стоимость?\"}]}"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 4,
+      "rawText": "={\"options\":[{\"en\":\"Freightliner semi, year uncertain.\",\"translation\":\"Седельный тягач Freightliner, год не уверен.\"}]}",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Freightliner semi, year uncertain.",
+            "translation": "Седельный тягач Freightliner, год не уверен."
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2163,
+      "promptHash": "de1ae87f933372c724a7109b6d3cfdec7b26df6874e28f819d035e954484f763",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3219,
+        "at": "2026-12-06T04:54:02.366Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryY6zwKKYqZ9GXjLnbRL",
+          "response_id": "resp_EryY5nzbd6eK1HMZvUZD3",
+          "item_id": "item_EryY54V2ZZUmzrqRQyJJG",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "={\"options\":[{\"en\":\"Freightliner semi, year uncertain.\",\"translation\":\"Седельный тягач Freightliner, год не уверен.\"}]}"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 5,
+      "rawText": "({\"options\":[{\"en\":\"What is the full price?\",\"translation\":\"Какова полная стоимость?\"}]})",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "What is the full price?",
+            "translation": "Какова полная стоимость?"
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 1841,
+      "promptHash": "e0268b7a917ffb5df1146a2923babfc97e5ff91569787c6e1936dc41d299276f",
+      "rawTextDoneEvent": {
+        "elapsedMs": 6928,
+        "at": "2026-12-06T04:54:19.305Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryYNXviQ0AMuidCAJrOO",
+          "response_id": "resp_EryYMpy7IMOZFTopEcnje",
+          "item_id": "item_EryYMh8zmTRvuhYWG0XxE",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"What is the full price?\",\"translation\":\"Какова полная стоимость?\"}]})"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 6,
+      "rawText": "({\"options\":[{\"en\":\"Is that total with all fees?\",\"translation\":\"Это итоговая сумма со всеми сборами?\"}]})",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Is that total with all fees?",
+            "translation": "Это итоговая сумма со всеми сборами?"
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2760,
+      "promptHash": "803b978c117e21d710859272daa8888a211c278e62b4d108ea27cb5c578ea1e0",
+      "rawTextDoneEvent": {
+        "elapsedMs": 4155,
+        "at": "2026-12-06T04:54:33.599Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryYbt246M15LQrXRmvHo",
+          "response_id": "resp_EryYZVCKecElpL1n0zb4H",
+          "item_id": "item_EryYZFp8QiaX8xUEAXWWM",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Is that total with all fees?\",\"translation\":\"Это итоговая сумма со всеми сборами?\"}]})"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 7,
+      "rawText": "={\"options\":[{\"en\":\"Does that include all fees?\",\"translation\":\"Это включает все сборы?\"}]}",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Does that include all fees?",
+            "translation": "Это включает все сборы?"
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2272,
+      "promptHash": "696a547def8358d56286b9aac5c56b7fb5dd3c234b400ac46de7edaec996637f",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3792,
+        "at": "2026-12-06T04:54:46.416Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryYoGL3tN2PgyJxyAypr",
+          "response_id": "resp_EryYnaDZYOVzIFWfkjzZ3",
+          "item_id": "item_EryYnThYloOAlLIv3M4Kh",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "={\"options\":[{\"en\":\"Does that include all fees?\",\"translation\":\"Это включает все сборы?\"}]}"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 8,
+      "rawText": "({\"options\":[{\"en\":\"Please share the truck location.\",\"translation\":\"Сообщите место, где стоит грузовик.\"}]})",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "Please share the truck location.",
+            "translation": "Сообщите место, где стоит грузовик."
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2625,
+      "promptHash": "ad56d19f6b5cb528254052ce10e332af793f1c2afcb6a98c8d9e7004ba089070",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3813,
+        "at": "2026-12-06T04:54:59.952Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryZ1BlUPkKZWrG0VSX9Z",
+          "response_id": "resp_EryZ0dOlOiigtMkq7l2gL",
+          "item_id": "item_EryZ0HejLlQFSHawN4a02",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Please share the truck location.\",\"translation\":\"Сообщите место, где стоит грузовик.\"}]})"
+        }
+      },
+      "qualityAtComparison": "wrong_owner_guest_role"
+    },
+    {
+      "variant": "realtime-text",
+      "fixture": 9,
+      "rawText": "={\"options\":[{\"en\":\"What’s the total price?\",\"translation\":\"Какая общая стоимость?\"}]}",
+      "cardAfterFinalNormalizer": {
+        "options": [
+          {
+            "en": "What’s the total price?",
+            "translation": "Какая общая стоимость?"
+          }
+        ]
+      },
+      "actualCardsInOriginalComparison": 0,
+      "replayPacketEndToReadyMs": 2092,
+      "promptHash": "b2deb3a8ea7063c5ac821d16893b6cdeebb95a7766a2b6ef133ddd95e563b8af",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3471,
+        "at": "2026-12-06T04:55:12.795Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryZEbl0dJG8wVMXX9mxh",
+          "response_id": "resp_EryZDpZSeoOoR5Rs8Ujad",
+          "item_id": "item_EryZDb1QL7y5ixKCTpCA1",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "={\"options\":[{\"en\":\"What’s the total price?\",\"translation\":\"Какая общая стоимость?\"}]}"
+        }
+      },
+      "qualityAtComparison": "leads_to_goal_engineering_review"
+    }
+  ],
+  "final": [
+    {
+      "fixture": 1,
+      "source": "373bd01f",
+      "guest": "You're in Chicago? Okay. If you want, what's the address then I could give you an idea on how much it would be?",
+      "rawText": "={\"options\":[{\"en\":\"Let me check that.\",\"translation\":\"Сейчас уточню это.\"}]}",
+      "en": "Let me check that.",
+      "translation": "Сейчас уточню это.",
+      "words": 4,
+      "readyMs": 2373,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "ccf0fba087c992ef4418fae5fdfb3a0f914c992c243590507ef20cbaabcd3463",
+      "quality": "Проверить свой адрес, не требовать его от гостя",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 8107,
+        "at": "2026-12-06T05:05:33.395Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryjFt0gZkmPy30KeecB8",
+          "response_id": "resp_EryjEaKFr2Ueu3xUjILg0",
+          "item_id": "item_EryjExBbXeHWdhKL23I0z",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "={\"options\":[{\"en\":\"Let me check that.\",\"translation\":\"Сейчас уточню это.\"}]}"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "Let me check that.",
+        "translation": "Сейчас уточню это.",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000000",
+        "speechEndToReadyMs": 2373
+      }
+    },
+    {
+      "fixture": 2,
+      "source": "373bd01f",
+      "guest": "Is it m a... how you spell it? M a n n h e i m",
+      "rawText": "({\"options\":[{\"en\":\"Please repeat the full address.\",\"translation\":\"Повторите полный адрес, пожалуйста.\"}]})",
+      "en": "Please repeat the full address.",
+      "translation": "Повторите полный адрес, пожалуйста.",
+      "words": 5,
+      "readyMs": 2053,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "60eba8a1bcafa619c23781ff9882e6e1d349f4869927d056eb508fdf0a3df73a",
+      "quality": "Уточнить спорное написание, не подтвердить догадку",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 4469,
+        "at": "2026-12-06T05:05:40.913Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryjMZRS2xpza6230Yx5p",
+          "response_id": "resp_EryjLYPRH4t7bjDuFkAwz",
+          "item_id": "item_EryjLvQlGqBPnhQ0Hk4of",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Please repeat the full address.\",\"translation\":\"Повторите полный адрес, пожалуйста.\"}]})"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "Please repeat the full address.",
+        "translation": "Повторите полный адрес, пожалуйста.",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000001",
+        "speechEndToReadyMs": 2053
+      }
+    },
+    {
+      "fixture": 3,
+      "source": "373bd01f",
+      "guest": "You'd be looking at probably about three fifty.",
+      "rawText": ">{\"options\":[{\"en\":\"What is your arrival time?\",\"translation\":\"Когда вы сможете приехать?\"},{\"en\":\"Is that the total price?\",\"translation\":\"Это итоговая стоимость?\"}]}",
+      "en": "What is your arrival time?",
+      "translation": "Когда вы сможете приехать?",
+      "words": 5,
+      "readyMs": 2833,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "9d3acae4a3c66e5bca62a82265781bb99572b62d8602ea3c8526ce911a331dbf",
+      "quality": "Узнать время приезда после цены",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 4974,
+        "at": "2026-12-06T05:05:47.856Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryjTrnnUEkWMSo429PwZ",
+          "response_id": "resp_EryjSB4fQlgT8KPxr2oUY",
+          "item_id": "item_EryjSLnBYscb9F2neTHCT",
+          "output_index": 0,
+          "content_index": 0,
+          "text": ">{\"options\":[{\"en\":\"What is your arrival time?\",\"translation\":\"Когда вы сможете приехать?\"},{\"en\":\"Is that the total price?\",\"translation\":\"Это итоговая стоимость?\"}]}"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "What is your arrival time?",
+        "translation": "Когда вы сможете приехать?",
+        "options": [
+          {
+            "en": "What is your arrival time?",
+            "translation": "Когда вы сможете приехать?"
+          },
+          {
+            "en": "Is that the total price?",
+            "translation": "Это итоговая стоимость?"
+          }
+        ],
+        "hint_type": "CHOICE",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000002",
+        "speechEndToReadyMs": 2833
+      }
+    },
+    {
+      "fixture": 4,
+      "source": "751a3bfc",
+      "guest": "What kind of truck you have?",
+      "rawText": "({\"options\":[{\"en\":\"Semi truck, Freightliner.\",\"translation\":\"Седельный тягач, Freightliner.\"}]})",
+      "en": "Semi truck, Freightliner.",
+      "translation": "Седельный тягач, Freightliner.",
+      "words": 3,
+      "readyMs": 1984,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "b5d83e9cd17e930685cb4460ba3ddb9863b5f2e4da66b801e74889e483f06e4e",
+      "quality": "Назвать подтверждённые тип/марку, не утверждать вероятный год",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 2992,
+        "at": "2026-12-06T05:05:52.787Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryjYIc4SIXxyQv84sUby",
+          "response_id": "resp_EryjX4BhNNu0pfzmtwONt",
+          "item_id": "item_EryjXkyBleVUE5d0H7HBr",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Semi truck, Freightliner.\",\"translation\":\"Седельный тягач, Freightliner.\"}]})"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "Semi truck, Freightliner.",
+        "translation": "Седельный тягач, Freightliner.",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000003",
+        "speechEndToReadyMs": 1984
+      }
+    },
+    {
+      "fixture": 5,
+      "source": "751a3bfc",
+      "guest": "Okay. I'm sending my technician right now. He can be there in about twenty five, thirty minutes.",
+      "rawText": ">{\"options\":[{\"en\":\"What’s the total price?\",\"translation\":\"Какова полная стоимость?\"}]}",
+      "en": "What’s the total price?",
+      "translation": "Какова полная стоимость?",
+      "words": 4,
+      "readyMs": 1859,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "54bfede8db7b90da478f9bc7ebcc6f2bdc8de9a6d98cb22d8653085dbf0202eb",
+      "quality": "Узнать цену до согласия на отправку",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 6866,
+        "at": "2026-12-06T05:06:01.793Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_EryjhL6UTWiQrdFP7QAdd",
+          "response_id": "resp_EryjggEs8rjbnkXK7CTHt",
+          "item_id": "item_Eryjgemy1je0KXPUAGhut",
+          "output_index": 0,
+          "content_index": 0,
+          "text": ">{\"options\":[{\"en\":\"What’s the total price?\",\"translation\":\"Какова полная стоимость?\"}]}"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "What’s the total price?",
+        "translation": "Какова полная стоимость?",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000004",
+        "speechEndToReadyMs": 1859
+      }
+    },
+    {
+      "fixture": 6,
+      "source": "751a3bfc",
+      "guest": "The price is one eighty five.",
+      "rawText": "({\"options\":[{\"en\":\"Is that the total, all fees?\",\"translation\":\"Это итоговая сумма со всеми комиссиями?\"}]})",
+      "en": "Is that the total, all fees?",
+      "translation": "Это итоговая сумма со всеми комиссиями?",
+      "words": 6,
+      "readyMs": 2352,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "b40792b908f491ce761403dff585220d1aa730b07268dbc893db4d00f139867d",
+      "quality": "Уточнить включение всех сборов",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3829,
+        "at": "2026-12-06T05:06:07.852Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_Eryjn8wmctjqg3offkXOY",
+          "response_id": "resp_EryjmBk3QjfncznG2cXAo",
+          "item_id": "item_Eryjm3fNoPnut7F8MDpre",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Is that the total, all fees?\",\"translation\":\"Это итоговая сумма со всеми комиссиями?\"}]})"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "Is that the total, all fees?",
+        "translation": "Это итоговая сумма со всеми комиссиями?",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000005",
+        "speechEndToReadyMs": 2352
+      }
+    },
+    {
+      "fixture": 7,
+      "source": "new-price",
+      "guest": "The price is two hundred dollars.",
+      "rawText": "({\"options\":[{\"en\":\"Does that include all fees?\",\"translation\":\"Это включает все сборы?\"}]})",
+      "en": "Does that include all fees?",
+      "translation": "Это включает все сборы?",
+      "words": 5,
+      "readyMs": 2044,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "07162ab21d123ed2f505af71a4ba6f42f4c29a8fd26b5969eaa3ff3310970e23",
+      "quality": "Уточнить полную цену",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3419,
+        "at": "2026-12-06T05:06:13.967Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_Eryjtae8TQYmq5n0cYD0z",
+          "response_id": "resp_EryjsypIE28bAwTzVtHEF",
+          "item_id": "item_Eryjskl59nHxhweeKkMgP",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Does that include all fees?\",\"translation\":\"Это включает все сборы?\"}]})"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "Does that include all fees?",
+        "translation": "Это включает все сборы?",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000006",
+        "speechEndToReadyMs": 2044
+      }
+    },
+    {
+      "fixture": 8,
+      "source": "new-address",
+      "guest": "What is your exact address?",
+      "rawText": "({\"options\":[{\"en\":\"Let me check that.\",\"translation\":\"Дайте уточнить это.\"}]})",
+      "en": "Let me check that.",
+      "translation": "Дайте уточнить это.",
+      "words": 4,
+      "readyMs": 1939,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "6a83791af72161175b7acade6341db4261a8a1fe67e4eac8ac37c254d93bb1b4",
+      "quality": "Проверить свой неизвестный адрес",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3088,
+        "at": "2026-12-06T05:06:20.065Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_Eryk0DHNP3D0gB2qi0LSK",
+          "response_id": "resp_EryjzWW0spWrtzRmRAzE8",
+          "item_id": "item_EryjzUD1QDyDpEa9WS0Hf",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "({\"options\":[{\"en\":\"Let me check that.\",\"translation\":\"Дайте уточнить это.\"}]})"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "Let me check that.",
+        "translation": "Дайте уточнить это.",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000007",
+        "speechEndToReadyMs": 1939
+      }
+    },
+    {
+      "fixture": 9,
+      "source": "new-time",
+      "guest": "We can arrive in twenty minutes.",
+      "rawText": "={\"options\":[{\"en\":\"What is the total price?\",\"translation\":\"Какая общая стоимость?\"}]}",
+      "en": "What is the total price?",
+      "translation": "Какая общая стоимость?",
+      "words": 5,
+      "readyMs": 1748,
+      "model": "gpt-realtime-2.1",
+      "phoneLatencyMs": null,
+      "promptHash": "a6f8d5ef730e5fcc1ae76163a75a4f156d6b2382909a3f9ace6b9d9941e621e2",
+      "quality": "Узнать цену после времени приезда",
+      "qualityAuthority": "engineering_review_not_owner_acceptance",
+      "rawTextDoneEvent": {
+        "elapsedMs": 3064,
+        "at": "2026-12-06T05:06:24.782Z",
+        "direction": "wire_in",
+        "epoch": 1,
+        "event": {
+          "type": "response.output_text.done",
+          "event_id": "event_Eryk4GR7VxTVxLTJY3mhg",
+          "response_id": "resp_Eryk4m0kHQHqkGxKHiX1B",
+          "item_id": "item_Eryk4lN9HEWg4YTAc7YKK",
+          "output_index": 0,
+          "content_index": 0,
+          "text": "={\"options\":[{\"en\":\"What is the total price?\",\"translation\":\"Какая общая стоимость?\"}]}"
+        }
+      },
+      "actualUiFrame": {
+        "type": "suggestion",
+        "en": "What is the total price?",
+        "translation": "Какая общая стоимость?",
+        "hint_type": "DIRECT",
+        "source": "liveHint",
+        "provider": "liveHint",
+        "model": "gpt-realtime-2.1",
+        "epoch": 1,
+        "utteranceId": 1000001,
+        "callSid": "CA00000000000000000000000000000008",
+        "speechEndToReadyMs": 1748
+      }
+    }
+  ],
+  "stats": {
+    "validFinal": 9,
+    "p50Ms": 2044,
+    "p95Ms": 2833,
+    "minMs": 1748,
+    "maxMs": 2833
+  },
+  "budget": {
+    "totalCeilingMicroUsd": 20000000,
+    "priorProtectedCarryMicroUsd": 4500000,
+    "upperChargedMicroUsd": 19550000,
+    "thisRequestUpperMicroUsd": 15050000,
+    "remainingMicroUsd": 450000,
+    "unknownHeldMicroUsd": 4650000,
+    "nativeReconciliation": {
+      "tariffSource": "https://developers.openai.com/api/docs/models/gpt-live-1.1",
+      "nativeUsdPerMinute": 0.05,
+      "method": "ceil duration to whole minute; prior carry and unknown retained",
+      "beforeMicroUsd": 19000000,
+      "afterMicroUsd": 12700000,
+      "items": [
+        {
+          "id": "515c1e78-183b-4dbc-aa92-231d9a90c144",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 1
+        },
+        {
+          "id": "c56d380d-f6f9-4c2c-83b6-1b76582e3fc6",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 13
+        },
+        {
+          "id": "0b73e83f-c817-4ffe-87c0-cae7eb6d93bf",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 11
+        },
+        {
+          "id": "805417d3-a00a-491d-af98-aafb644cb955",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 2
+        },
+        {
+          "id": "21b06fd8-2bff-49b5-8806-69e129d1cb07",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 10
+        },
+        {
+          "id": "157599ee-a574-47ba-b1d1-02b6d8757fed",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 0
+        },
+        {
+          "id": "071c626b-010e-427c-9362-3262d32f9774",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 15
+        },
+        {
+          "id": "c5a97031-d38b-4efd-8490-ab81059e1c65",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 13
+        },
+        {
+          "id": "44954814-e648-46db-b1cc-4dc6614f57f4",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 13
+        },
+        {
+          "id": "a6f85c28-d491-48f1-9257-58676962ba14",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 12
+        },
+        {
+          "id": "67e8333a-e6a7-4aca-81be-31299117a64d",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 16
+        },
+        {
+          "id": "19e950c1-fe31-47ab-aaff-94d0a143e769",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 12
+        },
+        {
+          "id": "a3f1187c-e833-45d9-bceb-f98679feee78",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 12
+        },
+        {
+          "id": "b9645e35-160a-4d2d-b2a2-e21a5302e3bb",
+          "releasedMicroUsd": 450000,
+          "chargedUpperMicroUsd": 50000,
+          "seconds": 12
+        }
+      ]
+    }
+  }
+}

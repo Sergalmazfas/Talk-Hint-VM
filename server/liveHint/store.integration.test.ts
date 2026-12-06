@@ -40,3 +40,22 @@ it("corrupt journal or existing lock never resets the series", async () => {
   await writeFile(`${path}.lock`, "unresolved");
   await expect(store.hold("y")).rejects.toThrow();
 });
+it("reconciles only new closed native receipts; prior carry, unknown and partial usage stay held", async () => {
+  await store.hold("old");
+  await store.receipt("old", { seconds: 10 }, "session.closed");
+  await store.hold("diagnose-test-tts-envelope");
+  await store.hold("new"); await store.receipt("new", { seconds: 12 }, "session.closed");
+  await store.hold("unknown"); await store.receipt("unknown", null, "unknown");
+  await store.hold("partial"); await store.receipt("partial", { scope: "response_usage", responses: [] }, "session.closed");
+  await expect(store.reconcileClosedNativeLive("old")).rejects.toThrow("NOT_PROVEN");
+  await expect(store.reconcileClosedNativeLive("unknown")).rejects.toThrow("NOT_PROVEN");
+  await expect(store.reconcileClosedNativeLive("partial")).rejects.toThrow("NOT_PROVEN");
+  expect((await store.reconcileClosedNativeLive("new")).releasedMicroUsd).toBe(450_000);
+  expect((await store.reconcileClosedNativeLive("new")).releasedMicroUsd).toBe(0);
+  expect(JSON.parse(await readFile(path, "utf8")).chargedMicroUsd).toBe(5 * TURN_HOLD - 450_000);
+});
+it("bounded text-test envelopes still obey the SAME total ceiling; arbitrary amounts rejected", async () => {
+  await expect(store.hold("invalid", 1)).rejects.toThrow("INVALID_ENVELOPE");
+  await store.hold("small", 150_000);
+  expect(JSON.parse(await readFile(path, "utf8")).chargedMicroUsd).toBe(150_000);
+});

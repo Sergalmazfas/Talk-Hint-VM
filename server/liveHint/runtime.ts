@@ -3,7 +3,7 @@ import { z } from "zod";
 import { pool } from "../db";
 import { storage } from "../storage";
 import { isChatVoiceOwner } from "../chat/voiceAccess";
-import { deviceTiming, liveHintDev, liveHintVerified, providerSchema, type HintProvider } from "./policy";
+import { deviceTiming, liveHintDev, liveHintVerified, LIVEHINT_MODEL, TURN_HOLD, providerSchema, type HintProvider } from "./policy";
 import { LiveHintStore } from "./store";
 import { LiveHintSession } from "./session";
 import { computeHintUsage, type OwnerTurn } from "../hintUsage";
@@ -18,7 +18,9 @@ export async function startHintProvider(owner: string, callSid: string, context:
   const user = await storage.getUser(owner);
   if (!isChatVoiceOwner(user?.email)) return;
   const p = pending.get(owner); pending.delete(owner);
-  const provider = p && p.expires > Date.now() ? p.provider : await repository().preference(owner);
+  // Stored preference is only UI state. A legacy phone without the explicit
+  // per-start selection must NEVER activate a new paid fork accidentally.
+  const provider = p && p.expires > Date.now() ? p.provider : "deepHint";
   if (provider === "liveHint" && !liveHintVerified()) throw Error("LIVEHINT_VALIDATION_FAILED");
   const existing = active.get(callSid);
   if (existing) throw Error("HINT_PROVIDER_ALREADY_BOUND");
@@ -28,7 +30,7 @@ export async function startHintProvider(owner: string, callSid: string, context:
   }) : undefined;
   active.set(callSid, { owner, provider, session });
   await storage.mergeCallMetadataByCallSid(callSid, {
-    hintProvider: provider, liveHintModel: provider === "liveHint" ? "gpt-live-1.1" : null,
+    hintProvider: provider, liveHintModel: provider === "liveHint" ? LIVEHINT_MODEL : null,
     hintDeviceTiming: { basis: "same_phone_monotonic_only", measurements: [], complete: false },
   });
   return session;
@@ -84,9 +86,14 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
     next();
   };
   app.get("/api/settings/hint-provider", auth, access, async (req, res) => {
-    try { res.json({ provider: await repository().preference((req.user as any).id),
+    try {
+      const budget = await repository().status();
+      const verified = liveHintVerified(), funded = budget.remainingMicroUsd >= TURN_HOLD;
+      res.json({ provider: await repository().preference((req.user as any).id),
       providers: ["deepHint", "liveHint"], environment: "development", contractVersion: 1,
-      liveHintAvailable: liveHintVerified(), unavailableReason: liveHintVerified() ? null : "LIVEHINT_VALIDATION_FAILED",
+      liveHintAvailable: verified && funded, liveHintVerified: verified, model: LIVEHINT_MODEL,
+      unavailableReason: !verified ? "LIVEHINT_VALIDATION_FAILED" : !funded ? "LIVEHINT_TEST_BUDGET_BLOCKED" : null,
+      testBudgetRemainingUsd: budget.remainingMicroUsd / 1e6,
       phoneTiming: "requires_ios_018", seriesLimitUsd: 20 }); }
     catch { res.status(503).json({ error: "HINT_PROVIDER_STORAGE_UNAVAILABLE" }); }
   });
@@ -99,11 +106,18 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
     try { res.json({ provider: await repository().set((req.user as any).id, p.data.provider) }); }
     catch { res.status(503).json({ error: "HINT_PROVIDER_STORAGE_UNAVAILABLE" }); }
   });
-  app.post("/api/settings/hint-provider/start", auth, access, (req, res) => {
+  app.post("/api/settings/hint-provider/start", auth, access, async (req, res) => {
     const p = z.object({ provider: providerSchema, clientRequestId: z.string().uuid() }).strict().safeParse(req.body);
     if (!p.success) { res.status(400).json({ error: "INVALID_HINT_PROVIDER" }); return; }
     if (p.data.provider === "liveHint" && !liveHintVerified()) {
       res.status(503).json({ error: "LIVEHINT_VALIDATION_FAILED" }); return;
+    }
+    if (p.data.provider === "liveHint") {
+      try {
+        if ((await repository().status()).remainingMicroUsd < TURN_HOLD) {
+          res.status(503).json({ error: "LIVEHINT_TEST_BUDGET_BLOCKED" }); return;
+        }
+      } catch { res.status(503).json({ error: "HINT_PROVIDER_STORAGE_UNAVAILABLE" }); return; }
     }
     const owner = (req.user as any).id;
     const old = pending.get(owner);

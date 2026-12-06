@@ -1,26 +1,31 @@
 import { randomUUID } from "node:crypto";
-import { LiveTransport } from "../voice/liveTransport";
+import type { LiveTransport } from "../voice/liveTransport";
 import type { LiveConfig } from "../voice/liveTransport";
-import { cardSchema, config } from "./policy";
+import { parseHintCard, config } from "./policy";
+import { RealtimeHintTransport } from "./realtimeTransport";
 
-type Transport = Pick<LiveTransport, "connect" | "send" | "close">;
+type Transport = Pick<LiveTransport, "connect" | "send" | "close"> & { finishInput?(): void; model?: string };
 export interface LiveHintDeps {
   hold(id: string): Promise<void>;
   receipt(id: string, usage: unknown, reason: string): Promise<void>;
   context(): string;
   emit(frame: Record<string, unknown>): void;
   factory?(config: LiveConfig, receive: (event: any) => void): Transport;
+  /** Opt-in synthetic diagnostics ONLY. No trace is installed for normal calls. */
+  trace?(direction: "in" | "out", event: Record<string, unknown>, epoch: number): void;
 }
 type Turn = { id: string; epoch: number; utteranceId: number; ai?: Transport;
   ready: boolean; closed: boolean; delivered: boolean; queue: Buffer[]; text: string;
-  endAt: number | null; startedAt: number; timer?: ReturnType<typeof setTimeout> };
+  endAt: number | null; startedAt: number; textComplete?: boolean; responseComplete?: boolean;
+  timer?: ReturnType<typeof setTimeout> };
 
 /** Audio-only trigger, independent of Deepgram final. Never forwards ANY model audio.
- * Live has no reliable turn/cancel ID in the established wire protocol. A new guest
- * utterance uses a new scoped transport, so even a late FIRST delta cannot be mislabelled.
- * This costs a handshake; report it honestly instead of fabricating native correlation.
+ * The native Live candidate had no reliable turn/cancel ID. The selected Realtime
+ * text adapter also uses scoped transports, plus its real response IDs. Even a late
+ * FIRST delta cannot be mislabelled. Handshake cost stays in recorded evidence.
  */
 export class LiveHintSession {
+  static readonly END_SILENCE_MS = 1000;
   private turn?: Turn;
   private epoch = 0;
   private speaking = false;
@@ -50,10 +55,13 @@ export class LiveHintSession {
     if (voiced) { this.lastVoiced = Date.now(); this.silence = 0; }
     else if (this.speaking) {
       this.silence += 20;
-      if (this.silence >= 600) {
+      if (this.silence >= LiveHintSession.END_SILENCE_MS) {
         this.speaking = false;
         if (this.turn) this.turn.endAt = this.lastVoiced;
         this.audit({ stage: "server_energy_end", epoch: this.epoch, basis: "server_arrival_not_phone_clock" });
+        if (this.turn?.ready) {
+          try { this.turn.ai?.finishInput?.(); } catch { this.end(this.turn, "LIVEHINT_TRANSPORT_ERROR"); }
+        }
         if (this.turn) this.deliver(this.turn);
       }
     }
@@ -81,8 +89,10 @@ export class LiveHintSession {
     try {
       await this.deps.hold(t.id); // durable, atomic BEFORE any paid connection
       if (t.closed || this.stopped) return;
-      const make = this.deps.factory ?? ((c, e) => new LiveTransport(c, e));
-      t.ai = make(config(this.deps.context()), e => this.receive(t, e));
+      const make = this.deps.factory ?? ((c, e) => new RealtimeHintTransport(c.instructions, e));
+      const startConfig = config(this.deps.context());
+      this.deps.trace?.("out", { type: "session.start", session: startConfig }, t.epoch);
+      t.ai = make(startConfig, e => this.receive(t, e));
       t.timer = setTimeout(() => this.end(t, "turn_duration_limit"), 30_000);
       t.timer.unref?.();
       await t.ai.connect();
@@ -90,24 +100,37 @@ export class LiveHintSession {
       t.ready = true;
       this.audit({ stage: "ready", epoch: t.epoch, startupMs: Date.now() - t.startedAt });
       for (const b of t.queue.splice(0)) this.send(t, b);
+      if (t.endAt !== null && !this.speaking) t.ai.finishInput?.();
     } catch { this.end(t, "LIVEHINT_UNAVAILABLE"); }
   }
   private send(t: Turn, bytes: Buffer) {
-    try { t.ai?.send({ type: "session.input_audio.append", audio: bytes.toString("base64") }); }
+    try {
+      this.deps.trace?.("out", { type: "session.input_audio.append", audioBytes: bytes.length }, t.epoch);
+      t.ai?.send({ type: "session.input_audio.append", audio: bytes.toString("base64") });
+    }
     catch { this.end(t, "LIVEHINT_TRANSPORT_ERROR"); }
   }
   private receive(t: Turn, e: any) {
+    this.deps.trace?.("in", e, t.epoch);
     if (e.type === "session.closed") {
       void this.deps.receipt(t.id, e.usage ?? null, "session.closed").catch(() => {});
       this.end(t, "provider_closed"); return;
     }
     if (t !== this.turn || t.closed || this.stopped) return;
+    if (e.type === "response.output_text.done") {
+      if (typeof e.text !== "string" || e.text !== t.text) { this.end(t, "LIVEHINT_TEXT_MISMATCH"); return; }
+      t.textComplete = true; return;
+    }
+    if (e.type === "response.done") {
+      if (e.response?.status !== "completed") { this.end(t, "LIVEHINT_PROTOCOL_ERROR"); return; }
+      t.responseComplete = true; this.deliver(t); return;
+    }
     if (e.type === "session.output_audio.delta") {
       if (!this.events.some(x => x.stage === "audio_discarded" && x.epoch === t.epoch))
         this.audit({ stage: "audio_discarded", epoch: t.epoch });
       return; // HARD SINK: never socket/iPhone/PSTN
     }
-    if (e.type === "session.output_transcript.delta") {
+    if (e.type === "session.output_transcript.delta" || e.type === "response.output_text.delta") {
       if (!t.text.length) this.audit({ stage: "first_output_transcript", epoch: t.epoch });
       if (typeof e.delta !== "string" || t.text.length + e.delta.length > 2000) { this.end(t, "INVALID_CARD"); return; }
       t.text += e.delta;
@@ -117,8 +140,9 @@ export class LiveHintSession {
   }
   private deliver(t: Turn) {
       if (t !== this.turn || t.closed || this.stopped) return;
+      if (t.ai?.model === "gpt-realtime-2.1" && (!t.textComplete || !t.responseComplete)) return;
       try {
-        const card = cardSchema.parse(JSON.parse(t.text));
+        const card = parseHintCard(t.text);
         if (t.delivered || this.speaking || t.endAt === null) return;
         const identity = JSON.stringify(card);
         if (identity === this.lastCard) { t.delivered = true; this.audit({ stage: "duplicate_dropped", epoch: t.epoch }); return; }
@@ -126,7 +150,7 @@ export class LiveHintSession {
         const first = card.options[0];
         this.deps.emit({ type: "suggestion", en: first.en, translation: first.translation,
           ...(card.options.length === 2 ? { options: card.options, hint_type: "CHOICE" } : { hint_type: "DIRECT" }),
-          source: "liveHint", provider: "liveHint", model: "gpt-live-1.1", epoch: t.epoch,
+          source: "liveHint", provider: "liveHint", model: t.ai?.model ?? "gpt-live-1.1", epoch: t.epoch,
           utteranceId: t.utteranceId, callSid: this.callSid });
         this.audit({ stage: "card_sent", epoch: t.epoch, utteranceId: t.utteranceId, text: first.en,
           latencyServerEstimateMs: Date.now() - t.endAt, phoneLatencyMs: null });
@@ -141,8 +165,11 @@ export class LiveHintSession {
     if (t.closed) return;
     t.closed = true; clearTimeout(t.timer); t.queue.length = 0;
     this.audit({ stage: "closed", epoch: t.epoch, reason, invalidOrIncomplete: !t.delivered });
-    if (t.ai) void t.ai.close().then(ok => this.deps.receipt(t.id, null, ok ? "closed_usage_pending" : "unknown"))
+    if (t.ai) {
+      this.deps.trace?.("out", { type: "session.close", reason }, t.epoch);
+      void t.ai.close().then(ok => this.deps.receipt(t.id, null, ok ? "closed_usage_pending" : "unknown"))
       .catch(() => this.deps.receipt(t.id, null, "close_failed")).catch(() => {});
+    }
     if (!["superseded", "call_ended", "provider_closed"].includes(reason))
       this.deps.emit({ type: "hint_provider_error", provider: "liveHint", callSid: this.callSid, code: reason });
   }

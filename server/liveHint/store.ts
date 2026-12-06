@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { providerSchema, SERIES_LIMIT, TURN_HOLD, type HintProvider } from "./policy";
+import { providerSchema, SERIES_LIMIT, TURN_HOLD, BOUNDED_TEXT_TEST_HOLD, type HintProvider } from "./policy";
 
 type State = { version: 1; preferences: Record<string, HintProvider>; chargedMicroUsd: number;
-  attempts: Array<{ id: string; heldMicroUsd: number; at: string }>;
+  attempts: Array<{ id: string; heldMicroUsd: number; at: string; settledUpperMicroUsd?: number }>;
   receipts: Record<string, { usage: unknown; reason: string }> };
 /** Dev-only durable server journal. No DB changes, no reuse/mutation of Crew state.
  * Exclusive cross-process lock + fsync + atomic rename BEFORE paid connection.
@@ -43,15 +43,21 @@ export class LiveHintStore {
   async preference(owner: string): Promise<HintProvider> {
     return providerSchema.catch("deepHint").parse((await this.read()).preferences[this.ownerKey(owner)]);
   }
+  async status() {
+    const s = await this.read();
+    return { chargedMicroUsd: s.chargedMicroUsd, remainingMicroUsd: SERIES_LIMIT - s.chargedMicroUsd };
+  }
   async set(owner: string, value: HintProvider) {
     return this.change(s => { s.preferences[this.ownerKey(owner)] = value; return value; });
   }
-  async hold(id: string): Promise<void> {
+  async hold(id: string, upperMicroUsd = TURN_HOLD): Promise<void> {
+    if (upperMicroUsd !== TURN_HOLD && upperMicroUsd !== BOUNDED_TEXT_TEST_HOLD)
+      throw Error("LIVEHINT_INVALID_ENVELOPE");
     return this.change(s => {
-      if (s.chargedMicroUsd + TURN_HOLD > SERIES_LIMIT || s.attempts.some(a => a.id === id))
+      if (s.chargedMicroUsd + upperMicroUsd > SERIES_LIMIT || s.attempts.some(a => a.id === id))
         throw Error("LIVEHINT_TEST_BUDGET_BLOCKED");
-      s.chargedMicroUsd += TURN_HOLD;
-      s.attempts.push({ id, heldMicroUsd: TURN_HOLD, at: new Date().toISOString() });
+      s.chargedMicroUsd += upperMicroUsd;
+      s.attempts.push({ id, heldMicroUsd: upperMicroUsd, at: new Date().toISOString() });
     });
   }
   async receipt(id: string, usage: unknown, reason: string) {
@@ -59,6 +65,28 @@ export class LiveHintStore {
       // Preserve a real terminal receipt across subsequent unknown close callbacks.
       if (s.receipts[id]?.usage != null && usage == null) return;
       s.receipts[id] = { usage: usage ?? null, reason };
+    });
+  }
+  /** Only the newly approved diagnostic series. NEVER release the prior $4.50
+   * carry, unknown usage, partial/Realtime response receipts or an open session.
+   * Native Live published $0.05/min; round UP to a whole minute as an upper bound.
+   * No Responses backend/tools were configured on these client-delegation sockets.
+   */
+  async reconcileClosedNativeLive(id: string) {
+    return this.change(s => {
+      const marker = s.attempts.findIndex(a => a.id.startsWith("diagnose-") && a.id.endsWith("-tts-envelope"));
+      const index = s.attempts.findIndex(a => a.id === id), r = s.receipts[id];
+      if (marker < 0 || index <= marker || r?.reason !== "session.closed") throw Error("LIVEHINT_RECONCILE_NOT_PROVEN");
+      const usage = r.usage as any, seconds = usage?.seconds;
+      if (!Number.isInteger(seconds) || seconds < 0 || seconds > 35 || Object.keys(usage).some(k => k !== "seconds"))
+        throw Error("LIVEHINT_RECONCILE_NOT_PROVEN");
+      const a = s.attempts[index];
+      const upper = Math.ceil(Math.max(1, seconds) / 60) * 50_000;
+      const prior = a.settledUpperMicroUsd ?? a.heldMicroUsd;
+      if (upper > prior) throw Error("LIVEHINT_RECEIPT_CHANGED");
+      s.chargedMicroUsd -= prior - upper;
+      a.settledUpperMicroUsd = upper;
+      return { releasedMicroUsd: prior - upper, chargedUpperMicroUsd: upper, seconds };
     });
   }
 }

@@ -4,11 +4,12 @@ import type { Server } from "node:http";
 
 const db = vi.hoisted(() => ({ query: vi.fn() }));
 const calls = vi.hoisted(() => ({ getUser: vi.fn(), mergeCallMetadataByCallSid: vi.fn(async () => {}) }));
-const prefs = vi.hoisted(() => ({ preference: vi.fn(async () => "deepHint"), set: vi.fn(async (_o: string, p: string) => p) }));
+const prefs = vi.hoisted(() => ({ preference: vi.fn(async () => "deepHint"), set: vi.fn(async (_o: string, p: string) => p),
+  status: vi.fn(async () => ({ remainingMicroUsd: 20e6 })) }));
 vi.mock("../db", () => ({ pool: db }));
 vi.mock("../storage", () => ({ storage: calls }));
 vi.mock("./store", () => ({ LiveHintStore: class {
-  preference = prefs.preference; set = prefs.set;
+  preference = prefs.preference; set = prefs.set; status = prefs.status;
 } }));
 import { registerLiveHintRoutes, startHintProvider, stopHintProvider, recordHintDeviceTiming } from "./runtime";
 
@@ -29,6 +30,8 @@ beforeEach(() => {
   vi.stubEnv("BENCHMARK_ADMIN_EMAILS", "test-owner@example.invalid");
   vi.stubEnv("LIVEHINT_DEV_VERIFIED", "true");
   db.query.mockReset(); db.query.mockResolvedValue({ rows: [], rowCount: 1 });
+  prefs.status.mockResolvedValue({ remainingMicroUsd: 20e6 });
+  prefs.preference.mockResolvedValue("deepHint");
   calls.getUser.mockResolvedValue({ email: "test-owner@example.invalid" });
 });
 const req = (path = "", body?: any, owner = true) => fetch(base + path, {
@@ -75,4 +78,18 @@ it("failed real validation cannot be selected or started by default", async () =
   expect((await (await req()).json()).liveHintAvailable).toBe(false);
   expect((await req("", { provider: "liveHint" })).status).toBe(503);
   expect((await req("/start", { provider: "liveHint", clientRequestId: "4a0bbb0b-5c5b-488c-8dbd-a8460ad4b5a8" })).status).toBe(503);
+});
+it("exhausted test reserve blocks Live BEFORE an ordinary phone call, never DeepHint", async () => {
+  prefs.status.mockResolvedValue({ remainingMicroUsd: 450_000 });
+  expect(await (await req()).json()).toMatchObject({ provider: "deepHint", liveHintVerified: true,
+    liveHintAvailable: false, unavailableReason: "LIVEHINT_TEST_BUDGET_BLOCKED" });
+  expect((await req("/start", { provider: "liveHint", clientRequestId: "4a0bbb0b-5c5b-488c-8dbd-a8460ad4b5a8" })).status).toBe(503);
+});
+it("a legacy call without /start stays DeepHint even when the saved preference is LiveHint", async () => {
+  prefs.preference.mockResolvedValue("liveHint");
+  const sid = `CA${"c".repeat(32)}`;
+  expect(await startHintProvider("owner-test", sid, () => "", () => {})).toBeUndefined();
+  expect(calls.mergeCallMetadataByCallSid).toHaveBeenCalledWith(sid,
+    expect.objectContaining({ hintProvider: "deepHint", liveHintModel: null }));
+  stopHintProvider(sid);
 });

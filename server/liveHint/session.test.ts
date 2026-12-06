@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveHintSession, type LiveHintDeps } from "./session";
-import { cardSchema, config, deviceTiming, liveHintDev, SERIES_LIMIT, TURN_HOLD } from "./policy";
+import { cardSchema, parseHintCard, config, deviceTiming, liveHintDev, SERIES_LIMIT, TURN_HOLD } from "./policy";
 import fs from "node:fs";
 
 const sid = `CA${"a".repeat(32)}`;
@@ -17,7 +17,7 @@ function rig(hold = vi.fn(async (_id: string) => {})) {
     } };
   const session = new LiveHintSession(sid, deps);
   const settle = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
-  const end = () => { for (let i = 0; i < 30; i++) session.append(silence); };
+  const end = () => { for (let i = 0; i < LiveHintSession.END_SILENCE_MS / 20; i++) session.append(silence); };
   const card = (index: number, options = [{ en: "What is the total price?", translation: "Какова полная цена?" }]) =>
     peers[index].event({ type: "session.output_transcript.delta", delta: JSON.stringify({ options }) });
   return { session, peers, emits, hold, receipt, settle, end, card, context: (s: string) => { context = s; } };
@@ -45,6 +45,19 @@ describe("LiveHint scope and frozen format", () => {
     expect(cardSchema.safeParse({ options: [o, o, o] }).success).toBe(false);
     expect(cardSchema.safeParse({ options: [o], audio: "forbidden" }).success).toBe(false);
   });
+  it.each(["", "=", ">", "parentheses"])("normalizes only captured %s envelope without changing content", wrapper => {
+    const raw = JSON.stringify({ options: [{ en: "Does that include all fees?", translation: "Все сборы включены?" }] });
+    expect(parseHintCard(wrapper === "=" || wrapper === ">" ? `${wrapper}${raw}` : wrapper ? `(${raw})` : raw))
+      .toEqual(JSON.parse(raw));
+  });
+  it.each(["Here is {}", "```json\n{}\n```", "({});", "=={}", "=({})", '{"options":[]} trailing'])
+    ("rejects arbitrary extraction, code or multiple wrappers: %s", raw => expect(() => parseHintCard(raw)).toThrow());
+  it("normalization cannot bypass six words or missing Russian", () => {
+    for (const option of [
+      { en: "one two three four five six seven", translation: "Да" },
+      { en: "Repeat that.", translation: "No Russian" },
+    ]) expect(() => parseHintCard(`=${JSON.stringify({ options: [option] })}`)).toThrow();
+  });
   it("monotonic same-device timing and no fabricated negative or long delay", () => {
     const t = { callSid: sid, provider: "deepHint", utteranceId: 1, speechEndMonoMs: 20,
       cardVisibleMonoMs: 1020, clockId: "4a0bbb0b-5c5b-488c-8dbd-a8460ad4b5a8" };
@@ -54,6 +67,25 @@ describe("LiveHint scope and frozen format", () => {
   });
 });
 describe("LiveHint actual audio branch", () => {
+  it("keeps an 800ms internal pause in the same epoch", async () => {
+    const r = rig(); r.session.append(voice); await r.settle();
+    for (let i = 0; i < 40; i++) r.session.append(silence);
+    r.session.append(voice); await r.settle();
+    expect(r.peers).toHaveLength(1);
+    expect(r.emits.filter(e => e.type === "hint_invalidated")).toHaveLength(1);
+    r.session.stop();
+  });
+  it("Realtime text uses the same strict bilingual parser and lifecycle", async () => {
+    const r = rig(); r.session.append(voice); await r.settle(); r.end();
+    r.peers[0].model = "gpt-realtime-2.1";
+    const text = '({"options":[{"en":"Does that include all fees?","translation":"Все сборы включены?"}]})';
+    r.peers[0].event({ type: "response.output_text.delta", delta: text });
+    r.peers[0].event({ type: "response.output_text.done", text });
+    expect(r.emits.filter(e => e.type === "suggestion")).toHaveLength(0);
+    r.peers[0].event({ type: "response.done", response: { status: "completed" } });
+    expect(r.emits.at(-1)).toMatchObject({ type: "suggestion", hint_type: "DIRECT", en: "Does that include all fees?" });
+    r.session.stop();
+  });
   it("silence never opens network; holds before connecting; sends audio only", async () => {
     const r = rig(); r.session.append(silence); await r.settle(); expect(r.peers).toHaveLength(0);
     r.session.append(voice); await r.settle();
