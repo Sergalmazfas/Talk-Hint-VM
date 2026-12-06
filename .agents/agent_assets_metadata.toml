@@ -6361,3 +6361,17 @@ mtime_ms = 1796344249893
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6bd8def3-f4c9-49a8-966f-e6f2822313f6/ec92cfc6-4698-4c95-a7d8-08d67c4dd9f3"
 storage_version_token = "1796344257201500"
 content_type = "text/html"
+
+[[outputs]]
+id = "jboOq6KwfzZ3ovBCKwYy3"
+uri = "file://generated-artifacts/livehint/diagnosis/livehint-report.html"
+type = "html"
+title = "LiveHint — сырые ответы и сравнение"
+description = "Полные входящие события API всех прогонов, шесть воспроизведённых ошибок, финальные 9 карточек и бюджет. Аудио не хранится: только размеры и SHA256 чанков."
+logical_id = "8f64251e-868d-48ad-9227-4566b6cb2622"
+content_hash = "sha256:d6b8843f7352ed140ad1c71e5452377f5919feb5a8a4ae6406033fecbbf3dce6"
+size = 2377162
+mtime_ms = 1796533672631
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/8f64251e-868d-48ad-9227-4566b6cb2622/06971d5e-c443-47ea-a016-2c915bd4fbf7"
+storage_version_token = "1796534282374653"
+content_type = "text/html"
