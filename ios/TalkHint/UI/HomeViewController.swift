@@ -19,6 +19,8 @@ final class HomeViewController: UIViewController {
     private var activeSecretaryTask: APIClient.SecretaryTask?
     private var recoveredSecretaryTask: APIClient.SecretaryTask?
     private var isCreatingSecretaryTask = false
+    /// 018: one LiveHint /start in flight per tap; blocks a second call.
+    private var isStartingHintProvider = false
     private let api: APIClient
 
     init(mode: CallManager.CallMode = .hint, secretary: Bool = false, api: APIClient = .shared) {
@@ -877,7 +879,7 @@ final class HomeViewController: UIViewController {
             present(alert, animated: true)
             return
         }
-        guard outgoingCallUUID == nil else { return }
+        guard outgoingCallUUID == nil, !isStartingHintProvider else { return }
         dismissDialKeyboard()
         let cleaned = raw.components(separatedBy: CharacterSet(charactersIn: " -()")).joined()
         // The backend only routes outbound dials to E.164 numbers (leading "+").
@@ -891,7 +893,39 @@ final class HomeViewController: UIViewController {
             return
         }
         renderCallButtonConnecting()
-        outgoingCallUUID = CallManager.shared.startOutgoingCall(to: cleaned, mode: callMode)
+        // 018: DeepHint (default, or no server-confirmed LiveHint) keeps the
+        // exact old path with no extra request. LiveHint first freezes the
+        // choice with one /start per tap; any refusal places no call at all.
+        let selected = callMode == .hint ? SessionStore.shared.confirmedHintProvider : .deepHint
+        guard selected == .liveHint else {
+            outgoingCallUUID = CallManager.shared.startOutgoingCall(to: cleaned, mode: callMode)
+            return
+        }
+        isStartingHintProvider = true
+        let api = self.api
+        Task { @MainActor [weak self] in
+            let decision = await HintCallLaunch.decide(selected: selected) { provider, requestId in
+                try await api.startHintProvider(provider, clientRequestId: requestId)
+            }
+            guard let self else { return }
+            self.isStartingHintProvider = false
+            switch decision {
+            case .proceed:
+                guard self.outgoingCallUUID == nil else { return }
+                self.outgoingCallUUID = CallManager.shared.startOutgoingCall(to: cleaned, mode: self.callMode)
+            case .blocked(let failure):
+                if [.ownerOnly, .devOnly, .validationFailed, .unsupportedContract].contains(failure) {
+                    // The server no longer offers LiveHint; never fall back silently.
+                    SessionStore.shared.confirmedHintProvider = .deepHint
+                }
+                self.renderCallButtonIdle()
+                let alert = UIAlertController(
+                    title: NSLocalizedString("home.livehint.start_failed.title", comment: ""),
+                    message: failure.localizedMessage, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: NSLocalizedString("common.ok", comment: ""), style: .default))
+                if self.presentedViewController == nil { self.present(alert, animated: true) }
+            }
+        }
     }
 
     private func startSecretaryCall() {

@@ -71,6 +71,9 @@ actor SecretaryPersonalityFixture {
         switch (method, path) {
         case ("GET", "/api/settings/hints"):
             return try response(["liveHintsEnabled": true, "translationEnabled": true])
+        case ("GET", "/api/settings/hint-provider"):
+            // 018 read-only probe from Settings; behave like a non-Dev/old server.
+            return try response(["code": "LIVEHINT_DEV_ONLY"], status: 404)
         case ("GET", "/api/call-profiles"):
             // Match APIClient.callProfiles' real two-profile contract. An empty
             // list incorrectly sends Settings down its /api/numbers fallback.

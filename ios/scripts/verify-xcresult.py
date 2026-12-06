@@ -332,6 +332,21 @@ REQUIRED_TESTS = {
         "testRightButtonWithHintFoxStartsTheHintFoxClientAndStopsIt",
         "testWithoutHintFoxVoiceTapShowsServerReasonWithoutNetworkOrMicrophone",
     ),
+    # 018: DeepHint / LiveHint selection, per-tap start, same card, epochs, phone timing seam.
+    "LiveHintProviderTests": (
+        "testSettingsParseDefaultsDeepHintAndUnavailableLiveHintCannotActivate",
+        "testClientUsesSameBearerAuthAndExactRoutes",
+        "testRefusalCodesMapWithoutLeakingServerText",
+        "testDeepHintProceedsOnOldPathWithoutAnyRequest",
+        "testLiveHintStartSendsFreshUUIDAndRefusalsNeverFallBackOrRetry",
+        "testLegacyDeepHintAndBothLiveHintFormsDecodeIntoTheSameCard",
+        "testEpochGateNeverReturnsAStaleCard",
+        "testStreamDropsStaleEpochBeforeDelegateAckOrVisibility",
+        "testInvalidationHidesOnlyStaleLiveHintCardAndErrorKeepsCallOpen",
+        "testSettingsRowShowsServerConfirmedChoiceAndFailedSaveNeverShowsLiveHint",
+        "testFiveLocalizationsContainTheNewKeys",
+        "testMonotonicTimingPayloadNeedsARealGuestSpeechEnd",
+    ),
 }
 
 

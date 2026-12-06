@@ -1206,6 +1206,9 @@ final class APIClient {
                    let code = obj["code"] as? String,
                    ["PLAN_STALE", "PLAN_CHANGED"].contains(code) {
                     message = code
+                } else if path.hasPrefix("/api/settings/hint-provider") {
+                    // 018: refusals are keyed by `code`; never surface free text.
+                    message = (obj["code"] as? String) ?? (obj["error"] as? String) ?? ""
                 } else {
                     message = (obj["error"] as? String) ?? ""
                 }

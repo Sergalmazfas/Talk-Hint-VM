@@ -871,3 +871,12 @@
 "chat.plan.editDraft" = "Corregir en la tarea: ";
 "chat.dictation.local" = "Las palabras aparecen aquí. Puedes editarlas antes de enviar.";
 "chat.dictation.fallback" = "En este idioma o dispositivo se reconoce al pulsar Detener. No se envía al chat automáticamente.";
+
+/* 018 DeepHint / LiveHint */
+"settings.hint_provider.title" = "Motor de sugerencias";
+"settings.hint_provider.unavailable" = "LiveHint aún no ha pasado la validación. DeepHint sigue activo.";
+"settings.hint_provider.dev_only" = "LiveHint solo está disponible para el propietario en el servidor Dev. DeepHint sigue activo.";
+"settings.hint_provider.save_failed" = "No se guardó el motor de sugerencias. Se mantiene la elección anterior.";
+"home.livehint.start_failed.title" = "LiveHint no se inició";
+"home.livehint.pending" = "Un inicio anterior de LiveHint sigue pendiente. La llamada no se realizó; inténtalo en un minuto.";
+"incall.livehint.error" = "Las sugerencias de LiveHint se detuvieron (%@). La llamada y la traducción continúan.";

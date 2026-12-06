@@ -319,6 +319,25 @@ final class SessionStore {
             else { UserDefaults.standard.removeObject(forKey: secretaryNumberKey) }
         }
     }
+    /// 018: last hint provider the SERVER confirmed for this owner + backend.
+    /// Written only after a successful GET/POST; missing = DeepHint (old path).
+    /// Never written for a signed-out session, never shared across backends.
+    private var hintProviderKey: String? {
+        guard let userId, !userId.isEmpty else { return nil }
+        return "talkhint.hint.provider.\(userId).\(AppConfig.baseURL.absoluteString)"
+    }
+    var confirmedHintProvider: HintProvider {
+        get {
+            guard let key = hintProviderKey,
+                  let raw = UserDefaults.standard.string(forKey: key) else { return .deepHint }
+            return HintProvider(rawValue: raw) ?? .deepHint
+        }
+        set {
+            guard let key = hintProviderKey else { return }
+            if newValue == .deepHint { UserDefaults.standard.removeObject(forKey: key) }
+            else { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+        }
+    }
     var secretaryVoiceProvider: SecretaryVoiceProviderPreference {
         get {
             // Versioned preference intentionally migrates the former GPT-only default.

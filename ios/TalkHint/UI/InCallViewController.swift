@@ -32,6 +32,9 @@ final class InCallViewController: UIViewController {
     private var translationCollapsed = false
     private var hasHintTranslation = false
     private var localOpeningVisible = false
+    /// 018: attribution of the LiveHint card currently in the bottom slot.
+    private var liveHintCardOrigin: HintFrameOrigin?
+    private var shownHintProviderErrors: Set<String> = []
     /// Vertical stack of tappable pill buttons shown for CHOICE-type hints;
     /// hidden for every other hint type.
     private let choiceButtonsStack = UIStackView()
@@ -1072,9 +1075,27 @@ extension InCallViewController: CallHintStreamDelegate {
                              testIdSuffix: "owner", isFinal: isFinal)
         case .suggestion(let en, let translation, let options):
             localOpeningVisible = false
+            let origin = stream.lastSuggestionOrigin
+            liveHintCardOrigin = (origin?.isLiveHint == true && origin?.epoch != nil) ? origin : nil
             showSuggestion(en: en, translation: translation, options: options)
+        case .hintInvalidated(let marker):
+            // Only the stale LiveHint card of THIS call leaves the existing
+            // slot; DeepHint cards, the opening and the layout are untouched.
+            guard let card = liveHintCardOrigin, let cardEpoch = card.epoch,
+                  let newEpoch = marker.epoch, cardEpoch < newEpoch,
+                  card.callSid == nil || card.callSid == marker.callSid else { return }
+            liveHintCardOrigin = nil
+            suggestionBanner.isHidden = true
+        case .hintProviderError(_, _, let code):
+            // One notice per code per call; the call itself is never ended.
+            guard shownHintProviderErrors.insert(code).inserted else { return }
+            appendCard(title: NSLocalizedString("common.error", comment: ""), titleColor: .systemRed,
+                       primary: String(format: NSLocalizedString("incall.livehint.error", comment: ""), code),
+                       secondary: nil, background: UIColor.systemRed.withAlphaComponent(0.10),
+                       testIdSuffix: "hint-provider-error")
         case .fastPhrase(let text, let translation):
             localOpeningVisible = false
+            liveHintCardOrigin = nil
             showSuggestion(en: text, translation: translation, options: nil)
         case .aiResponse(let text, let isError):
             appendCard(title: isError ? NSLocalizedString("common.error", comment: "") : NSLocalizedString("incall.card.assistant", comment: ""),

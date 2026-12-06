@@ -871,3 +871,12 @@
 "chat.plan.editDraft" = "В задаче исправить: ";
 "chat.dictation.local" = "Слова появляются здесь. Текст можно исправить до отправки.";
 "chat.dictation.fallback" = "Для этого языка или устройства — распознавание после «Стоп». В чат само не отправится.";
+
+/* 018 DeepHint / LiveHint */
+"settings.hint_provider.title" = "Подсказчик";
+"settings.hint_provider.unavailable" = "LiveHint ещё не прошёл приёмку. Остаётся DeepHint.";
+"settings.hint_provider.dev_only" = "LiveHint доступен только владельцу на Dev-сервере. Остаётся DeepHint.";
+"settings.hint_provider.save_failed" = "Подсказчик не сохранён. Остаётся прежний выбор.";
+"home.livehint.start_failed.title" = "LiveHint не запустился";
+"home.livehint.pending" = "Предыдущий запуск LiveHint ещё ожидает. Звонок не начат; попробуйте через минуту.";
+"incall.livehint.error" = "Подсказки LiveHint остановлены (%@). Звонок и перевод продолжаются.";

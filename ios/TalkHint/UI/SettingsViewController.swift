@@ -28,6 +28,7 @@ final class SettingsViewController: UITableViewController {
 
     private enum FeatureRow: Int, CaseIterable {
         case liveHints
+        case hintProvider
         case translation
     }
 
@@ -41,6 +42,13 @@ final class SettingsViewController: UITableViewController {
     // to match the backend; refreshed from the server on appear.
     private var liveHintsEnabled = true
     private var translationEnabled = true
+
+    /// 018: "Hint engine: DeepHint / LiveHint". The displayed choice is always
+    /// the last server-confirmed value; a pending or failed save never shows
+    /// LiveHint as enabled.
+    private(set) var hintProviderSettings: HintProviderSettings?
+    private(set) var hintProviderLoadError: HintProviderError?
+    private(set) var isSavingHintProvider = false
 
     /// The user's TalkHint number, shown in the Phone section once loaded.
     private var myNumber: String?
@@ -68,7 +76,101 @@ final class SettingsViewController: UITableViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         loadFeatureSettings()
+        Task { @MainActor in await loadHintProvider() }
         loadMyNumber()
+    }
+
+    /// Shared by `viewWillAppear` and hosted UIKit tests.
+    func loadHintProvider() async {
+        do {
+            let settings = try await api.hintProviderSettings()
+            hintProviderSettings = settings
+            hintProviderLoadError = nil
+            SessionStore.shared.confirmedHintProvider = settings.effectiveProvider
+        } catch {
+            let failure = HintProviderError.from(error)
+            hintProviderLoadError = failure
+            // Owner-only / Dev-only / old server: LiveHint is never active here.
+            if [.ownerOnly, .devOnly, .signInRequired].contains(failure) {
+                hintProviderSettings = nil
+                SessionStore.shared.confirmedHintProvider = .deepHint
+            }
+        }
+        reloadFeatures()
+    }
+
+    /// Shared by the segmented control and hosted UIKit tests.
+    func applyHintProvider(_ provider: HintProvider) async {
+        guard !isSavingHintProvider, provider != SessionStore.shared.confirmedHintProvider else {
+            reloadFeatures(); return
+        }
+        if provider == .liveHint, hintProviderSettings?.canActivateLiveHint != true {
+            reloadFeatures(); return
+        }
+        isSavingHintProvider = true
+        reloadFeatures()
+        do {
+            let stored = try await api.setHintProvider(provider)
+            let supported = hintProviderSettings?.isSupportedContract == true
+            SessionStore.shared.confirmedHintProvider = stored == .liveHint && supported ? .liveHint : .deepHint
+            isSavingHintProvider = false
+            reloadFeatures()
+        } catch {
+            let failure = HintProviderError.from(error)
+            if [.validationFailed, .ownerOnly, .devOnly].contains(failure) {
+                // The server kept (or forces) DeepHint for this owner.
+                SessionStore.shared.confirmedHintProvider = .deepHint
+            }
+            isSavingHintProvider = false
+            reloadFeatures()
+            if viewIfLoaded?.window != nil {
+                showAlert(title: NSLocalizedString("settings.error.save", comment: ""),
+                          message: failure.localizedMessage)
+            }
+        }
+    }
+
+    private func reloadFeatures() {
+        guard isViewLoaded else { return }
+        tableView.reloadSections(IndexSet(integer: Section.features.rawValue), with: .none)
+    }
+
+    private func hintProviderCell() -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.selectionStyle = .none
+        cell.textLabel?.text = NSLocalizedString("settings.hint_provider.title", comment: "")
+        let confirmed = SessionStore.shared.confirmedHintProvider
+        let control = UISegmentedControl(items: HintProvider.allCases.map(\.displayName))
+        control.selectedSegmentIndex = confirmed == .liveHint ? 1 : 0
+        control.setEnabled(hintProviderSettings?.canActivateLiveHint == true || confirmed == .liveHint,
+                           forSegmentAt: 1)
+        control.isEnabled = !isSavingHintProvider
+        control.accessibilityIdentifier = "segmented-hint-provider"
+        control.addTarget(self, action: #selector(hintProviderChanged(_:)), for: .valueChanged)
+        layoutSegmentedControl(control, in: cell)
+        cell.accessibilityIdentifier = "cell-hint-provider"
+        return cell
+    }
+
+    @objc private func hintProviderChanged(_ sender: UISegmentedControl) {
+        let requested: HintProvider = sender.selectedSegmentIndex == 1 ? .liveHint : .deepHint
+        // Keep showing the confirmed value until the server accepts the change.
+        sender.selectedSegmentIndex = SessionStore.shared.confirmedHintProvider == .liveHint ? 1 : 0
+        Task { @MainActor in await applyHintProvider(requested) }
+    }
+
+    /// Note under the Live call section explaining why LiveHint is unavailable.
+    var hintProviderNote: String? {
+        if let settings = hintProviderSettings {
+            if settings.canActivateLiveHint || SessionStore.shared.confirmedHintProvider == .liveHint { return nil }
+            return settings.isSupportedContract
+                ? NSLocalizedString("settings.hint_provider.unavailable", comment: "")
+                : NSLocalizedString("settings.hint_provider.dev_only", comment: "")
+        }
+        if let error = hintProviderLoadError, [.ownerOnly, .devOnly].contains(error) {
+            return NSLocalizedString("settings.hint_provider.dev_only", comment: "")
+        }
+        return nil
     }
 
     private func loadFeatureSettings() {
@@ -132,7 +234,8 @@ final class SettingsViewController: UITableViewController {
         case .language:
             return NSLocalizedString("settings.footer.language", comment: "")
         case .features:
-            return NSLocalizedString("settings.footer.features", comment: "")
+            let base = NSLocalizedString("settings.footer.features", comment: "")
+            return hintProviderNote.map { base + "\n\n" + $0 } ?? base
         case .translator:
             return NSLocalizedString("settings.footer.voice_provider", comment: "")
         case .secretary:
@@ -159,6 +262,8 @@ final class SettingsViewController: UITableViewController {
                                    isOn: liveHintsEnabled,
                                    identifier: "switch-live-hints",
                                    action: #selector(liveHintsChanged(_:)))
+            case .hintProvider:
+                return hintProviderCell()
             case .translation:
                 return featureCell(title: NSLocalizedString("settings.feature.translation", comment: ""),
                                    isOn: translationEnabled,

@@ -871,3 +871,12 @@
 "chat.plan.editDraft" = "Change in the task: ";
 "chat.dictation.local" = "Words appear here. You can edit before sending.";
 "chat.dictation.fallback" = "Recognition after Stop on this language or device. Nothing is sent to the chat automatically.";
+
+/* 018 DeepHint / LiveHint */
+"settings.hint_provider.title" = "Hint engine";
+"settings.hint_provider.unavailable" = "LiveHint has not passed acceptance yet. DeepHint stays on.";
+"settings.hint_provider.dev_only" = "LiveHint is available only to the owner on the Dev server. DeepHint stays on.";
+"settings.hint_provider.save_failed" = "The hint engine was not saved. The previous choice stays on.";
+"home.livehint.start_failed.title" = "LiveHint did not start";
+"home.livehint.pending" = "A previous LiveHint start is still pending. The call was not placed; try again in a minute.";
+"incall.livehint.error" = "LiveHint hints stopped (%@). The call and translation continue.";

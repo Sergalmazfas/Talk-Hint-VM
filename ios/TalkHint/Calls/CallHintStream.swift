@@ -50,6 +50,70 @@ enum CallHintEvent: Equatable {
     /// PREPARE stage: an honest, user-facing failure (Sol unavailable, reset
     /// mid-flight, …). The text is safe to show verbatim — never substituted.
     case prepareError(text: String)
+    /// 018 lifecycle: a new guest utterance started; the LiveHint card of an
+    /// older epoch for this call is stale and must leave the bottom slot.
+    case hintInvalidated(HintFrameOrigin)
+    /// 018: the LiveHint branch failed. The call, Deepgram captions and their
+    /// translation continue; DeepHint is never switched on automatically.
+    case hintProviderError(provider: String, callSid: String?, code: String)
+}
+
+/// Additive 018 attribution of a `/ui` hint frame. Legacy DeepHint frames
+/// carry no provider/epoch and decode exactly as before.
+struct HintFrameOrigin: Equatable {
+    let provider: String?
+    let callSid: String?
+    let utteranceId: Int?
+    let epoch: Int?
+
+    var isLiveHint: Bool { provider == HintProvider.liveHint.rawValue }
+
+    static func parse(_ obj: [String: Any]) -> HintFrameOrigin {
+        func int(_ key: String) -> Int? {
+            guard let n = obj[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+            let d = n.doubleValue
+            guard d.isFinite, d >= 0, d.rounded() == d, d <= 9_007_199_254_740_991 else { return nil }
+            return Int(d)
+        }
+        let sid = (obj["callSid"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        return HintFrameOrigin(provider: obj["provider"] as? String, callSid: sid,
+                               utteranceId: int("utteranceId"), epoch: int("epoch"))
+    }
+
+    static func parse(frame text: String) -> HintFrameOrigin? {
+        guard let data = text.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return parse(obj)
+    }
+}
+
+/// Per-call monotonic LiveHint epoch filter. A suggestion with a lower epoch
+/// than anything already seen for its call is dropped; an invalidation is
+/// accepted only when it moves the epoch forward. Frames without LiveHint
+/// provider + epoch (all DeepHint frames) always pass unchanged.
+struct HintEpochGate {
+    private var latest: [String: Int] = [:]
+
+    mutating func admit(_ event: CallHintEvent, origin: HintFrameOrigin?) -> Bool {
+        guard let origin, origin.isLiveHint, let epoch = origin.epoch else {
+            if case .hintInvalidated = event { return false } // unattributed lifecycle is ignored
+            return true
+        }
+        let key = origin.callSid ?? ""
+        let previous = latest[key]
+        switch event {
+        case .hintInvalidated:
+            guard previous.map({ epoch > $0 }) ?? true else { return false }
+            latest[key] = epoch
+            return true
+        case .suggestion:
+            if let previous, epoch < previous { return false }
+            latest[key] = max(previous ?? epoch, epoch)
+            return true
+        default:
+            return true
+        }
+    }
 }
 
 protocol CallHintStreamDelegate: AnyObject {
@@ -549,10 +613,25 @@ final class CallHintStream: NSObject {
         return String(format: NSLocalizedString("incall.reconnect.status", comment: ""), lead, attempt, maxAttempts)
     }
 
+    /// 018: attribution of the most recently delivered suggestion (nil for
+    /// legacy frames). Set on the main queue right before the delegate call.
+    private(set) var lastSuggestionOrigin: HintFrameOrigin?
+    private var epochGate = HintEpochGate()
+
     private func handle(text: String) {
         guard let event = CallHintStream.decode(text) else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            var origin: HintFrameOrigin?
+            switch event {
+            case .suggestion: origin = HintFrameOrigin.parse(frame: text)
+            case .hintInvalidated(let marker): origin = marker
+            default: break
+            }
+            // A stale (lower-epoch) LiveHint card is never shown, acked or
+            // reported visible; a stale invalidation never hides a newer card.
+            guard self.epochGate.admit(event, origin: origin) else { return }
+            if case .suggestion = event { self.lastSuggestionOrigin = origin }
             self.delegate?.callHintStream(self, didReceive: event)
             // ACK means delegate update completed, not proof of physical display.
             if let ack = CallHintStream.suggestionAckPayload(forFrame: text) {
@@ -595,7 +674,7 @@ final class CallHintStream: NSObject {
                 isFinal: (obj["isFinal"] as? Bool) ?? false
             )
         case "suggestion":
-            guard let en = obj["en"] as? String, !en.isEmpty else { return nil }
+            let isLiveHint = (obj["provider"] as? String) == HintProvider.liveHint.rawValue
             // Parse CHOICE options (additive v2.1 field). Only accepted when
             // the server sends at least 2 valid entries — a single option
             // is semantically a direct hint and should use the plain-text path.
@@ -611,7 +690,25 @@ final class CallHintStream: NSObject {
                 }
                 if parsed.count >= 2 { options = parsed }
             }
+            // 018: a LiveHint fork is exactly two EN/RU options; anything else
+            // is a malformed card and is not shown (no partial CHOICE).
+            if isLiveHint, (obj["hint_type"] as? String) == "CHOICE", options?.count != 2 {
+                return nil
+            }
+            // Legacy rule: `en` is required. A LiveHint CHOICE without the
+            // compat string gets the same "A / B" form so the card is never empty.
+            var en = (obj["en"] as? String) ?? ""
+            if en.isEmpty, isLiveHint, let options { en = options.map(\.en).joined(separator: " / ") }
+            guard !en.isEmpty else { return nil }
             return .suggestion(en: en, translation: nonEmpty(obj["translation"]), options: options)
+        case "hint_invalidated":
+            let origin = HintFrameOrigin.parse(obj)
+            guard origin.isLiveHint, origin.callSid != nil, origin.epoch != nil else { return nil }
+            return .hintInvalidated(origin)
+        case "hint_provider_error":
+            guard let code = nonEmpty(obj["code"]) else { return nil }
+            return .hintProviderError(provider: nonEmpty(obj["provider"]) ?? HintProvider.liveHint.rawValue,
+                                      callSid: nonEmpty(obj["callSid"]), code: String(code.prefix(64)))
         case "fast_phrase":
             guard let body = obj["text"] as? String, !body.isEmpty else { return nil }
             return .fastPhrase(text: body, translation: nonEmpty(obj["translation"]))
