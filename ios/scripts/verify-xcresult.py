@@ -350,7 +350,7 @@ REQUIRED_TESTS = {
     "SharedHintPipelineTests": (
         "testV2SettingsContractDeepHintDefaultAndProductionOwnerPilot",
         "testV2RoutesCarryContractAndExactBodies",
-        "testEveryHintCallStartsOnceAndNeverCallsOrFallsBackOnRefusal",
+        "testEveryHintCallStartsOnceAndFallsBackWithoutBlockingOnRefusal",
         "testOldServerKeepsLegacyPathsWithoutExperimentalFrames",
         "testSettingsSavesV2ChoiceOnlyOn200AndShowsRealHintLabel",
         "testFinancialAndPilotErrorCodesAreDescribedWithCode",

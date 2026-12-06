@@ -219,17 +219,17 @@ final class LiveHintProviderTests: XCTestCase {
                 throw refusal
             }
             XCTAssertEqual(attempts, 1, "no automatic retry of the paid start")
-            guard case .blocked = decision else { return XCTFail("\(refusal) must block the call") }
+            guard case .fallback = decision else { return XCTFail("\(refusal) must fall back, not block the call") }
         }
         // A server answering with a different provider/environment is not a LiveHint start.
         let deep = await HintCallLaunch.decide(selected: .liveHint) { _, _ in
             HintProviderStart(provider: .deepHint, expiresInSeconds: 60, environment: "development")
         }
-        XCTAssertEqual(deep, .blocked(.unsupportedContract))
+        XCTAssertEqual(deep, .fallback(.unsupportedContract))
         let prod = await HintCallLaunch.decide(selected: .liveHint) { _, _ in
             HintProviderStart(provider: .liveHint, expiresInSeconds: 60, environment: "production")
         }
-        XCTAssertEqual(prod, .blocked(.unsupportedContract))
+        XCTAssertEqual(prod, .fallback(.unsupportedContract))
     }
 
     // MARK: - /ui formats

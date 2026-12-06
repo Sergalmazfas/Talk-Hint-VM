@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Hint-call suggestion engine.
 ///
@@ -198,8 +199,9 @@ enum HintProviderError: Error, Equatable {
         }
     }
 
-    /// The server no longer offers the selection: the local cache returns to
-    /// the legacy DeepHint path (the call itself is still NOT placed).
+    /// The server no longer offers the selection (settings-level meaning).
+    /// 020/021: a failed call-time `/start` never resets the owner's selection;
+    /// the fallback applies only to that one call.
     var resetsSelection: Bool {
         [.ownerOnly, .devOnly, .contractRequired, .validationFailed, .unsupportedContract].contains(self)
     }
@@ -314,15 +316,29 @@ extension APIClient {
     }
 }
 
-/// Decides whether an ordinary outgoing Hint call may be placed.
+/// Prepares the hint engine before an ordinary outgoing Hint call.
 ///  - legacy DeepHint: proceeds immediately with no extra request (old path);
-///  - 018 LiveHint / 019 shared pipeline: exactly one `/start` per tap; only a
-///    matching 200 lets the call proceed. Any refusal blocks the tap without a
-///    hidden fallback to another engine and without an automatic retry.
+///  - 018 LiveHint / 019 shared pipeline: exactly one `/start` per tap, never
+///    retried automatically.
+/// 020/021: a failed `/start` (refusal, network, timeout, any HTTP code,
+/// mismatched answer) never blocks the phone call. The result is `.fallback`:
+/// the call is still placed exactly once, the server returns to the previous
+/// DeepHint (or the call continues without hints). The owner's selection is kept.
 enum HintCallLaunch {
     enum Decision: Equatable {
+        /// `/start` confirmed (or legacy path): place the call.
         case proceed(HintProvider)
-        case blocked(HintProviderError)
+        /// `/start` failed: still place the call; the error goes only to the
+        /// technical log.
+        case fallback(HintProviderError)
+    }
+
+    private static let logger = Logger(subsystem: "app.talkhint", category: "HintLaunch")
+
+    /// Technical log only: provider, contract and error code. Never the phone
+    /// number, tokens, conversation text or the raw server answer.
+    static func logFallback(provider: HintProvider, contractVersion: Int?, error: HintProviderError) {
+        logger.error("hint start failed, call continues: provider=\(provider.rawValue, privacy: .public) contract=\(contractVersion ?? 0, privacy: .public) code=\(error.code, privacy: .public)")
     }
 
     /// 018 entry point (kept for the existing call sites/tests).
@@ -338,24 +354,34 @@ enum HintCallLaunch {
                        start: (HintProvider, UUID, Int?) async throws -> HintProviderStart,
                        newRequestId: () -> UUID = { UUID() }) async -> Decision {
         guard plan.requiresStart else { return .proceed(.deepHint) }
+        let decision = await startDecision(plan: plan, start: start, newRequestId: newRequestId)
+        if case .fallback(let error) = decision {
+            logFallback(provider: plan.provider, contractVersion: plan.contractVersion, error: error)
+        }
+        return decision
+    }
+
+    private static func startDecision(plan: HintLaunchPlan,
+                                      start: (HintProvider, UUID, Int?) async throws -> HintProviderStart,
+                                      newRequestId: () -> UUID) async -> Decision {
         do {
             let result = try await start(plan.provider, newRequestId(), plan.contractVersion)
-            guard result.provider == plan.provider else { return .blocked(.unsupportedContract) }
+            guard result.provider == plan.provider else { return .fallback(.unsupportedContract) }
             if plan.contractVersion == HintProviderSettings.sharedContractVersion {
                 guard result.contractVersion == HintProviderSettings.sharedContractVersion,
                       let environment = result.environment,
                       HintProviderSettings.sharedEnvironments.contains(environment),
                       environment != "production" || result.ownerPilot else {
-                    return .blocked(.unsupportedContract)
+                    return .fallback(.unsupportedContract)
                 }
             } else {
                 guard result.environment == HintProviderSettings.supportedEnvironment else {
-                    return .blocked(.unsupportedContract)
+                    return .fallback(.unsupportedContract)
                 }
             }
             return .proceed(plan.provider)
         } catch {
-            return .blocked(HintProviderError.from(error))
+            return .fallback(HintProviderError.from(error))
         }
     }
 }

@@ -220,9 +220,9 @@ final class SharedHintPipelineTests: XCTestCase {
         catch { XCTAssertEqual(error as? HintProviderError, .unsupportedContract) }
     }
 
-    // MARK: - One /start per call, no call on refusal
+    // MARK: - One /start per call; a refusal falls back and never blocks the call (020/021)
 
-    func testEveryHintCallStartsOnceAndNeverCallsOrFallsBackOnRefusal() async {
+    func testEveryHintCallStartsOnceAndFallsBackWithoutBlockingOnRefusal() async {
         // Legacy DeepHint: old path, no request.
         var legacyCalls = 0
         let legacy = await HintCallLaunch.decide(plan: .legacyDeepHint) { _, _, _ in
@@ -254,26 +254,37 @@ final class SharedHintPipelineTests: XCTestCase {
             HintProviderError.from(status: 503, code: "HINT_TEST_BUDGET_BLOCKED"),
             HintProviderError.from(status: 503, code: "HINT_PROVIDER_STORAGE_UNAVAILABLE"),
             HintProviderError.from(status: 429, code: "VOICE_MONTHLY_LIMIT_REACHED"),
+            HintProviderError.from(status: 429, code: ""),
+            HintProviderError.from(status: 503, code: ""),
+            HintProviderError.from(status: 500, code: "SOMETHING_NEW"),
             URLError(.timedOut),
+            URLError(.notConnectedToInternet),
+            URLError(.networkConnectionLost),
         ]
-        for refusal in refusals {
-            var attempts = 0
-            let decision = await HintCallLaunch.decide(plan: HintLaunchPlan(provider: .liveHint, contractVersion: 2)) { _, _, _ in
-                attempts += 1
-                throw refusal
+        // 020/021: DeepHint and RealHint alike — a failed /start never blocks
+        // the phone call; it falls back for this call only.
+        for provider in HintProvider.allCases {
+            for refusal in refusals {
+                var attempts = 0
+                let decision = await HintCallLaunch.decide(plan: HintLaunchPlan(provider: provider, contractVersion: 2)) { _, _, _ in
+                    attempts += 1
+                    throw refusal
+                }
+                XCTAssertEqual(attempts, 1, "no automatic retry of the start (\(refusal))")
+                guard case .fallback = decision else {
+                    return XCTFail("\(provider) \(refusal) must fall back, not block the call")
+                }
             }
-            XCTAssertEqual(attempts, 1, "no automatic retry of the start (\(refusal))")
-            guard case .blocked = decision else { return XCTFail("\(refusal) must block the call") }
         }
 
-        // The server answering another provider / production without pilot / v1 → no call.
+        // The server answering another provider / production without pilot / v1 → fallback, call still placed.
         let plan = HintLaunchPlan(provider: .liveHint, contractVersion: 2)
         let swapped = await HintCallLaunch.decide(plan: plan) { _, _, _ in Self.startOK(.deepHint) }
-        XCTAssertEqual(swapped, .blocked(.unsupportedContract), "never a hidden engine swap")
+        XCTAssertEqual(swapped, .fallback(.unsupportedContract), "never reported as a RealHint start")
         let prodNoPilot = await HintCallLaunch.decide(plan: plan) { _, _, _ in
             Self.startOK(.liveHint, env: "production", pilot: false)
         }
-        XCTAssertEqual(prodNoPilot, .blocked(.unsupportedContract))
+        XCTAssertEqual(prodNoPilot, .fallback(.unsupportedContract))
         let prodPilot = await HintCallLaunch.decide(plan: plan) { _, _, _ in
             Self.startOK(.liveHint, env: "production", pilot: true)
         }
@@ -281,7 +292,7 @@ final class SharedHintPipelineTests: XCTestCase {
         let v1 = await HintCallLaunch.decide(plan: plan) { _, _, _ in
             HintProviderStart(provider: .liveHint, expiresInSeconds: 60, environment: "development")
         }
-        XCTAssertEqual(v1, .blocked(.unsupportedContract))
+        XCTAssertEqual(v1, .fallback(.unsupportedContract))
     }
 
     func testOldServerKeepsLegacyPathsWithoutExperimentalFrames() throws {
