@@ -24,16 +24,16 @@
     "meaning": "Original 2026-11-29 provenance, hashes and access limitations, NOT current runtime or hashes of edited canonical files"
   },
   "currentFiles": {
-    "team/README.md": "68d392e7c46f9f02d600c997eaab633b562b3b0f485218a3818bed040607a271",
+    "team/README.md": "6fb1b7bdaa982380d83af4f79714d4ef73e13191d00faeefb6e051a98db89d31",
     "team/product/passport.md": "ec965ac0c692106c50531c0f21101d188b3e2d8069b59672f7af9a88ef2d05f0",
     "team/product/README.md": "25f569d2d31d49b5fda7088f65b9ff6589f85938899a00adcd579408aa0c6ec8",
     "team/structure.md": "db29beb079e016b9b60a731afe43437892c1f40f43352f19a8643f8f3352878b",
-    "team/status.md": "e4177d629b87c0e9b584b1546c4b308f45e014ad82c6f1427cb72f6758b08ffa",
-    "team/journal.md": "93f0f20e288d5855bf96856b0275f205f2b24923077a5252dc3c88bdaf31c59a",
-    "team/decisions-log.md": "25aabc27fe9ac3af2908f8085bf3bb9f9aadbb99a11deb9884fe45c46a30b441",
+    "team/status.md": "662d9b2ab8ea7c12f6515fd875ebaa59c8855f248afd6a3fd317863431d5f19a",
+    "team/journal.md": "6b9d08bba7b802f685b189b9983f2a980675723c9655de5f36409793c488f9b6",
+    "team/decisions-log.md": "93aafd2477e98141909803c42a364fe09dad5810d9f9e460bb88261979d0fd48",
     "team/sync-plan.md": "eacc8ed4eaa1c30b044f543dfb396b09e28e38ef66c215ecccff78b57f2d6446",
     "team/tasks.md": "e76617c87b2d3ba7de4dad647ee995decec2b786ee83ffb36ddadf20dbfad84f",
-    "replit.md": "39db246d9be07e71c0e123df302c217a16d03b5fe0f15937b2400a73c4516490",
+    "replit.md": "54f54ccef89010a3013134d9487a7aa1418dd8045deea710e28fb726d0171b37",
     "team/hint-experiments.md": "82aced0d323c7221c35dbb6d962015c9e98777e9f927dc9bd01d554cdb08f7ce"
   },
   "snapshotAssembledAt": "2026-11-29T19:43:59.945Z",
