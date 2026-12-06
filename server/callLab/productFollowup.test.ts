@@ -45,14 +45,16 @@ describe("per-call P.PRODUCT decision handoff", () => {
     expect(productLetterSection({ product_followup: f }).join("\n")).toContain("журнал недоступен");
     expect(productLetterSection({}).join("\n")).toContain("История не приложена");
   });
-  it("keeps the same handoff in failed, normal and manual-report letter paths", () => {
+  it("keeps detailed product handoff private in failed, normal and manual Hint letter paths", () => {
     const f = buildProductFollowup(report, source, context);
     for (const patch of [{}, { execution: "analysis_not_completed" },
       { manual_trigger: true, manual_diagnostic: { version: 1, answers: [], acknowledged_without_ui_ids: [] } }]) {
       const text = renderProcessLetter({ ...report, ...patch, product_followup: f }).body;
-      expect(text).toContain("ЧТО УЖЕ ПРОБОВАЛИ");
-      expect(text).toContain("НУЖНО РЕШЕНИЕ");
-      expect(text).toContain("ближайшая публикация владельцем");
+      expect(text).not.toContain("ЧТО УЖЕ ПРОБОВАЛИ");
+      expect(text).not.toContain("НУЖНО РЕШЕНИЕ");
+      expect(text).toContain("Предложение команды:");
+      expect(text.split("\n").length).toBeLessThanOrEqual(10);
+      expect(f.issues.length).toBeGreaterThan(0);
     }
   });
   it("does not treat an unsupported-mode notice as rejected QA", () => {

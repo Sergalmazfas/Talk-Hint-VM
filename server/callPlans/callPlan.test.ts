@@ -75,12 +75,14 @@ describe("unified owner call plan", () => {
     expect(lab).toContain('if source.get("call_plan"):');
     expect(lab).toContain("qa_brief += PREPARATION_BRIEF");
   });
-  it("includes preparation evidence in the existing per-call owner letter", () => {
-    const letter = renderProcessLetter({ mode: "hint", execution: "analysis_not_completed",
+  it("preserves preparation evidence privately, not as a long addition to the Hint email", () => {
+    const report = { mode: "hint", execution: "analysis_not_completed",
       preparation: { planId: "test-plan", planHash: "abc", expectedQuestions: 2,
-        exactQuestionsObserved: 1, exactAnswersObserved: 0, limitations: [] } });
-    expect(letter.body).toContain("P.PREP");
-    expect(letter.body).toContain("test-plan");
-    expect(letter.body).toContain("не процент качества");
+        exactQuestionsObserved: 1, exactAnswersObserved: 0, limitations: [] } };
+    const letter = renderProcessLetter(report);
+    expect(letter.body).not.toContain("P.PREP");
+    expect(letter.body).not.toContain("test-plan");
+    expect(letter.body.split("\n").length).toBeLessThanOrEqual(10);
+    expect(report.preparation).toMatchObject({ planId: "test-plan", exactQuestionsObserved: 1 });
   });
 });

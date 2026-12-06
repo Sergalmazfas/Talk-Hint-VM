@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from crewai import LLM
 from workers.hint_lab.pipeline import (
-    Analysis, Finding, Letter, QA, PreparationReview, PreparationRow, run, validate_source, failure_diagnostic,
+    Analysis, Finding, GoalReview, Letter, QA, PreparationReview, PreparationRow, run, validate_source, failure_diagnostic,
     RUBRIC_CONTRACT, RUBRIC_TEXT, rubric_contract,
 )
 
@@ -19,11 +19,11 @@ LETTER = Letter(summary_ru="Проверочный отчёт", quality_ru="Од
 
 
 class FlowTests(unittest.TestCase):
-    def call(self, values):
+    def call(self, values, source=None):
         with patch("socket.socket.connect", side_effect=AssertionError("NETWORK_FORBIDDEN")), \
                 patch("workers.hint_lab.pipeline.single_pass", side_effect=values) as mocked:
             model = LLM(model="openai/gpt-5.2", api_key="offline-test-not-a-key")
-            result = run(copy.deepcopy(SOURCE), llm=model)
+            result = run(copy.deepcopy(SOURCE if source is None else source), llm=model)
         return result, mocked
 
     def test_happy_path_has_independent_agents_and_no_email(self):
@@ -36,6 +36,21 @@ class FlowTests(unittest.TestCase):
         self.assertIsNone(result["metrics"]["wer"])
         self.assertIsNone(result["metrics"]["confirmed_missed_hints"])
         self.assertIn("не выполнен", mocked.call_args_list[1].args[1])
+
+    def test_goal_needs_independent_qa_and_an_exact_saved_quote(self):
+        source = copy.deepcopy(SOURCE)
+        source["goal"] = "Узнать цену"
+        source["transcript"] = "Guest: The total price is one hundred dollars."
+        goal = GoalReview(achieved=True, evidence="The total price is one hundred dollars.", summary="Цена получена")
+        result, mocked = self.call([(ANALYSIS.model_copy(deep=True), {}),
+            (QA(verdict="accepted", issues=[], goalReview=goal), {}), (LETTER, {})], source)
+        self.assertTrue(result["goal_review"]["achieved"])
+        self.assertEqual(result["goal_review"]["verification"], "independently_verified")
+        self.assertEqual(mocked.call_count, 3)  # no additional paid model pass
+        goal.evidence = "This quote does not exist in the call."
+        result, _ = self.call([(ANALYSIS.model_copy(deep=True), {}),
+            (QA(verdict="accepted", issues=[], goalReview=goal), {}), (LETTER, {})], source)
+        self.assertNotIn("goal_review", result)
 
     def test_rubric_labels_and_meanings_match_schema_exactly(self):
         categories = Finding.model_json_schema()["properties"]["category"]["enum"]

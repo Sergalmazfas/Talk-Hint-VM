@@ -21,12 +21,13 @@ describe("personal owner call mail is never replaced by a digest", () => {
     expect(JSON.parse(values[2])).toEqual(report);
   });
 
-  it("puts actual QA disagreement first without changing the verdict or truncating reasons", () => {
+  it("keeps QA disagreement in the short letter without changing the saved verdict", () => {
     const report = { mode: "hint", qa_status: "QA: расхождения не устранены",
       qa_issues: ["Вопрос Owner принят за Guest.\nЗнаменатель неверен.", "Фрагмент не подтверждён."] };
     const letter = renderProcessLetter(report);
-    expect(letter.body.split("\n")[0]).toBe(
-      "QA не подтвердила: Вопрос Owner принят за Guest. Знаменатель неверен.; Фрагмент не подтверждён.");
+    expect(letter.body).toContain(
+      "QA: расхождения не устранены. Вопрос Owner принят за Guest. Знаменатель неверен.; Фрагмент не подтверждён.");
+    expect(letter.body.split("\n").length).toBeLessThanOrEqual(10);
     expect(report.qa_status).toBe("QA: расхождения не устранены");
   });
 
@@ -35,8 +36,8 @@ describe("personal owner call mail is never replaced by a digest", () => {
     { mode: "hint", execution: "analysis_not_completed", qa_status: "НЕ ПРОВЕРЕНО QA" },
   ])("honestly reports absent QA diagnostics", report => {
     const body = renderProcessLetter(report).body;
-    expect(body).toMatch(/^QA не подтвердила: /);
-    expect(body).toContain("не выполнена");
+    expect(body).toContain("НЕ ПРОВЕРЕНО QA");
+    expect(body).not.toContain("QA: принято");
   });
 
   it.each([

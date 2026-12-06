@@ -10,7 +10,7 @@
       "team/structure.md",
       "team/status.md"
     ],
-    "githubPassportVersion": 16,
+    "githubPassportVersion": 17,
     "githubPassportVersionIsNotDatabaseBookVersion": true,
     "passportChangesRequireOwnerYes": true
   },
@@ -24,22 +24,32 @@
     "meaning": "Original 2026-11-29 provenance, hashes and access limitations, NOT current runtime or hashes of edited canonical files"
   },
   "currentFiles": {
-    "team/README.md": "7203c542cd402746cb8b926ca0370b380b93989bf01f3a7260348828f7a75900",
-    "team/product/passport.md": "41a252ad522092d603ec8984d23beaa76b82e41e2760659657bf15963ad2e941",
+    "team/README.md": "68d392e7c46f9f02d600c997eaab633b562b3b0f485218a3818bed040607a271",
+    "team/product/passport.md": "ec965ac0c692106c50531c0f21101d188b3e2d8069b59672f7af9a88ef2d05f0",
     "team/product/README.md": "25f569d2d31d49b5fda7088f65b9ff6589f85938899a00adcd579408aa0c6ec8",
     "team/structure.md": "db29beb079e016b9b60a731afe43437892c1f40f43352f19a8643f8f3352878b",
-    "team/status.md": "70a08afb01f387d7ca64f948165e1c4b9f0e7f1c4a47159bcb632e46a51e029b",
-    "team/journal.md": "6d60b61f40f010d935294dbdd5ab6dd13e77792dfd0ab5f6ef5af6786b1a0d79",
-    "team/decisions-log.md": "d4f213902f55beb3362ccf92e7f0ad785473f6af43e056ebc350ddbca0c522a7",
+    "team/status.md": "e4177d629b87c0e9b584b1546c4b308f45e014ad82c6f1427cb72f6758b08ffa",
+    "team/journal.md": "93f0f20e288d5855bf96856b0275f205f2b24923077a5252dc3c88bdaf31c59a",
+    "team/decisions-log.md": "25aabc27fe9ac3af2908f8085bf3bb9f9aadbb99a11deb9884fe45c46a30b441",
     "team/sync-plan.md": "eacc8ed4eaa1c30b044f543dfb396b09e28e38ef66c215ecccff78b57f2d6446",
     "team/tasks.md": "e76617c87b2d3ba7de4dad647ee995decec2b786ee83ffb36ddadf20dbfad84f",
-    "replit.md": "3aed3f13e03e2eaf489a14006b0b72aee8a721770f13301c1f666647fcfdde69"
+    "replit.md": "39db246d9be07e71c0e123df302c217a16d03b5fe0f15937b2400a73c4516490",
+    "team/hint-experiments.md": "82aced0d323c7221c35dbb6d962015c9e98777e9f927dc9bd01d554cdb08f7ce"
   },
   "snapshotAssembledAt": "2026-11-29T19:43:59.945Z",
   "sourceRevisionRecheckedAt": "2026-11-29T19:46:34.471Z",
   "policy": {
     "sourceOfTruth": "GitHub team/: canonical passport, decisions, structure/roles and status",
     "databaseToCanonicalGitHubWrites": false,
+    "callEvidenceException": {
+      "decision": "team/decisions-log.md#d-2026-12-06-hint-short-reports",
+      "path": "team/hint-calls.md",
+      "direction": "existing call reports -> deidentified GitHub call evidence",
+      "notProductPassportOrRoles": true,
+      "existingMetadataReceiptWrites": true,
+      "runtimeUpdates": true,
+      "fixedContentHash": false
+    },
     "githubToDatabase": {
       "direction": "GitHub -> existing database -> team readers",
       "status": "planned_only_not_implemented",

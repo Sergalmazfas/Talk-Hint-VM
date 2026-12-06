@@ -3,7 +3,8 @@ import { professionCardFromProfile } from "../../shared/taskIntake";
 import { recordedCallVersion } from "../codeVersion";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { GmailLabMail } from "./mail";
-import { startHintDaily } from "./dailyReport";
+import { hintCallFacts } from "./hintSummary";
+import { HintGitHubJournal } from "./hintJournal";
 import { completeLabReport } from "./processReport";
 import { LabStore } from "./store";
 import { runHintLab, checkHintLabRuntime, cleanupLabScratch, labAnalysisFailure } from "./process";
@@ -26,7 +27,7 @@ let active: AbortController | undefined;
 let boundOwnerId: string | undefined;
 let stopping = false;
 let stopWatchdog: (() => void) | undefined;
-let stopDaily: (() => void) | undefined;
+const hintJournal = new HintGitHubJournal();
 let bootstrapping: Promise<void> | undefined;
 export const labEnvironment = environment;
 
@@ -90,7 +91,7 @@ export async function bootstrapLab(pool: Pool, options: { expectedOwnerId?: stri
         [`${prefix}${key}`, env, owner.id, profile, connectionId, autoMonitor]);
       }
       stopWatchdog ??= startHintWatchdog(pool, ownerMonitoringConfiguration);
-      stopDaily ??= startHintDaily(pool, ownerMonitoringConfiguration);
+      // The old long daily digest is retired. Weekly comparison lives in GitHub.
       await labStartupStep("worker", async () => {
         await checkHintLabRuntime();
         if (!process.env.OPENAI_API_KEY) throw new Error("LAB_MODEL_NOT_CONFIGURED");
@@ -119,6 +120,7 @@ export function unavailableReport(call: any, reason: string) {
     framework: { version: "1.15.30" }, model: process.env.LAB_MODEL || "gpt-5.2",
     model_basis: "configured; execution not confirmed",
     execution: "analysis_not_completed",
+    hint_call_facts: hintCallFacts({ ...call, environment: environment() }),
     analysis: { summary_ru: "Разбор не завершён", findings: [], limitations: [reason], proposals: [] },
     replay: { status: "не выполнен" }, qa_status: "НЕ ПРОВЕРЕНО QA", qa_issues: [reason],
     letter: { summary_ru: "Материалы звонка получены лабораторией, но надёжный разбор не завершён.",
@@ -143,14 +145,16 @@ export async function hintLabTick(pool: Pool, dependencies: {
   product?: typeof attachProductFollowup;
   secretary?: typeof reviewSecretaryCall;
   teamReview?: boolean;
+  journal?: HintGitHubJournal;
 } = {
-  run: runHintLab, mail: new GmailLabMail(), teamReview: true,
+  run: runHintLab, mail: new GmailLabMail(), teamReview: true, journal: hintJournal,
 }) {
   const config = labConfiguration();
   if (!config.owner) return;
   const client = await pool.connect();
   const lockName = `hint-lab:${config.environment}:${config.owner}`;
   let locked = false;
+  let exportEnabled = false;
   try {
     locked = (await client.query("SELECT pg_try_advisory_lock(hashtext($1)) AS ok", [lockName])).rows[0].ok;
     if (!locked) return;
@@ -172,6 +176,14 @@ export async function hintLabTick(pool: Pool, dependencies: {
       // failure/QA return may also enter the daily digest, never replace mail.
       result.action_delivery = result.action_summary_delivery === "immediate" ? "immediate" : "per_call";
       result.knowledge_lesson = lessonFromReview("hint", source, result);
+      if (result.mode === "hint") {
+        const fresh = await client.query(`SELECT call_sid,metadata,started_at,ended_at,to_number
+          FROM calls WHERE call_sid=$1 AND user_id=$2`, [result.call_id, config.owner]);
+        const call = fresh.rows.find((c: any) => c.call_sid === result.call_id);
+        result.hint_call_facts = call ? hintCallFacts({ ...call, environment: config.environment })
+          : source?.hint_call_facts ?? result.hint_call_facts ?? null;
+        result.mail_form_version = 5;
+      }
       await store.finish(key, source, result);
       // Existing per-call execution journal, not an independent product catalogue.
       const decisions = result.product_followup.issues.filter((i: any) => i.decision === "awaiting_owner").length;
@@ -183,6 +195,7 @@ export async function hintLabTick(pool: Pool, dependencies: {
     const control = (await client.query("SELECT * FROM call_lab_controls WHERE key=$1",
       [`${config.environment}:${config.owner}`])).rows[0];
     if (!control?.enabled) return;
+    exportEnabled = true;
     await dependencies.mail.verify(control);
     await store.recover(config.environment, config.owner);
     // Source reconciliation recovers the gap between source commit and a process crash.
@@ -333,6 +346,9 @@ export async function hintLabTick(pool: Pool, dependencies: {
   } finally {
     if (locked) await client.query("SELECT pg_advisory_unlock(hashtext($1))", [lockName]).catch(() => {});
     client.release();
+    // GitHub never holds the call/mail worker lock or delays the owner's email.
+    if (exportEnabled && config.allowed && !stopping)
+      dependencies.journal?.schedule(pool, config.environment, config.owner);
   }
 }
 
@@ -375,8 +391,6 @@ export function stopHintLab() {
   stopping = true;
   stopWatchdog?.();
   stopWatchdog = undefined;
-  stopDaily?.();
-  stopDaily = undefined;
   if (timer) clearInterval(timer);
   timer = undefined;
   active?.abort();

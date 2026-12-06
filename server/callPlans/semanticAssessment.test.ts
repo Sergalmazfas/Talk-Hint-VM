@@ -33,8 +33,10 @@ describe("P.PREP semantic review from the existing lab + QA", () => {
       preparedAnswersAssessed: 1, answersMatched: 1, partialAnswers: 0 });
     expect(p.usefulness).toBe("not_measured");
     const letter = renderProcessLetter({ mode: "hint", execution: "analysis_not_completed", preparation: p });
-    expect(letter.body).toContain("По смыслу: покрыто 2/2");
-    expect(letter.body).toContain("Is this for your trailer?");
+    expect(letter.body).not.toContain("По смыслу: покрыто 2/2");
+    expect(letter.body).not.toContain("Is this for your trailer?");
+    expect(letter.body.split("\n").length).toBeLessThanOrEqual(10);
+    expect(p.semanticReview.questionsCovered).toBe(2);
   });
   it("never upgrades an old prose heading or returned QA into a semantic assessment", () => {
     expect(run({ ...review, qa_status: "QA: расхождения не устранены" }).semanticReview.reason).toBe("qa_not_accepted");

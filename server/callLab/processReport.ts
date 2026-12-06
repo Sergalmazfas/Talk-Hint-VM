@@ -4,6 +4,7 @@ import { labRelease } from "./policy";
 import { productLetterSection } from "./productFollowup";
 import { actionReportText } from "../team/actionReports";
 import { teamMailHeader, teamMailDetails } from "../../shared/teamReview";
+import { renderHintSummary } from "./hintSummary";
 
 export function preparationLetterSection(report: any): string {
   const p = report?.preparation;
@@ -26,7 +27,8 @@ ${(p.limitations ?? []).join("\n")}\n`;
 export function completeLabReport(report: any, source: unknown, key: string) {
   if (!/^[a-f0-9]{64}$/.test(key)) throw new Error("LAB_BAD_REPORT_KEY");
   const result = { ...report, lab_release: report.lab_release ?? labRelease, deterministic: hintMeasurements(source),
-    private_report_path: `/api/admin/call-lab/reports/${key}`, mail_form_version: 4 };
+    hint_call_facts: (source as any)?.hint_call_facts ?? report.hint_call_facts ?? null,
+    private_report_path: `/api/admin/call-lab/reports/${key}`, mail_form_version: report.mode === "hint" ? 5 : 4 };
   return { ...result, process_plan_fact: processReport(result) };
 }
 
@@ -85,6 +87,13 @@ export function processReport(report: any) {
 }
 
 export function renderProcessLetter(report: any): { subject: string; body: string } {
+  // All Hint sends, including old queued reports/corrections, use ONE short renderer.
+  // Detailed evidence remains available privately; never append it to this email.
+  if (report.mode === "hint" || !report.mode) {
+    const origin = reportOrigin(report.environment), path = report.private_report_path;
+    return renderHintSummary(report, origin && typeof path === "string" &&
+      /^\/api\/admin\/call-lab\/reports\/[a-f0-9]+$/.test(path) ? origin + path : undefined);
+  }
   if (report.mode === "secretary" && report.team_review?.version === 3) {
     const path = report.private_report_path;
     const link = typeof path === "string" && /^\/api\/admin\/call-lab\/reports\/[a-f0-9]{64}$/.test(path)

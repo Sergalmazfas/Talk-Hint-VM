@@ -1,5 +1,6 @@
 import { recordedCallVersion } from "../codeVersion";
 import { knownIntakeOrigin } from "../../shared/taskIntake";
+import { hintCallFacts } from "./hintSummary";
 let registeredOwner: string | undefined;
 export function registerLabSourceOwner(id: string) { registeredOwner = id; }
 export function hintSourceMarker(userId: string | undefined, phase: "open" | "closed" = "open") {
@@ -21,23 +22,29 @@ export function authorizedHintSource(call: any, control: any, environment: strin
   const transcript = typeof call.transcript === "string" ? call.transcript : "";
   if (!transcript.trim() || !call.ended_at || call.metadata?.hintTelemetry?.state === "collecting") return null;
   const latency = call.metadata?.hintLatency;
-  const entries = Array.isArray(latency?.entries) ? latency.entries : [];
+  const shared = Array.isArray(call.metadata?.liveHint?.hintSnapshots);
+  const common = shared ? call.metadata.liveHint.hintSnapshots.map((e: any) => ({ ...e, fromShared: true })) : [];
+  const legacy = !shared || call.metadata?.hintFallback
+    ? Array.isArray(latency?.entries) ? latency.entries : [] : [];
+  const entries = [...common, ...legacy];
   return {
     call_id: call.call_sid, mode: "hint", environment, synthetic: false,
     code_version: recordedCallVersion(call),
     owner_verified: true, processing_authorized: true,
     source_basis: "Владелец разрешил внутренний разбор уже сохранённого текста/телеметрии; новых аудиозаписей нет",
     ended_at: new Date(call.ended_at).toISOString(),
-    response_modes: latency?.responseModes ?? [],
-    hint_usage: call.metadata?.hintUsage ?? null,
+    response_modes: shared ? [] : latency?.responseModes ?? [],
+    hint_usage: common.length && legacy.some((e: any) => e.outcome === "sent") ? null
+      : common.length ? call.metadata?.liveHint?.hintUsage ?? null : call.metadata?.hintUsage ?? null,
+    hint_call_facts: hintCallFacts({ ...call, environment }),
     duration_ms: Date.parse(call.ended_at) - Date.parse(call.started_at),
     languages: [], goal: call.metadata?.goalText ?? null, transcript,
     call_plan: call.metadata?.callPlan ?? null,
     intake_origin: knownIntakeOrigin(call.metadata?.callPlan?.plan?.intakeOrigin ?? call.metadata?.goalIntakeOrigin),
     intake_profile: call.intake_profile ?? null,
     hints: entries.map((e: any, i: number) => ({
-      id: String(e.utteranceId ?? `recorded-hint-${i}`), text: e.text,
-      outcome: e.outcome, delivered_at: e.deliveredAt ?? null, sent_at: e.sentAt ?? null,
+      id: String(e.hintId ?? e.utteranceId ?? `recorded-hint-${i}`), text: e.text,
+      outcome: e.outcome, delivered_at: e.fromShared ? null : e.deliveredAt ?? null, sent_at: e.sentAt ?? null,
       stt_final_at: e.sttFinalAt ?? null,
       english_ready_at: e.readyAt ?? null,
       translation_ready_at: e.translationReadyAt ?? null,
@@ -47,7 +54,7 @@ export function authorizedHintSource(call: any, control: any, environment: strin
     })),
     // The persisted recorder is capped and text is bounded; never invent complete history.
     full_hint_history: false, reference_verified: false,
-    latency_summary: latency?.summary ?? null,
+    latency_summary: shared ? null : latency?.summary ?? null,
     ui_visibility: call.metadata?.hintUiVisibility ?? null,
     limitations: ["Сохранённый текст не является проверенным STT reference; WER неизвестен",
       "Показатель speech-match не равен полезности владельцу",

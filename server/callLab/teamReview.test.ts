@@ -78,10 +78,17 @@ describe("two team contracts and mail", () => {
     expect(!!inputs[0].publishedExpectations).toBe(department === "hint");
     expect(!!inputs[1].publishedExpectations).toBe(department === "hint");
   });
-  it.each(["hint", "secretary"])("puts QA first and all four header lines before old %s content", mode => {
+  it.each(["hint", "secretary"])("keeps QA visible while respecting the separate %s mail format", mode => {
     const r: any = { mode, qa_status: "QA: расхождения не устранены", qa_issues: ["Не проверена ось"],
       team_review: { intake, qa, confirmed: false }, letter: { subject: "Старое письмо", body: "Старый текст" } };
     const body = renderProcessLetter(r).body;
+    if (mode === "hint") {
+      expect(body).toContain("QA: расхождения не устранены. Не проверена ось");
+      expect(body).toContain("Цель звонка:");
+      expect(body.split("\n").length).toBeLessThanOrEqual(10);
+      expect(body).not.toContain("Старый текст");
+      return;
+    }
     expect(body.startsWith("QA не подтвердила:")).toBe(true);
     const positions = ["Постановка:", "Выполнение:", "Где сломалось:", "Нашла команда:"].map(s => body.indexOf(s));
     expect(positions.every((p,i) => p>=0 && (!i || p>positions[i-1]))).toBe(true);
