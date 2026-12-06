@@ -1,16 +1,56 @@
 {
-  "format": "talkhint.team.readonly-mirror",
-  "version": 1,
+  "format": "talkhint.team.canonical",
+  "version": 2,
+  "updatedOn": "2026-12-06",
+  "governance": {
+    "decision": "team/decisions-log.md#d-2026-12-06-team-primary",
+    "canonicalFiles": [
+      "team/product/passport.md",
+      "team/decisions-log.md",
+      "team/structure.md",
+      "team/status.md"
+    ],
+    "githubPassportVersion": 15,
+    "githubPassportVersionIsNotDatabaseBookVersion": true,
+    "passportChangesRequireOwnerYes": true
+  },
+  "historicalExport": {
+    "commit": "f774daa8fcca23c587a57c1d413d046e2711efc9",
+    "policyAtExport": "Database/source documents were primary; superseded by owner decision on 2026-12-06",
+    "legacyFields": [
+      "snapshotAssembledAt", "sourceRevisionRecheckedAt", "git", "production",
+      "development", "documents", "codeSources", "unavailable", "sanitizedCopies"
+    ],
+    "meaning": "Original 2026-11-29 provenance, hashes and access limitations, NOT current runtime or hashes of edited canonical files"
+  },
+  "currentFiles": {
+    "team/README.md": "7203c542cd402746cb8b926ca0370b380b93989bf01f3a7260348828f7a75900",
+    "team/product/passport.md": "35fe1dc1dd71299c1811066ccf54e168031932ed11fc8d9d245e71d6197d808b",
+    "team/product/README.md": "e7f7a2224854c07b3587b2fff4a7d9d7e99cca0dc1fd891a3983ce3dd0cd0bbb",
+    "team/structure.md": "db29beb079e016b9b60a731afe43437892c1f40f43352f19a8643f8f3352878b",
+    "team/status.md": "eb302c9adcd3a4cf18a4f137acd61514868d36c5b779d10c85c861271b4267b7",
+    "team/journal.md": "0d27f5a8860fae3b3110f4b5d8265167c6368ecbdd82b64ca4f5ca9bb99f8b8f",
+    "team/decisions-log.md": "57f6db7cf621d1779e866d6bb0a1b056ab00f101a9e6c8fef1f16a2eb88877ed",
+    "team/sync-plan.md": "eacc8ed4eaa1c30b044f543dfb396b09e28e38ef66c215ecccff78b57f2d6446",
+    "team/tasks.md": "c4d37705db22507894ec23ad3b0ca20acc54afb820ff30e07601fe4a4f97db61",
+    "replit.md": "fe94ec22ff9725483c845429ef3da06b1a78ce8a8c775a5da740c5f02e4e5933"
+  },
   "snapshotAssembledAt": "2026-11-29T19:43:59.945Z",
   "sourceRevisionRecheckedAt": "2026-11-29T19:46:34.471Z",
   "policy": {
-    "sourceOfTruth": "Existing database, registry and source documents; never this mirror",
-    "reverseSync": false,
+    "sourceOfTruth": "GitHub team/: canonical passport, decisions, structure/roles and status",
+    "databaseToCanonicalGitHubWrites": false,
+    "githubToDatabase": {
+      "direction": "GitHub -> existing database -> team readers",
+      "status": "planned_only_not_implemented",
+      "plan": "team/sync-plan.md",
+      "productionTouched": false
+    },
     "exporterDbWrites": false,
     "rawSnapshotsIncluded": false,
     "privateCallContentsIncluded": false,
     "recipientPersonalDataIncluded": false,
-    "update": "After each own task, status.md + journal.md in the same push; other pages when source changes"
+    "update": "Executor Replit/Mac reads passport/latest decisions before work and updates decisions-log.md + status.md + journal.md in same result push; passport only after owner yes"
   },
   "git": {
     "branch": "xcode-chat-actions-2026-11-09",
