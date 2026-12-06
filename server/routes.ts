@@ -6,6 +6,7 @@ import { registerCallProfileRoutes } from "./callProfiles/routes";
 import { registerCallLabRoutes } from "./callLab/routes";
 import { registerCrewRoutes } from "./aiCrew/routes";
 import { registerLiveHintModeRoutes } from "./liveHintModeRoutes";
+import { registerLiveHintRoutes } from "./liveHint/runtime";
 import { registerIncomingRoutes } from "./incomingSecretary/routes";
 import { registerPersonalityRoutes } from "./secretary/personalities/routes";
 import { tryIncomingSecretary, stopIncomingCard } from "./incomingSecretary/runtime";
@@ -2326,6 +2327,8 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       res.status(500).json({ error: error.message });
     }
   });
+
+  registerLiveHintRoutes(app, authMiddleware);
 
   app.post("/api/settings/hints", authMiddleware, async (req, res) => {
     try {

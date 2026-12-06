@@ -19,6 +19,8 @@ import { isValidSpikeToken, handleTranslatorSpikeStream, handleCopilotBenchStrea
 import { handleIOSTranslatorStream } from "./translation/iosTranslator";
 import { handleTranslatorTwilioStream, subscribeTranslatorFeed } from "./translation/twilioBridge";
 import { storage } from "./storage";
+import { startHintProvider, stopHintProvider, recordHintDeviceTiming, recordLiveHintAck } from "./liveHint/runtime";
+import type { LiveHintSession } from "./liveHint/session";
 import { cardsForCall, profileForCall } from "./callProfiles/policy";
 import { handleIncomingSocket } from "./incomingSecretary/runtime";
 import { handleIncomingDevSocket } from "./incomingSecretary/devMicrophone";
@@ -1407,6 +1409,10 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           // Device confirmed rendering a suggestion — final stage of the
           // speech→hint latency chain. Silent no-op when stale/unowned.
           recordSuggestionAck(userId, message.callSid, message.utteranceId);
+          recordLiveHintAck(userId, message.callSid, message.utteranceId);
+        } else if (message.type === "hint_device_timing") {
+          const { type: _type, ...timing } = message;
+          void recordHintDeviceTiming(userId, timing).catch(() => {});
         } else if (message.type === "prepare_reset") {
           const prepareUserId = message.mode === "secretary" && userId ? `${userId}:secretary` : userId;
           clearPrepareState(prepareUserId);
@@ -1565,6 +1571,10 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // Per-user live-call feature toggles (Live Hints + Translation), loaded once on "start".
     // Defaults ON so a load failure never silently disables hints for a paying user.
     let callSettings = { liveHintsEnabled: true, translationEnabled: true };
+    let liveHint: LiveHintSession | undefined;
+    let liveHintSelected = false;
+    let hintProviderSelectionReady: Promise<void> = Promise.resolve();
+    const liveHintEarlyAudio: Buffer[] = [];
     // Candidate Pipeline v1 (Task #207): per-user experimental live pipeline.
     // Disabled by default; loaded on "start" alongside callSettings. When
     // enabled it may swap the STT (OpenAI realtime instead of Flux) and/or the
@@ -2062,6 +2072,24 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           callSid,
         });
         log(`[HintsOff] live hints disabled — skipping model call utteranceId=${utteranceId}`, "websocket");
+        return;
+      }
+
+      // Opt-in LiveHint replaces ONLY card generation. Existing Deepgram
+      // transcript/guest-caption model and its access/translation gates stay intact.
+      if (liveHintSelected) {
+        const emitCaption = (caption: { translation: string }) => {
+          if (!streamClosed) uiBroadcast({ type: "guest_transcript", text, translation: caption.translation,
+            isFinal: true, isComplete: true, confidence, utteranceId, callSid });
+        };
+        if (callSettings.translationEnabled) {
+          void deliverGuestCaption(translateGuestText(text, currentLanguage, brainModelOverride), {
+            closed: () => streamClosed,
+            translationAllowed: async () => !!streamUserId &&
+              (await storage.getUserCallSettings(streamUserId)).translationEnabled,
+            emit: emitCaption, failed: () => emitCaption({ translation: "" }),
+          }).catch(() => emitCaption({ translation: "" }));
+        } else emitCaption({ translation: "" });
         return;
       }
 
@@ -3214,10 +3242,11 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 // Do not block STT or live hint generation on this PREPARE call.
                 void callSettingsReady.then(() => savedPlanOpening.start({ id: snapshot.id, plan }, {
                   current: async () => {
+                    await hintProviderSelectionReady;
                     const settings = await storage.getUserCallSettings(owner);
                     callSettings = settings;
                     return !streamClosed && streamUserId === owner && callSid === sid &&
-                      getUserGoal(owner) === plan.goal && settings.liveHintsEnabled;
+                      getUserGoal(owner) === plan.goal && settings.liveHintsEnabled && !liveHintSelected;
                   },
                   claim: async () => !!pool && claimSavedPlanOpening(pool, owner, sid, snapshot.id),
                   generate: async approved => approvedPlanOpening(approved),
@@ -3239,7 +3268,26 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                   },
                 })).catch(() => log("[CallPlanOpening] unavailable; live hints unchanged", "websocket"));
               }).catch(() => log("[CallPlan] snapshot unavailable; voice unchanged", "websocket"));
-              callSettingsReady = Promise.all([callSettingsReady, planReady]).then(() => {});
+              const settingsAndPlanReady = Promise.all([callSettingsReady, planReady]).then(() => {});
+              // Resolve opt-in without touching TwiML, STT or the call media route.
+              // Context is read afresh per Live turn, including actual owner corrections.
+              callSettingsReady = hintProviderSelectionReady = settingsAndPlanReady.then(async () => {
+                if (!streamUserId || !callSid || streamClosed) return;
+                const sid = callSid;
+                liveHint = await startHintProvider(streamUserId, sid,
+                  () => JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
+                    plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast);
+                if (streamClosed) { stopHintProvider(sid); return; }
+                liveHintSelected = !!liveHint;
+                if (callSettings.liveHintsEnabled) for (const b of liveHintEarlyAudio) liveHint?.append(b);
+                liveHintEarlyAudio.length = 0;
+              }).catch((error: unknown) => {
+                // Selection could not be read: never silently activate a paid Live path.
+                // Preserve default DeepHint on unrelated settings/storage failures.
+                // A KNOWN rejected Live selection must not silently fall back.
+                liveHintSelected = error instanceof Error && error.message === "LIVEHINT_VALIDATION_FAILED";
+                uiBroadcast({ type: "hint_provider_error", code: "HINT_PROVIDER_SELECTION_UNAVAILABLE", callSid });
+              });
 
               // Check for PSTN forwarding mode (roles inverted)
               const callType = message.start.customParameters?.callType;
@@ -3273,6 +3321,12 @@ NEVER output JSON - only plain text with the phrase and translation.`);
             if (message.media?.payload) {
               const track = message.media.track;
               const audioData = Buffer.from(message.media.payload, "base64");
+              // Read-only copy of GUEST frames; original bytes still flow to Deepgram below.
+              if (resolveSpeakerRole(track, streamOnCallerLeg).isGuestTrack) {
+                if (liveHint && callSettings.liveHintsEnabled) liveHint.append(audioData);
+                else if (!liveHintSelected && liveHintEarlyAudio.length < 100)
+                  liveHintEarlyAudio.push(Buffer.from(audioData));
+              }
               
               // Track audio frames per track for debugging
               if (audioFrameCount === 1) {
@@ -3310,6 +3364,9 @@ NEVER output JSON - only plain text with the phrase and translation.`);
             log(`Stream ended: ${callSid}, total frames: ${audioFrameCount}`, "twilio");
             // Abort any in-flight candidate STT setup (see swapToCandidateStt).
             streamClosed = true;
+            liveHint?.stop();
+            if (callSid) stopHintProvider(callSid, ownerTurnsTimed);
+            liveHintEarlyAudio.length = 0;
             // Close Deepgram connections
             if (deepgramInbound) {
               deepgramInbound.finish();
@@ -3347,6 +3404,9 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       // Abort any in-flight candidate STT setup (see swapToCandidateStt) —
       // late swaps after teardown would leak realtime sockets and mutate state.
       streamClosed = true;
+      liveHint?.stop();
+      if (callSid) stopHintProvider(callSid, ownerTurnsTimed);
+      liveHintEarlyAudio.length = 0;
 
       // Backstop for the "stop" handler: some teardown paths close the socket
       // without a clean stop event — the goal must still die with the call.
