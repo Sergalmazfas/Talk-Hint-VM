@@ -51,8 +51,7 @@ export class HintFoxStore {
       const prior = (await db.query("SELECT id FROM chat_agata_sessions WHERE user_id=$1 AND request_id=$2",
         [user, input.clientRequestId])).rows[0];
       if (prior) throw new ChatError("REQUEST_ALREADY_USED", 409);
-      const budget = await this.budget(user, db);
-      if (budget.blocked) throw new ChatError("VOICE_MONTHLY_LIMIT_REACHED", 429);
+      const budget = await new MonthlyVoiceBudget(this.pool).assertStart(user, db);
       const id = randomUUID(), token = randomBytes(32).toString("base64url"), expiresAt = new Date(Date.now() + TOKEN_MS).toISOString();
       await db.query(`INSERT INTO chat_agata_sessions
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)

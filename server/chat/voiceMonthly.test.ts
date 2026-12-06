@@ -55,7 +55,7 @@ describe("Monthly postpaid chat voice policy", () => {
       ? [{ charge: { microUsd: 10_000_000, estimated: false } }, { charge: { microUsd: 500_000, estimated: true } }]
       : [row({ agent_id: "retell", provider_cost: { combined_cost: 5000 } })] }));
     const b = await new MonthlyVoiceBudget({ query } as any).status("owner");
-    expect(b).toMatchObject({ actualMicroUsd: 60_000_000, estimatedMicroUsd: 500_000, blocked: true,
+    expect(b).toMatchObject({ actualMicroUsd: 60_000_000, estimatedMicroUsd: 500_000, blocked: false, thresholdReached: true,
       blockedByUnknown: false, activeSession: null });
   });
   it("Hint usage upgrades unknown to known idempotently without tables or active-voice locks", async () => {
@@ -66,11 +66,11 @@ describe("Monthly postpaid chat voice policy", () => {
     expect(query.mock.calls[0][0]).toContain("hintVoiceCosts");
     expect(query.mock.calls[0][0]).not.toMatch(/ALTER|DROP|DELETE|INSERT|reserve_micro_usd/);
   });
-  it.each([59.99, 60, 60.01])("checks $%s only at start, not on the running voice", async dollars => {
+  it.each([59.99, 60, 60.01, 600])("never blocks $%s or queries accounting during admission", async dollars => {
     const query = vi.fn(async () => ({ rows: [row({ agent_id: "retell", provider_cost: { combined_cost: dollars * 100 } })] }));
     const budget = new MonthlyVoiceBudget({ query } as any);
-    if (dollars < 60) await expect(budget.assertStart("owner", { query } as any)).resolves.toMatchObject({ blocked: false });
-    else await expect(budget.assertStart("owner", { query } as any)).rejects.toMatchObject({ code: "VOICE_MONTHLY_LIMIT_REACHED", status: 429 });
+    await expect(budget.assertStart("owner", { query } as any)).resolves.toMatchObject({ blocked: false, budgetEnforced: false });
+    expect(query).not.toHaveBeenCalled();
   });
   it("model accounting is zero-held and cannot stop a conversation on a monthly threshold", async () => {
     const saved: any[] = [];
@@ -100,7 +100,7 @@ describe("80% monthly owner email", () => {
     const query = vi.fn(async (sql: string, p: any[] = []) => {
       if (sql.includes("SELECT email")) return { rows: [{ email: "owner@example.invalid" }] };
       if (sql.includes("SELECT id,evidence")) return { rows: [anchor] };
-      if (sql.includes("jsonb_set")) anchor.evidence.monthlyWarning = JSON.parse(p[1]);
+      if (sql.includes("jsonb_set")) anchor.evidence[sql.includes("monthlyWarning100") ? "monthlyWarning100" : "monthlyWarning"] = JSON.parse(p[1]);
       if (sql.includes("SELECT id,agent_id")) return { rows: [anchor] };
       return { rows: [] };
     });
@@ -119,6 +119,39 @@ describe("80% monthly owner email", () => {
     const f = fixture(50, true); await f.budget.notify("owner"); await f.budget.notify("owner");
     expect(f.mail.sendNotice).toHaveBeenCalledOnce();
     expect(f.anchor.evidence.monthlyWarning.state).toBe("unknown_no_retry");
+  });
+  it("sends independent 80% and 100% notices once, with different message IDs and no stop wording", async () => {
+    const f = fixture(61);
+    await f.budget.notify("owner"); await f.budget.notify("owner");
+    expect(f.mail.sendNotice).toHaveBeenCalledTimes(2);
+    expect(f.anchor.evidence.monthlyWarning.state).toBe("delivered");
+    expect(f.anchor.evidence.monthlyWarning100.state).toBe("delivered");
+    const sent = f.mail.sendNotice.mock.calls as unknown as any[][];
+    expect(sent[0][1]).not.toBe(sent[1][1]);
+    expect(sent.map(c => c[2])).toEqual([expect.stringContaining("80%"), expect.stringContaining("100%")]);
+    for (const call of sent) {
+      expect(call[3]).toContain("не блокируются и не останавливаются");
+      expect(call[3]).not.toContain("не стартуют");
+    }
+  });
+  it("at 100% does not resend the already delivered 80% notice", async () => {
+    const f = fixture(60);
+    f.anchor.evidence.monthlyWarning = { month: voiceDay().slice(0, 7), state: "delivered" };
+    await f.budget.notify("owner");
+    expect(f.mail.sendNotice).toHaveBeenCalledOnce();
+    expect(f.anchor.evidence.monthlyWarning100.state).toBe("delivered");
+  });
+  it("never repeats either threshold after an ambiguous send", async () => {
+    const f = fixture(65, true);
+    await f.budget.notify("owner"); await f.budget.notify("owner");
+    expect(f.mail.sendNotice).toHaveBeenCalledTimes(2);
+    expect(f.anchor.evidence.monthlyWarning100.state).toBe("unknown_no_retry");
+  });
+  it("old-month notices do not suppress the next month's two notices", async () => {
+    const f = fixture(65);
+    f.anchor.evidence.monthlyWarning = f.anchor.evidence.monthlyWarning100 = { month: "2000-01", state: "delivered" };
+    await f.budget.notify("owner");
+    expect(f.mail.sendNotice).toHaveBeenCalledTimes(2);
   });
   it("checks owner binding before accessing Gmail", async () => {
     const f = fixture(50); vi.stubEnv("BENCHMARK_ADMIN_EMAILS", "another@example.invalid");

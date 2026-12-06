@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { ChatError } from "./contracts";
 import { GmailLabMail } from "../callLab/mail";
 import { isChatVoiceOwner } from "./voiceAccess";
 
@@ -49,7 +48,7 @@ export function voiceCost(row: any, now = Date.now()) {
   return { actual, estimated, inProgress: false };
 }
 
-/** This is a start threshold, NOT a provider invoice ceiling. Running calls are never money-stopped. */
+/** $60 is notification-only. Accounting and mail never authorize or stop voice. */
 export class MonthlyVoiceBudget {
   constructor(readonly pool: Pool, private mail = new GmailLabMail()) {}
   async status(user: string, db: Pool | PoolClient = this.pool, month = voiceDay().slice(0, 7)) {
@@ -75,7 +74,7 @@ export class MonthlyVoiceBudget {
     return { scope: "chat-voice-shared", policy: VOICE_MONTHLY_POLICY, month, day: voiceDay(),
       timeZone: "America/Chicago", limitMicroUsd: VOICE_MONTHLY_LIMIT, occupiedMicroUsd,
       actualMicroUsd, estimatedMicroUsd, remainingMicroUsd: Math.max(0, VOICE_MONTHLY_LIMIT - occupiedMicroUsd),
-      blocked: occupiedMicroUsd >= VOICE_MONTHLY_LIMIT, revision: voiceBudgetRevision,
+      blocked: false, thresholdReached: occupiedMicroUsd >= VOICE_MONTHLY_LIMIT, revision: voiceBudgetRevision,
       blockedByUnknown: false, activeSession: null,
       mailStatus: rows[0]?.evidence?.monthlyWarning?.state ?? "not_needed" };
   }
@@ -108,47 +107,58 @@ export class MonthlyVoiceBudget {
     return !!row.rowCount;
   }
   async assertStart(user: string, db: Pool | PoolClient) {
-    const budget = await this.status(user, db);
-    if (budget.blocked) throw new ChatError("VOICE_MONTHLY_LIMIT_REACHED", 429);
-    return budget;
+    // No ledger I/O in admission: a failed accounting read must not block voice.
+    return { scope: "chat-voice-shared", policy: VOICE_MONTHLY_POLICY, day: voiceDay(),
+      month: voiceDay().slice(0, 7), limitMicroUsd: VOICE_MONTHLY_LIMIT,
+      blocked: false, budgetEnforced: false, revision: voiceBudgetRevision };
   }
-  /** Owner-only, one warning per month. Ambiguous Gmail sends are not blindly repeated. */
+  /** Owner-only, one email PER threshold/month. Ambiguous sends are never blindly repeated. */
   async notify(user: string, month = voiceDay().slice(0, 7)) {
     const budget = await this.status(user, this.pool, month);
     if (budget.occupiedMicroUsd < VOICE_MONTHLY_WARNING) return;
     const email = (await this.pool.query("SELECT email FROM users WHERE id=$1", [user])).rows[0]?.email;
     if (!isChatVoiceOwner(email)) return;
+    for (const level of [80, 100] as const) {
+      if (budget.occupiedMicroUsd >= VOICE_MONTHLY_LIMIT * level / 100)
+        await this.notifyLevel(user, month, budget, email, level);
+    }
+  }
+  private async notifyLevel(user: string, month: string,
+    budget: { actualMicroUsd: number; estimatedMicroUsd: number }, email: string, level: 80 | 100) {
+    // Keep the old 80% keys/message id so existing receipts still deduplicate.
+    const sessionKey = level === 80 ? "monthlyWarning" : "monthlyWarning100";
+    const callKey = level === 80 ? "voiceMonthlyWarning" : "voiceMonthlyWarning100";
     const db = await this.pool.connect();
     let anchor: string | undefined;
     try {
       await db.query("BEGIN");
       await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,66218))", [user]);
       const claimed = (await db.query(`SELECT 1 AS claimed FROM (
-        SELECT evidence->'monthlyWarning' AS warning FROM chat_agata_sessions WHERE user_id=$1 AND day LIKE $2
-        UNION ALL SELECT metadata->'voiceMonthlyWarning' FROM calls WHERE user_id=$1) w
+        SELECT evidence->'${sessionKey}' AS warning FROM chat_agata_sessions WHERE user_id=$1 AND day LIKE $2
+        UNION ALL SELECT metadata->'${callKey}' FROM calls WHERE user_id=$1) w
         WHERE warning->>'month'=$3 AND warning->>'state' IN ('sending','delivered','unknown_no_retry') LIMIT 1`,
       [user, month + "-%", month])).rows[0]?.claimed;
       if (claimed) { await db.query("COMMIT"); return; }
       const row = (await db.query(`SELECT id,evidence FROM chat_agata_sessions WHERE user_id=$1
         AND day LIKE $2 AND NOT (evidence ? 'labSeries') ORDER BY created_at,id LIMIT 1 FOR UPDATE`,
       [user, month + "-%"])).rows[0];
-      const warning = row?.evidence?.monthlyWarning;
-      if (row && (!warning || warning.state === "preflight_failed" ||
+      const warning = row?.evidence?.[sessionKey];
+      if (row && (!warning || warning.month !== month || warning.state === "preflight_failed" ||
         (warning.state === "preparing" && Date.now() - Date.parse(warning.at) > 60_000))) {
         anchor = row.id;
-        await db.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{monthlyWarning}',$2::jsonb)
+        await db.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{${sessionKey}}',$2::jsonb)
           WHERE id=$1`, [anchor, JSON.stringify({ month, state: "preparing", at: new Date().toISOString() })]);
       }
       if (!row) {
         const hint = (await db.query(`SELECT id,metadata FROM calls c WHERE user_id=$1
           AND EXISTS(SELECT 1 FROM jsonb_each(COALESCE(c.metadata->'hintVoiceCosts','{}'::jsonb)) v
             WHERE v.value->>'month'=$2) ORDER BY started_at,id LIMIT 1 FOR UPDATE`, [user, month])).rows[0];
-        const w = hint?.metadata?.voiceMonthlyWarning;
-        if (hint && (!w || w.state === "preflight_failed" ||
+        const w = hint?.metadata?.[callKey];
+        if (hint && (!w || w.month !== month || w.state === "preflight_failed" ||
           (w.state === "preparing" && Date.now() - Date.parse(w.at) > 60_000))) {
           anchor = "hint:" + hint.id;
           await db.query(`UPDATE calls SET metadata=jsonb_set(COALESCE(metadata,'{}'::jsonb),
-            '{voiceMonthlyWarning}',$2::jsonb) WHERE id=$1`, [hint.id,
+            '{${callKey}}',$2::jsonb) WHERE id=$1`, [hint.id,
             JSON.stringify({ month, state: "preparing", at: new Date().toISOString() })]);
         }
       }
@@ -158,27 +168,27 @@ export class MonthlyVoiceBudget {
     let sending = false;
     try {
       const binding = await deadline(this.mail.bindingFor(email));
-      await this.warning(anchor, { month, state: "sending" });
+      await this.warning(anchor, { month, state: "sending" }, level);
       sending = true;
-      const messageId = createHash("sha256").update(`chat-voice-month:${user}:${month}`).digest("hex") + "@talkhint-lab.invalid";
+      const messageId = createHash("sha256").update(`chat-voice-month:${user}:${month}${level === 100 ? ":100" : ""}`).digest("hex") + "@talkhint-lab.invalid";
       const until = Date.now() + 10_000;
-      const id = await deadline(this.mail.sendNotice(binding, messageId, "TalkHint: использовано 80% месячного лимита голоса",
-        `Агата + HintFox + пилот Hint, ${month}, America/Chicago.\nМесячный порог новых запусков — $60.\n`
+      const id = await deadline(this.mail.sendNotice(binding, messageId, `TalkHint: использовано ${level}% месячного ориентира голоса`,
+        `Агата + HintFox + Hint, ${month}, America/Chicago.\nМесячный ориентир уведомлений — $60.\n`
         + `Фактический учёт: $${(budget.actualMicroUsd / 1e6).toFixed(4)}; `
         + `оценка неподтверждённого: $${(budget.estimatedMicroUsd / 1e6).toFixed(4)}.\n`
-        + `При $60 новые разговоры не стартуют. Текущий разговор не обрывается из-за денег, `
-        + `поэтому итог может превысить порог. Это учёт TalkHint, не счёт провайдера.`,
+        + `Это только уведомление: новые и текущие разговоры не блокируются и не останавливаются. `
+        + `Итог может превысить $60. Это учёт TalkHint, не счёт провайдера.`,
         async () => Date.now() < until));
-      await this.warning(anchor, { month, state: "delivered", providerId: id });
+      await this.warning(anchor, { month, state: "delivered", providerId: id }, level);
     } catch {
-      await this.warning(anchor, { month, state: sending ? "unknown_no_retry" : "preflight_failed" });
+      await this.warning(anchor, { month, state: sending ? "unknown_no_retry" : "preflight_failed" }, level);
       console.warn("[ChatVoiceMonthly] warning email not confirmed", { state: sending ? "unknown_no_retry" : "preflight_failed" });
     }
   }
-  private warning(id: string, value: object) {
+  private warning(id: string, value: object, level: 80 | 100) {
     if (id.startsWith("hint:")) return this.pool.query(`UPDATE calls SET metadata=jsonb_set(
-      COALESCE(metadata,'{}'::jsonb),'{voiceMonthlyWarning}',$2::jsonb) WHERE id=$1`, [id.slice(5), JSON.stringify(value)]);
-    return this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{monthlyWarning}',$2::jsonb)
+      COALESCE(metadata,'{}'::jsonb),'{${level === 80 ? "voiceMonthlyWarning" : "voiceMonthlyWarning100"}}',$2::jsonb) WHERE id=$1`, [id.slice(5), JSON.stringify(value)]);
+    return this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{${level === 80 ? "monthlyWarning" : "monthlyWarning100"}}',$2::jsonb)
       WHERE id=$1`, [id, JSON.stringify(value)]);
   }
 }

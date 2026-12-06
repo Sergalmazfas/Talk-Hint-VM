@@ -26,13 +26,13 @@ class Socket extends EventEmitter {
   terminate() { this.close(); }
 }
 describe("Production HintFox isolated permission, offline sockets", () => {
-  it("uses bundled reconciled evidence plus both flags, no ignored Dev file", async () => {
+  it("ignores retired flags and never reads release files", async () => {
     const read = vi.fn(async () => { throw Error("No local files on deployment"); });
     expect(await releaseReady(read)).toBe(true); expect(read).not.toHaveBeenCalled();
     for (const key of ["HINTFOX_PRODUCTION_OWNER_PILOT", "HINTFOX_PRODUCTION_RELEASE_VERIFIED"]) {
       vi.stubEnv(key, "false");
-      expect(await releaseReady(read)).toBe(false);
-      expect(() => requireHintFoxAccess()).toThrow("HINTFOX_DISABLED");
+      expect(await releaseReady(read)).toBe(true);
+      expect(() => requireHintFoxAccess()).not.toThrow();
       vi.stubEnv(key, "true");
     }
   });
@@ -54,27 +54,27 @@ describe("Production HintFox isolated permission, offline sockets", () => {
       environment:"production",contractVersion:2,ownerPilot:true,available:true,
     });
   });
-  it.each(["HINTFOX_PRODUCTION_OWNER_PILOT","HINTFOX_PRODUCTION_RELEASE_VERIFIED"])("requires %s even when NODE_ENV is missing on deployment",async flag=>{
+  it.each(["HINTFOX_PRODUCTION_OWNER_PILOT","HINTFOX_PRODUCTION_RELEASE_VERIFIED"])("does not require %s on deployment",async flag=>{
     vi.stubEnv("NODE_ENV",undefined);vi.stubEnv("REPLIT_DEPLOYMENT","1");
     vi.stubEnv(flag,undefined);
     expect(hintFoxEnvironment()).toBe("production");
-    expect(() => requireHintFoxAccess()).toThrow("HINTFOX_DISABLED");
-    expect(voiceContract().ownerPilot).toBe(false);
+    expect(() => requireHintFoxAccess()).not.toThrow();
+    expect(voiceContract().ownerPilot).toBe(true);
     const read=vi.fn(async()=>{throw Error("No Dev files");});
-    expect(await releaseReady(read)).toBe(false);expect(read).not.toHaveBeenCalled();
+    expect(await releaseReady(read)).toBe(true);expect(read).not.toHaveBeenCalled();
   });
   it("does not treat an undeployed unknown/test environment as production", () => {
     vi.stubEnv("REPLIT_DEPLOYMENT","0");vi.stubEnv("NODE_ENV",undefined);
     expect(() => hintFoxEnvironment()).toThrow("DEV_ONLY");
     vi.stubEnv("NODE_ENV", "test"); expect(() => requireHintFoxAccess()).toThrow("DEV_ONLY");
   });
-  it("keeps a deployment without either pilot flag disabled, not DEV_ONLY",async()=>{
+  it("enables deployment without either retired flag and without reading budget",async()=>{
     vi.stubEnv("NODE_ENV",undefined);vi.stubEnv("REPLIT_DEPLOYMENT","1");
     vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT",undefined);
     vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED",undefined);
-    expect(() => requireHintFoxAccess()).toThrow("HINTFOX_DISABLED");
+    expect(() => requireHintFoxAccess()).not.toThrow();
     expect(await new HintFoxRuntime({} as any).capability(true,"owner")).toMatchObject({
-      environment:"production",ownerPilot:false,available:false,reason:"HINTFOX_DISABLED",
+      environment:"production",ownerPilot:true,available:true,
     });
   });
   it("does not open Secretary/Translator/default Live even with both pilot flags ON", () => {
@@ -99,11 +99,10 @@ describe("Production HintFox isolated permission, offline sockets", () => {
     socket.emit("message", Buffer.from(JSON.stringify({ type: "session.closed", usage: { seconds: 1 } })));
     expect(await closed).toBe(true); expect(factory).toHaveBeenCalledOnce();
   });
-  it("rechecks switches/config at connect; no fallback model or different voice", () => {
+  it("checks config at connect; retired switches do not select another model or voice", () => {
     const factory = vi.fn(), c = liveConfig("en", {});
     const client = new HintFoxLiveTransport(c, () => {}, true, factory);
     vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT", "false");
-    expect(() => client.connect()).toThrow("HINTFOX_DISABLED");
     vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT", "true");
     expect(() => new HintFoxLiveTransport({ ...c, model: "gpt-live-1" }, () => {}, true, factory).connect())
       .toThrow("SCOPE_MISMATCH");
@@ -138,7 +137,7 @@ describe("Production HintFox isolated permission, offline sockets", () => {
     for (let i = 0; i < 60; i++) await Promise.resolve();
     expect(factory).not.toHaveBeenCalled(); expect(finish).toHaveBeenCalled();
   });
-  it("starts v2 with same PCM protocol and closes active session after a switch is OFF", async () => {
+  it("starts v2 and never closes an active session because a retired switch is OFF", async () => {
     vi.useFakeTimers();
     const row: any = { id: randomUUID(), user_id: "user", conversation_id: randomUUID(),
       evidence: { contractVersion: 2, language: "en" } };
@@ -158,8 +157,9 @@ describe("Production HintFox isolated permission, offline sockets", () => {
       ownerPilot: true, model: "gpt-live-1.1", voice: "marin" });
     vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT", "false");
     await vi.advanceTimersByTimeAsync(1001);
-    expect(peer.close).toHaveBeenCalledOnce();
-    expect(ws.sent).toContainEqual(expect.objectContaining({ type: "error", code: "HINTFOX_ACCESS_REVOKED" }));
+    expect(peer.close).not.toHaveBeenCalled();
+    expect(ws.sent).not.toContainEqual(expect.objectContaining({ type: "error", code: "HINTFOX_ACCESS_REVOKED" }));
     expect(factory).toHaveBeenCalledOnce();
+    await session.stop("user");
   });
 });

@@ -9,7 +9,6 @@ import { LiveHintSession } from "./session";
 import { computeHintUsage, type OwnerTurn } from "../hintUsage";
 import { SharedHintSession } from "../hintEager/controller";
 import { eagerAllowed, eagerStart, EAGER_HOLD, production } from "../hintEager/policy";
-import { refinementBudget } from "../hintEager/budget";
 import { hintUsageSnapshots } from "../hintEager/usage";
 import { MonthlyVoiceBudget } from "../chat/voiceMonthly";
 
@@ -34,7 +33,7 @@ async function savePreference(owner: string, provider: HintProvider) {
 
 export async function startHintProvider(owner: string, callSid: string, context: () => string,
   emit: (frame: Record<string, unknown>) => void, translateEnabled = () => true,
-  enabled = () => true): Promise<LiveHintSession | SharedHintSession | undefined> {
+  enabled = () => true, onFallback?: (code: string) => void): Promise<LiveHintSession | SharedHintSession | undefined> {
   if (!liveHintDev() && !eagerAllowed("deepHint")) {
     if (pending.get(owner)?.contractVersion === 2) {
       pending.delete(owner); throw Object.assign(Error("HINT_EAGER_DISABLED"), { hintSelected: true });
@@ -56,26 +55,26 @@ export async function startHintProvider(owner: string, callSid: string, context:
   let session: LiveHintSession | SharedHintSession | undefined;
   if (shared) {
     try {
-    const test = refinementBudget();
-    if (production()) {
+    const monthly = () => {
       if (!pool) throw Error("HINT_PROVIDER_STORAGE_UNAVAILABLE");
-      await new MonthlyVoiceBudget(pool).assertStart(owner, pool);
-    }
+      return new MonthlyVoiceBudget(pool);
+    };
     session = new SharedHintSession(callSid, provider, {
-      context, emit, translateEnabled, enabled,
-      reserve: async id => {
-        if (!production()) await test.reserve(id, provider, EAGER_HOLD);
-        // Production has no financial reservation. Only wire observations and
-        // provider receipts are booked, never the Dev safety envelope.
+      context, emit: frame => {
+        if (frame.type === "hint_provider_error") {
+          console.warn("[HintFallback]", { callSid, provider, code: frame.code });
+          onFallback?.(String(frame.code));
+          return; // Never send a popup/error frame to the phone.
+        }
+        emit(frame);
       },
+      translateEnabled, enabled, reserve: async () => {},
       progress: async (id, charge) => {
-        if (production()) await new MonthlyVoiceBudget(pool!).recordHintCharge(owner, callSid, id, charge);
+        await monthly().recordHintCharge(owner, callSid, id, charge);
       },
       settle: async (id, charge) => {
-        if (production()) {
-          await new MonthlyVoiceBudget(pool!).recordHintCharge(owner, callSid, id, charge)
+          await monthly().recordHintCharge(owner, callSid, id, charge)
             .catch(() => console.warn("[HintEager] monthly final receipt pending"));
-        } else await test.settle(id, charge);
       },
     });
     } catch (error: any) { throw Object.assign(error, { hintSelected: true }); }
@@ -83,11 +82,13 @@ export async function startHintProvider(owner: string, callSid: string, context:
     context, emit, hold: id => store.hold(id), receipt: (id, usage, reason) => store.receipt(id, usage, reason),
   }) : undefined;
   active.set(callSid, { owner, provider, session });
-  await storage.mergeCallMetadataByCallSid(callSid, {
+  try { await storage.mergeCallMetadataByCallSid(callSid, {
     hintProvider: provider, liveHintModel: provider === "liveHint" ? LIVEHINT_MODEL : null,
     ...(shared ? { hintContractVersion: 2, hintPipeline: "flux-eager-shared" } : {}),
     hintDeviceTiming: { basis: "same_phone_monotonic_only", measurements: [], complete: false },
-  });
+  }); } catch (error) {
+    session?.stop(); active.delete(callSid); throw error;
+  }
   return session;
 }
 export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) {
@@ -100,7 +101,7 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
     const hints = bound.session instanceof SharedHintSession ? hintUsageSnapshots(events) : events.filter(e => e.stage === "card_sent").map(e => ({
       utteranceId: e.utteranceId as number, text: e.text as string, sentAt: e.at as number, outcome: "sent" as const,
     }));
-    if (production() && bound.session instanceof SharedHintSession && pool) {
+    if (bound.session instanceof SharedHintSession && pool) {
       const budget = new MonthlyVoiceBudget(pool);
       const started = events.filter(e => e.stage === "request_started");
       for (const request of started) {
@@ -117,7 +118,7 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
     void storage.mergeCallMetadataByCallSid(callSid, {
       hintProvider: bound.provider, liveHint: { events, phoneLatencyMs: null,
         basis: bound.session instanceof SharedHintSession ? "flux_shared_not_phone_clock" : "server_energy_endpoint_estimate_not_phone_clock",
-        usage: production() ? "voiceMonthly" : "see_dev_series_ledger",
+        usage: bound.session instanceof SharedHintSession ? "voiceMonthly" : "see_dev_series_ledger",
         hintUsage: computeHintUsage(hints, ownerTurns),
         ...(bound.session instanceof SharedHintSession ? { hintSnapshots: hints,
           usageBasis: "one_card_per_hintId_text_overlap_NOT_proof_of_phone_display" } : {}),
@@ -171,14 +172,11 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
     try {
       if (req.query.contractVersion === "2") {
         const available = eagerAllowed("liveHint"), env = production() ? "production" : "development";
-        const budget = production() ? await new MonthlyVoiceBudget(pool!).status((req.user as any).id)
-          : await refinementBudget().read();
-        const funded = production() ? !(budget as any).blocked : (budget as any).limit - (budget as any).occupied >= EAGER_HOLD;
         res.json({ provider: await preference((req.user as any).id), providers: ["deepHint", "liveHint"],
           labels: { deepHint: "DeepHint", liveHint: "RealHint" }, contractVersion: 2, environment: env,
-          ownerPilot: production(), sharedHintAvailable: eagerAllowed("deepHint") && funded,
-          liveHintAvailable: available && funded, requiresHintRevisions: true,
-          budgetScope: production() ? "voiceMonthly" : "hint-eager-dev-15" }); return;
+          ownerPilot: production(), sharedHintAvailable: eagerAllowed("deepHint"),
+          liveHintAvailable: available, requiresHintRevisions: true,
+          budgetScope: "voiceMonthly", budgetEnforced: false }); return;
       }
       // Production never exposes a new transport/streaming protocol to018.
       if (production()) { res.status(404).json({ error: "LIVEHINT_DEV_ONLY" }); return; }
@@ -207,21 +205,14 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
       if (!p.success) { res.status(400).json({ error: "INVALID_HINT_PROVIDER" }); return; }
       if (!eagerAllowed(p.data.provider)) { res.status(503).json({ error: "HINT_EAGER_DISABLED" }); return; }
       try {
-        if (production()) await new MonthlyVoiceBudget(pool!).assertStart((req.user as any).id, pool!);
-        else { const b = await refinementBudget().read();
-          if (b.limit - b.occupied < EAGER_HOLD) { res.status(503).json({ error: "HINT_TEST_BUDGET_BLOCKED" }); return; } }
-        const owner = (req.user as any).id, old = pending.get(owner);
-        if (old && old.expires > Date.now() && (old.requestId !== p.data.clientRequestId ||
-          old.provider !== p.data.provider || old.contractVersion !== 2)) {
-          res.status(409).json({ error: "HINT_PROVIDER_START_PENDING" }); return;
-        }
+        const owner = (req.user as any).id;
         pending.set(owner, { provider: p.data.provider, requestId: p.data.clientRequestId,
           expires: Date.now() + 60_000, contractVersion: 2 });
         res.json({ provider: p.data.provider, environment: production() ? "production" : "development",
           ownerPilot: production(), contractVersion: 2, expiresInSeconds: 60 }); return;
       } catch (error: any) {
-        res.status(error?.code === "VOICE_MONTHLY_LIMIT_REACHED" ? 429 : 503)
-          .json({ error: error?.code === "VOICE_MONTHLY_LIMIT_REACHED" ? error.code : "HINT_PROVIDER_STORAGE_UNAVAILABLE" }); return;
+        console.warn("[HintFallback] selection unavailable");
+        res.status(503).json({ error: "HINT_PROVIDER_STORAGE_UNAVAILABLE" }); return;
       }
     }
     if (production()) { res.status(404).json({ error: "HINT_CONTRACT_REQUIRED" }); return; }

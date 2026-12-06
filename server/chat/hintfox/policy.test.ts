@@ -76,7 +76,7 @@ describe("Comparable latency estimates, not first packets", () => {
   });
 });
 
-describe("Release waits for green 008 AND one reconciled smoke", () => {
+describe("Release has no pilot/evidence gates", () => {
   const native = "HINTFOX_008_VALIDATION=PASS\nvalidate-native.sh: PASS";
   const manifest = () => ({ enabled: true, iosResultSha256: digest(native), smoke: { passed: true,
     model: "gpt-live-1.1", voice: "marin", iosResultSha256: digest(native), totalBoundMicroUsd: 100000,
@@ -86,29 +86,29 @@ describe("Release waits for green 008 AND one reconciled smoke", () => {
     return vi.fn(async (path: string) => path.endsWith("008.result.md") ? result : JSON.stringify(m));
   }
   function dev() { vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "0"); }
-  it("keeps OFF without files or native pass markers", async () => {
-    dev(); expect(await releaseReady(async () => { throw Error("ENOENT"); })).toBe(false);
-    expect(await releaseReady(reader(manifest(), "Not run"))).toBe(false);
+  it("does not require files or native pass markers", async () => {
+    dev(); expect(await releaseReady(async () => { throw Error("ENOENT"); })).toBe(true);
+    expect(await releaseReady(reader(manifest(), "Not run"))).toBe(true);
   });
   it("does not mistake quoted or negated marker names for a watcher pass", async () => {
     dev();
     const text = "No `HINTFOX_008_VALIDATION=PASS` or `validate-native.sh: PASS` markers yet.";
     const m = manifest(); m.iosResultSha256 = m.smoke.iosResultSha256 = digest(text);
-    expect(await releaseReady(reader(m, text))).toBe(false);
+    expect(await releaseReady(reader(m, text))).toBe(true);
   });
-  it("allows only exact green native result and known <=$3 smoke", async () => {
+  it("does not read old smoke receipts or budget limits", async () => {
     dev(); expect(await releaseReady(reader())).toBe(true);
     const m = manifest(); m.smoke.totalBoundMicroUsd = 3_000_001;
-    expect(await releaseReady(reader(m))).toBe(false);
+    expect(await releaseReady(reader(m))).toBe(true);
     m.smoke.totalBoundMicroUsd = 100000; m.smoke.unknownSpend = true;
-    expect(await releaseReady(reader(m))).toBe(false);
+    expect(await releaseReady(reader(m))).toBe(true);
     m.smoke.unknownSpend = false; m.iosResultSha256 = "0".repeat(64);
-    expect(await releaseReady(reader(m))).toBe(false);
+    expect(await releaseReady(reader(m))).toBe(true);
   });
-  it("never enables production without pilot flags even with valid evidence", async () => {
+  it("enables production without retired pilot flags and reads no files", async () => {
     vi.stubEnv("NODE_ENV", "production"); const read = reader();
     vi.stubEnv("HINTFOX_PRODUCTION_OWNER_PILOT",undefined);
     vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED",undefined);
-    expect(await releaseReady(read)).toBe(false); expect(read).not.toHaveBeenCalled();
+    expect(await releaseReady(read)).toBe(true); expect(read).not.toHaveBeenCalled();
   });
 });

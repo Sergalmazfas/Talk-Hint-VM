@@ -31,10 +31,7 @@ export class HintFoxRuntime {
       if (!owner) reason = "OWNER_ONLY";
       else if (!process.env.OPENAI_API_KEY) reason = "NOT_CONFIGURED";
       else if (await this.released()) {
-        const budget = user ? await this.store.refreshBudget(user) : null;
-        if (!budget || budget.blocked)
-          reason = "VOICE_MONTHLY_LIMIT_REACHED";
-        else return { ...base, available: true };
+        return { ...base, available: true, budgetEnforced: false };
       }
     } catch (e) { reason = e instanceof ChatError ? e.code : "DISABLED"; }
     return { ...base, available: false, reason };

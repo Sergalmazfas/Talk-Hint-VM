@@ -11,6 +11,10 @@ vi.mock("../storage", () => ({ storage: calls }));
 vi.mock("./store", () => ({ LiveHintStore: class {
   preference = prefs.preference; set = prefs.set; status = prefs.status;
 } }));
+const brain = vi.hoisted(() => vi.fn(async () => ({
+  completed: false, raw: "", charge: { microUsd: 0, model: "gpt-realtime-2.1", estimated: false, cancelled: false },
+})));
+vi.mock("../hintEager/brains", () => ({ brainFor: () => brain }));
 import { registerLiveHintRoutes, startHintProvider, stopHintProvider, recordHintDeviceTiming } from "./runtime";
 
 let server: Server, base: string;
@@ -47,7 +51,7 @@ it("auth, sole owner and deployment marker guard every settings route", async ()
   expect((await req("", undefined, false)).status).toBe(403);
   vi.stubEnv("REPLIT_DEPLOYMENT", "1");
   expect((await req()).status).toBe(404);
-  expect((await req("", { provider: "liveHint" })).status).toBe(404);
+  expect((await req("", { provider: "liveHint" })).status).toBe(503);
   expect((await req("/start", { provider: "liveHint" })).status).toBe(404);
 });
 it("default and strict settings format; persistent setting is per owner", async () => {
@@ -96,12 +100,12 @@ it("a legacy call without /start stays DeepHint even when the saved preference i
     expect.objectContaining({ hintProvider: "deepHint", liveHintModel: null }));
   stopHintProvider(sid);
 });
-it("v2 exposes the same pipeline for both models only behind the Dev gate", async () => {
-  expect((await (await req("?contractVersion=2")).json()).sharedHintAvailable).toBe(false);
+it("v2 exposes the shared pipeline by default without a Dev gate or test reserve", async () => {
+  expect((await (await req("?contractVersion=2")).json()).sharedHintAvailable).toBe(true);
   vi.stubEnv("HINT_EAGER_DEV_ENABLED", "true");
   expect(await (await req("?contractVersion=2")).json()).toMatchObject({
     provider: "deepHint", sharedHintAvailable: true, liveHintAvailable: true, contractVersion: 2,
-    labels: { deepHint: "DeepHint", liveHint: "RealHint" }, budgetScope: "hint-eager-dev-15",
+    labels: { deepHint: "DeepHint", liveHint: "RealHint" }, budgetScope: "voiceMonthly",
   });
   const body = { provider: "deepHint", clientRequestId: "43d94521-baf0-4477-b58d-186740def41d",
     contractVersion: 2, supportsHintRevisions: true };
@@ -118,9 +122,26 @@ it("production v2 uses voiceMonthly; deployment marker suffices and018 never get
   expect(await (await req("?contractVersion=2")).json()).toMatchObject({
     environment: "production", ownerPilot: true, budgetScope: "voiceMonthly", liveHintAvailable: true,
   });
-  expect(db.query.mock.calls.some(([sql]) => String(sql).includes("chat_agata_sessions"))).toBe(true);
+  expect(db.query.mock.calls.some(([sql]) => String(sql).includes("chat_agata_sessions"))).toBe(false);
   expect((await req("?contractVersion=2", undefined, false)).status).toBe(403);
   vi.stubEnv("REALHINT_PRODUCTION_OWNER_PILOT", "");
   expect((await req("/start", { provider: "liveHint", clientRequestId: "43d94521-baf0-4477-b58d-186740def41d",
-    contractVersion: 2, supportsHintRevisions: true })).status).toBe(503);
+    contractVersion: 2, supportsHintRevisions: true })).status).toBe(200);
+});
+it("production /start ignores accounting failures, allows a changed selection and never returns 429", async () => {
+  vi.stubEnv("REPLIT_DEPLOYMENT", "1");
+  db.query.mockRejectedValue(Error("Accounting unreachable"));
+  const body = { provider: "deepHint", clientRequestId: "43d94521-baf0-4477-b58d-186740def41d",
+    contractVersion: 2, supportsHintRevisions: true };
+  expect((await req("/start", body)).status).toBe(200);
+  expect((await req("/start", { ...body, provider: "liveHint" })).status).toBe(200);
+  expect(db.query).not.toHaveBeenCalled();
+  const emit = vi.fn(), fallback = vi.fn(), sid = `CA${"e".repeat(32)}`;
+  const s = await startHintProvider("owner-test", sid, () => "", emit, () => true, () => true, fallback);
+  expect(s?.provider).toBe("liveHint");
+  if (s && "flux" in s) s.flux("EndOfTurn", "What is the total price?", 1);
+  for (let n = 0; n < 40; n++) await Promise.resolve();
+  expect(fallback).toHaveBeenCalledWith("HINT_GENERATION_INCOMPLETE");
+  expect(emit.mock.calls.some(([f]) => f.type === "hint_provider_error")).toBe(false);
+  stopHintProvider(sid);
 });

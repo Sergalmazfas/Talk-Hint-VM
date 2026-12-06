@@ -149,7 +149,10 @@ export class SharedHintSession {
     if (this.deps.enabled?.() === false) { this.invalidate("hints_disabled"); return; }
     let options;
     try { options = this.options(job.raw, final); } catch {
-      this.audit({ stage: "card_rejected", reason: "schema", attemptId: job.id }); return;
+      this.audit({ stage: "card_rejected", reason: "schema", attemptId: job.id });
+      if (final) this.deps.emit({ type: "hint_provider_error", provider: this.provider,
+        callSid: this.callSid, code: "HINT_CARD_INVALID" });
+      return;
     }
     if (!options.length) return;
     if (ownerDataQuestion(job.text)) {

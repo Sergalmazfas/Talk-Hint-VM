@@ -8,9 +8,7 @@ export const EAGER_HOLD = 300_000;
 export const models = { deepHint: "gpt-5.6-terra", liveHint: "gpt-realtime-2.1" } as const;
 export const production = (env = process.env) => env.NODE_ENV === "production" || env.REPLIT_DEPLOYMENT === "1";
 export function eagerAllowed(provider: HintProvider, env = process.env) {
-  if (production(env)) return env.HINT_EAGER_OWNER_PILOT === "true" &&
-    (provider === "deepHint" || env.REALHINT_PRODUCTION_OWNER_PILOT === "true");
-  return liveHintDev(env) && env.HINT_EAGER_DEV_ENABLED === "true";
+  return production(env) || liveHintDev(env);
 }
 export const eagerConfigure = { type: "Configure", thresholds: { eager_eot_threshold: 0.4 } } as const;
 export const eagerStart = z.object({

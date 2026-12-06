@@ -96,7 +96,7 @@ describe.skipIf(process.env.CHAT_DB_TESTS !== "1")("HintFox shared Dev PG ledger
     await store.consume(user, s.token); await store.markAttempt(user, s.id); await store.finish(user, s.id, "normal", 60);
     // Artificial fixture balance, NOT a provider receipt or a real user's spend.
     await pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||'{"providerSeconds":72000}'::jsonb WHERE user_id=$1 AND id=$2`, [user, s.id]);
-    await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru")).rejects.toThrow("VOICE_MONTHLY_LIMIT_REACHED");
+    await expect(agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru")).resolves.toHaveProperty("id");
     await pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||'{"providerSeconds":36000}'::jsonb WHERE user_id=$1 AND id=$2`, [user, s.id]);
     const a = await agata.admit(user, conversation, randomUUID(), "agent_fixture", "ru");
     await agata.active(a.id, "call_fixture");

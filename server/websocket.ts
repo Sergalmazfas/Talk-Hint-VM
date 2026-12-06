@@ -1577,6 +1577,20 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     let liveHintSelected = false;
     let hintProviderSelectionReady: Promise<void> = Promise.resolve();
     const liveHintEarlyAudio: Buffer[] = [];
+    function fallbackHints(code: string) {
+      // Hint failure NEVER changes Twilio media, STT or translation.
+      // Clearing this guard reopens the established translateAndSuggest path.
+      liveHintSelected = false;
+      liveHint = undefined;
+      liveHintEarlyAudio.length = 0;
+      if (callSid) {
+        try { stopHintProvider(callSid); } catch { /* voice must continue */ }
+        void storage.mergeCallMetadataByCallSid(callSid, {
+          hintFallback: { provider: "deepHint", code, at: new Date().toISOString() },
+        }).catch(() => {});
+      }
+      log(`[HintFallback] ${code}; using legacy DeepHint, call unchanged`, "websocket");
+    }
     // Candidate Pipeline v1 (Task #207): per-user experimental live pipeline.
     // Disabled by default; loaded on "start" alongside callSettings. When
     // enabled it may swap the STT (OpenAI realtime instead of Flux) and/or the
@@ -1889,7 +1903,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
       }
 
       if (speaker === "GST") {
-        await handleGuestUtteranceComplete(text, utteranceId, confidence);
+        try { await handleGuestUtteranceComplete(text, utteranceId, confidence); }
+        catch { log("[HintFallback] legacy DeepHint unavailable; call continues without hints", "websocket"); }
       } else {
         handleOwnerUtteranceComplete(text, utteranceId, confidence);
       }
@@ -2896,9 +2911,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // not swapped (no mixed-STT candidate runs, no silent production change).
     async function swapToCandidateStt(sttId: import("./candidatePipeline").CandidateSttId): Promise<void> {
       if (liveHint && "flux" in liveHint) {
-        if (callSid) stopHintProvider(callSid);
-        liveHint = undefined; liveHintSelected = true;
-        uiBroadcast({ type: "hint_provider_error", callSid, code: "HINT_EAGER_REQUIRES_FLUX" });
+        fallbackHints("HINT_EAGER_REQUIRES_FLUX");
       }
       const mkTrack = async (track: string) => {
         const { isGuestTrack } = resolveSpeakerRole(track, streamOnCallerLeg);
@@ -3308,7 +3321,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                   () => JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
                     plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
                     () => callSettings.translationEnabled && callSettings.liveHintsEnabled,
-                    () => callSettings.liveHintsEnabled);
+                    () => callSettings.liveHintsEnabled, fallbackHints);
                 if (liveHint && "flux" in liveHint && sttSwapState === "swapped") {
                   stopHintProvider(sid);
                   liveHint = undefined;
@@ -3324,14 +3337,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 if (callSettings.liveHintsEnabled) for (const b of liveHintEarlyAudio) liveHint?.append(b);
                 liveHintEarlyAudio.length = 0;
               }).catch((error: unknown) => {
-                // Selection could not be read: never silently activate a paid Live path.
-                // Preserve default DeepHint on unrelated settings/storage failures.
-                // A KNOWN rejected Live selection must not silently fall back.
-                liveHintSelected = (error instanceof Error && error.message === "LIVEHINT_VALIDATION_FAILED") ||
-                  (error as any)?.hintSelected === true;
-                uiBroadcast({ type: "hint_provider_error", code: (error as any)?.code === "VOICE_MONTHLY_LIMIT_REACHED"
-                  ? "VOICE_MONTHLY_LIMIT_REACHED" : (error as any)?.code === "HINT_EAGER_REQUIRES_FLUX"
-                    ? "HINT_EAGER_REQUIRES_FLUX" : "HINT_PROVIDER_SELECTION_UNAVAILABLE", callSid });
+                fallbackHints((error as any)?.code === "HINT_EAGER_REQUIRES_FLUX"
+                  ? "HINT_EAGER_REQUIRES_FLUX" : "HINT_PROVIDER_SELECTION_UNAVAILABLE");
               });
 
               // Check for PSTN forwarding mode (roles inverted)

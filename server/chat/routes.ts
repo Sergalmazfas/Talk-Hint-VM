@@ -46,7 +46,6 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
         if (res.headersSent || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
         if (e?.name === "ZodError") return res.status(400).json({ error: "INVALID_REQUEST" });
         if (e instanceof ChatError) return res.status(e.status).json({ error: e.code,
-          ...(e.code === "VOICE_MONTHLY_LIMIT_REACHED" ? { message: "Месячный лимит голоса исчерпан" } : {}),
           ...(e.code === "MEMORY_EXPIRED" ? { message: "Срок предложения истёк. Подготовьте изменение заново." }
             : e.code === "MEMORY_STALE" ? { message: "Память изменилась. Подготовьте новую карточку." } : {}) });
         console.error("[Chat1A] database/storage operation failed", { code: e?.code });

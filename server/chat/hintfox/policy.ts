@@ -18,24 +18,19 @@ export const createInput = z.object({
 export function requireDev(env = process.env) {
   if (env.NODE_ENV !== "development" || env.REPLIT_DEPLOYMENT === "1") throw new ChatError("DEV_ONLY", 403);
 }
-/** Strict booleans, default OFF. This is NOT permission for other Live callers. */
-export function productionPilotEnabled(env = process.env) {
-  return env.HINTFOX_PRODUCTION_OWNER_PILOT === "true" &&
-    env.HINTFOX_PRODUCTION_RELEASE_VERIFIED === "true";
-}
 export function hintFoxEnvironment(env = process.env): "development" | "production" {
   if (env.NODE_ENV === "production" || env.REPLIT_DEPLOYMENT === "1") return "production";
   requireDev(env);
   return "development";
 }
 export function requireHintFoxAccess(env = process.env) {
-  if (hintFoxEnvironment(env) === "production" && !productionPilotEnabled(env))
-    throw new ChatError("HINTFOX_DISABLED", 503);
+  hintFoxEnvironment(env);
 }
 export function voiceContract() {
   const environment = hintFoxEnvironment();
   return environment === "production"
-    ? { environment, contractVersion: 2 as const, clientRevisionRequired: 9, ownerPilot: productionPilotEnabled() }
+    // Legacy iOS v2 requires this wire field. It is compatibility, NOT a release switch.
+    ? { environment, contractVersion: 2 as const, clientRevisionRequired: 9, ownerPilot: true }
     : { environment, contractVersion: 1 as const, clientRevisionRequired: 8, ownerPilot: false };
 }
 export function limit() { return VOICE_MONTHLY_LIMIT; }

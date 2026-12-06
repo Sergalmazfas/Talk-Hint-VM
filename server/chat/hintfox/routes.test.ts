@@ -35,16 +35,18 @@ describe("HintFox REST access gates", () => {
       available: true, contractVersion: 1, clientRevisionRequired: 8, voice: "marin", transport: "talkhint-live-ws" } });
     expect(f.create).not.toHaveBeenCalled();
   });
-  it.each(["production", "test"])("never advertises availability with default flags in %s", async env => {
+  it.each(["production", "test"])("supports production by default but not an unknown %s environment", async env => {
     vi.stubEnv("NODE_ENV", env); const f = app();
-    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(env === "production");
     const r = await request(f.a).post(path()).set("Authorization", "Bearer app")
       .set("X-TalkHint-Voice-Revision", env === "production" ? "9" : "8").send(body());
-    expect(r.status).toBe(env === "production" ? 503 : 403); expect(f.create).not.toHaveBeenCalled();
+    expect(r.status).toBe(env === "production" ? 201 : 403);
+    if (env === "production") expect(f.create).toHaveBeenCalledOnce();
+    else expect(f.create).not.toHaveBeenCalled();
   });
-  it("rejects deployment even if NODE_ENV says development", async () => {
+  it("recognizes deployment even if NODE_ENV says development", async () => {
     vi.stubEnv("REPLIT_DEPLOYMENT", "1"); const f = app();
-    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
+    expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(true);
   });
   it("does not grant another admin/ordinary user the owner's voice", async () => {
     const f = app(OTHER);
@@ -92,13 +94,13 @@ describe("HintFox production owner pilot v2", () => {
     vi.stubEnv("HINTFOX_PRODUCTION_RELEASE_VERIFIED", verified);
   }
   it.each([["false", "false"], ["true", "false"], ["false", "true"], ["TRUE", "true"], ["true", "1"]])(
-    "rejects pilot=%s verified=%s independently of injected release/capability", async (p, v) => {
+    "ignores retired pilot=%s verified=%s flags", async (p, v) => {
       production(p, v); const f = app();
       const cap = (await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice;
-      expect(cap).toMatchObject({ available: false, environment: "production", contractVersion: 2, ownerPilot: false });
+      expect(cap).toMatchObject({ available: true, environment: "production", contractVersion: 2, ownerPilot: true });
       expect((await request(f.a).post(path()).set("Authorization", "Bearer app")
-        .set("X-TalkHint-Voice-Revision", "9").send({ ...body(), contractVersion: 2 })).status).toBe(503);
-      expect(f.create).not.toHaveBeenCalled();
+        .set("X-TalkHint-Voice-Revision", "9").send({ ...body(), contractVersion: 2 })).status).toBe(201);
+      expect(f.create).toHaveBeenCalledOnce();
     });
   it("advertises exact v2/revision9 for the sole owner only", async () => {
     production(); const f = app();
@@ -148,12 +150,13 @@ describe("HintFox production owner pilot v2", () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     expect((await request(app().a).get("/api/chat-v1/capabilities")).body.hintFoxVoice.available).toBe(false);
   });
-  it("advertises direct-start monthly policy and a clear reason only at the monthly threshold", async () => {
+  it("advertises direct-start and never reads or enforces a monthly budget in capability", async () => {
     production(); const f = app();
     expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice)
       .toMatchObject({ available: true, consentRequired: false, budgetPolicy: "monthly-postpaid-v1" });
     vi.mocked(f.runtime.store.refreshBudget).mockResolvedValue({ blocked: true } as any);
     expect((await request(f.a).get("/api/chat-v1/capabilities")).body.hintFoxVoice)
-      .toMatchObject({ available: false, reason: "VOICE_MONTHLY_LIMIT_REACHED" });
+      .toMatchObject({ available: true, budgetEnforced: false });
+    expect(f.runtime.store.refreshBudget).not.toHaveBeenCalled();
   });
 });

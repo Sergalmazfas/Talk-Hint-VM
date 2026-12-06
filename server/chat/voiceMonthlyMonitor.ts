@@ -12,9 +12,13 @@ export class VoiceMonthlyMonitor {
     if (this.running) return;
     this.running = true;
     try {
+      const month = voiceDay().slice(0, 7);
       const users = (await this.pool.query(`SELECT DISTINCT u.id,u.email FROM users u
-        JOIN chat_agata_sessions s ON s.user_id=u.id
-        WHERE (s.day LIKE $1 OR s.state<>'ended') AND NOT (s.evidence ? 'labSeries')`, [voiceDay().slice(0, 7) + "-%"])).rows;
+        WHERE EXISTS(SELECT 1 FROM chat_agata_sessions s WHERE s.user_id=u.id
+          AND (s.day LIKE $1 OR s.state<>'ended') AND NOT (s.evidence ? 'labSeries'))
+        OR EXISTS(SELECT 1 FROM calls c
+          CROSS JOIN LATERAL jsonb_each(COALESCE(c.metadata->'hintVoiceCosts','{}'::jsonb)) v
+          WHERE c.user_id=u.id AND v.value->>'month'=$2)`, [month + "-%", month])).rows;
       for (const user of users) {
         if (!isChatVoiceOwner(user.email)) continue;
         const stale = (await this.pool.query(`SELECT id,agent_id FROM chat_agata_sessions WHERE user_id=$1

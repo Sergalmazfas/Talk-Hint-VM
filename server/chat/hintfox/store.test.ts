@@ -61,13 +61,13 @@ describe("Shared ledger admission and settlement", () => {
       phase: "prepared", modelBudgetRevision: 2 });
     expect(result.budget.reservedSessionMicroUsd).toBe(0);
   });
-  it("rejects the monthly threshold before a provider attempt", async () => {
+  it("admits beyond the monthly notification threshold without a provider attempt", async () => {
     const f = fixture(sql => sql.startsWith("SELECT id FROM chat_conversations") ? { rows: [{}], rowCount: 1 }
       : sql.includes("SELECT id,agent_id") ? { rows: [{ agent_id: "retell", state: "ended", evidence: {},
         provider_cost: { combined_cost: 6000 } }] } : undefined);
     await expect(f.store.prepare("owner", randomUUID(), { clientRequestId: randomUUID(), language: "ru",
-      consent: { budgetRevision: revision() } })).rejects.toThrow("VOICE_MONTHLY_LIMIT_REACHED");
-    expect(f.query.mock.calls.some(([sql]) => sql.startsWith("INSERT"))).toBe(false);
+      consent: { budgetRevision: revision() } })).resolves.toHaveProperty("id");
+    expect(f.query.mock.calls.some(([sql]) => sql.startsWith("INSERT"))).toBe(true);
   });
   it("rejects reuse even with plenty of budget; never reissues ticket", async () => {
     const f = fixture(sql => sql.startsWith("SELECT id FROM chat_conversations") ? { rows: [{}], rowCount: 1 }

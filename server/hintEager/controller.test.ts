@@ -173,9 +173,9 @@ it.each([
     e.en === "What is the total price?")).toBe(true);
   h.session.stop();
 });
-it.each(["deepHint", "liveHint"] as const)("production %s is OFF by default, REPLIT_DEPLOYMENT counts", p => {
-  expect(eagerAllowed(p, { REPLIT_DEPLOYMENT: "1" } as any)).toBe(false);
-  expect(eagerAllowed(p, { NODE_ENV: "development", HINT_EAGER_DEV_ENABLED: "true", REPLIT_DEPLOYMENT: "1" } as any)).toBe(false);
+it.each(["deepHint", "liveHint"] as const)("production %s is ON without pilot flags, REPLIT_DEPLOYMENT counts", p => {
+  expect(eagerAllowed(p, { REPLIT_DEPLOYMENT: "1" } as any)).toBe(true);
+  expect(eagerAllowed(p, { NODE_ENV: "development", HINT_EAGER_DEV_ENABLED: "false", REPLIT_DEPLOYMENT: "1" } as any)).toBe(true);
   expect(eagerAllowed(p, { REPLIT_DEPLOYMENT: "1", HINT_EAGER_OWNER_PILOT: "true",
     REALHINT_PRODUCTION_OWNER_PILOT: "true" } as any)).toBe(true);
   expect(eagerConfigure).toEqual({ type: "Configure", thresholds: { eager_eot_threshold: 0.4 } });
