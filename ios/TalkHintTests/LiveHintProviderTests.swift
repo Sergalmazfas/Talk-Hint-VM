@@ -146,8 +146,11 @@ final class LiveHintProviderTests: XCTestCase {
                        "same base URL as every other client request; never redirected to Dev")
         for request in requests {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-session")
-            XCTAssertNil(request.url?.query)
         }
+        // 019: the read asks for contract v2; an 018 server still answers v1.
+        XCTAssertEqual(requests[0].url?.query, "contractVersion=2")
+        XCTAssertNil(requests[1].url?.query)
+        XCTAssertNil(requests[2].url?.query)
         XCTAssertEqual(body(requests[1]) as NSDictionary, ["provider": "deepHint"] as NSDictionary)
         XCTAssertEqual(body(requests[2]) as NSDictionary,
                        ["provider": "liveHint", "clientRequestId": id.uuidString.lowercased()] as NSDictionary)
@@ -418,7 +421,7 @@ final class LiveHintProviderTests: XCTestCase {
             return views(cell.contentView, id: "segmented-hint-provider").first as! UISegmentedControl
         }
         XCTAssertEqual(control().titleForSegment(at: 0), "DeepHint")
-        XCTAssertEqual(control().titleForSegment(at: 1), "LiveHint")
+        XCTAssertEqual(control().titleForSegment(at: 1), "RealHint", "019 display name; wire id stays liveHint")
         XCTAssertEqual(control().selectedSegmentIndex, 0, "DeepHint by default")
         XCTAssertTrue(control().isEnabledForSegment(at: 1))
 

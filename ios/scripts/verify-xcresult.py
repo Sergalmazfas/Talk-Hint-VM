@@ -347,6 +347,23 @@ REQUIRED_TESTS = {
         "testFiveLocalizationsContainTheNewKeys",
         "testMonotonicTimingPayloadNeedsARealGuestSpeechEnd",
     ),
+    "SharedHintPipelineTests": (
+        "testV2SettingsContractDeepHintDefaultAndProductionOwnerPilot",
+        "testV2RoutesCarryContractAndExactBodies",
+        "testEveryHintCallStartsOnceAndNeverCallsOrFallsBackOnRefusal",
+        "testOldServerKeepsLegacyPathsWithoutExperimentalFrames",
+        "testSettingsSavesV2ChoiceOnlyOn200AndShowsRealHintLabel",
+        "testFinancialAndPilotErrorCodesAreDescribedWithCode",
+        "testDecodeSharedPartialFinalChoiceEmptyRussianAndUnknownVersion",
+        "testRevisionGateOrdersEpochsRevisionsAndCalls",
+        "testPartialToFinalUpdatesSameCardWithoutNewCardAckOrRelayout",
+        "testChoiceRevisionReusesTheSamePillsAndLayout",
+        "testRetainedInvalidationNeverFlickersAndStaleTailIsDroppedBeforeAck",
+        "testProviderErrorShowsCodeKeepsCallAndTranslation",
+        "testRenderHookMarksRealCommittedRevisionAndSendsNothingWithoutSpeechEnd",
+        "testTimingRecorderWaitsForLateSpeechEndAllowsNegativeAndUsesOneClock",
+        "testSecondCallStreamDoesNotInheritHintIdsAndSinkSeesOnlyActualFrames",
+    ),
 }
 
 

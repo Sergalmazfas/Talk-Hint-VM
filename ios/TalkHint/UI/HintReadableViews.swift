@@ -71,6 +71,17 @@ final class HintChoiceButton: UIButton {
         accessibilityLabel = [english, translation].filter { !$0.isEmpty }.joined(separator: "\n")
         accessibilityValue = english
     }
+
+    /// 019: a revision of the same card updates the pill text in place
+    /// (same button, same style; empty RU simply stays hidden).
+    func update(english: String, translation: String) {
+        englishLabel.text = english
+        translationLabel.text = translation
+        translationLabel.isHidden = translation.isEmpty
+        accessibilityLabel = [english, translation].filter { !$0.isEmpty }.joined(separator: "\n")
+        accessibilityValue = english
+        invalidateIntrinsicContentSize()
+    }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layoutSubviews() {
         super.layoutSubviews()

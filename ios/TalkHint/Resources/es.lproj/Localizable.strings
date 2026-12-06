@@ -874,9 +874,14 @@
 
 /* 018 DeepHint / LiveHint */
 "settings.hint_provider.title" = "Motor de sugerencias";
-"settings.hint_provider.unavailable" = "LiveHint aún no ha pasado la validación. DeepHint sigue activo.";
-"settings.hint_provider.dev_only" = "LiveHint solo está disponible para el propietario en el servidor Dev. DeepHint sigue activo.";
+"settings.hint_provider.unavailable" = "RealHint aún no ha pasado la validación. DeepHint sigue activo.";
+"settings.hint_provider.dev_only" = "RealHint solo está disponible para el propietario (servidor Dev o piloto del propietario). DeepHint sigue activo.";
 "settings.hint_provider.save_failed" = "No se guardó el motor de sugerencias. Se mantiene la elección anterior.";
-"home.livehint.start_failed.title" = "LiveHint no se inició";
-"home.livehint.pending" = "Un inicio anterior de LiveHint sigue pendiente. La llamada no se realizó; inténtalo en un minuto.";
-"incall.livehint.error" = "Las sugerencias de LiveHint se detuvieron (%@). La llamada y la traducción continúan.";
+"home.livehint.start_failed.title" = "%@ no se inició";
+"home.livehint.pending" = "Un inicio anterior del motor de sugerencias sigue pendiente. La llamada no se realizó; inténtalo en un minuto.";
+"incall.livehint.error" = "Las sugerencias de %@ se detuvieron (%@). La llamada y la traducción continúan.";
+"settings.hint_provider.realhint_unavailable" = "RealHint no está disponible en el servidor ahora. DeepHint sigue activo.";
+"hint_provider.error.eager_disabled" = "El proceso de sugerencias está desactivado en el servidor.";
+"hint_provider.error.test_budget" = "Se agotó el presupuesto de prueba de sugerencias.";
+"hint_provider.error.voice_monthly" = "Se agotó el límite mensual de voz";
+"hint_provider.error.requires_flux" = "Está seleccionado un reconocedor de voz experimental incompatible.";

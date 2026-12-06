@@ -874,9 +874,14 @@
 
 /* 018 DeepHint / LiveHint */
 "settings.hint_provider.title" = "Кеңесші";
-"settings.hint_provider.unavailable" = "LiveHint әлі қабылдаудан өтпеді. DeepHint қосулы қалады.";
-"settings.hint_provider.dev_only" = "LiveHint тек иесіне Dev серверінде қолжетімді. DeepHint қосулы қалады.";
+"settings.hint_provider.unavailable" = "RealHint әлі қабылдаудан өтпеді. DeepHint қосулы қалады.";
+"settings.hint_provider.dev_only" = "RealHint тек иесіне қолжетімді (Dev сервері немесе иесінің пилоты). DeepHint қосулы қалады.";
 "settings.hint_provider.save_failed" = "Кеңесші сақталмады. Алдыңғы таңдау қалады.";
-"home.livehint.start_failed.title" = "LiveHint іске қосылмады";
-"home.livehint.pending" = "Алдыңғы LiveHint іске қосуы әлі күтуде. Қоңырау басталмады; бір минуттан кейін қайталаңыз.";
-"incall.livehint.error" = "LiveHint кеңестері тоқтады (%@). Қоңырау мен аударма жалғасады.";
+"home.livehint.start_failed.title" = "%@ іске қосылмады";
+"home.livehint.pending" = "Кеңесшінің алдыңғы іске қосуы әлі күтуде. Қоңырау басталмады; бір минуттан кейін қайталаңыз.";
+"incall.livehint.error" = "%@ кеңестері тоқтады (%@). Қоңырау мен аударма жалғасады.";
+"settings.hint_provider.realhint_unavailable" = "RealHint қазір серверде қолжетімсіз. DeepHint қосулы қалады.";
+"hint_provider.error.eager_disabled" = "Кеңестер конвейері серверде өшірулі.";
+"hint_provider.error.test_budget" = "Кеңестердің сынақ бюджеті таусылды.";
+"hint_provider.error.voice_monthly" = "Айлық дауыс лимиті таусылды";
+"hint_provider.error.requires_flux" = "Үйлесімсіз эксперименттік сөйлеу танушысы таңдалған.";

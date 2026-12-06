@@ -893,19 +893,21 @@ final class HomeViewController: UIViewController {
             return
         }
         renderCallButtonConnecting()
-        // 018: DeepHint (default, or no server-confirmed LiveHint) keeps the
-        // exact old path with no extra request. LiveHint first freezes the
-        // choice with one /start per tap; any refusal places no call at all.
-        let selected = callMode == .hint ? SessionStore.shared.confirmedHintProvider : .deepHint
-        guard selected == .liveHint else {
+        // 018/019: legacy DeepHint (default, unsupported server, or no shared
+        // pipeline offered) keeps the exact old path with no extra request.
+        // The shared pipeline (DeepHint or RealHint, contract v2) and the 018
+        // LiveHint first freeze the choice with ONE /start per tap; any refusal
+        // places no call at all and never switches to another engine.
+        let plan = callMode == .hint ? SessionStore.shared.confirmedHintLaunchPlan : .legacyDeepHint
+        guard plan.requiresStart else {
             outgoingCallUUID = CallManager.shared.startOutgoingCall(to: cleaned, mode: callMode)
             return
         }
         isStartingHintProvider = true
         let api = self.api
         Task { @MainActor [weak self] in
-            let decision = await HintCallLaunch.decide(selected: selected) { provider, requestId in
-                try await api.startHintProvider(provider, clientRequestId: requestId)
+            let decision = await HintCallLaunch.decide(plan: plan) { provider, requestId, contract in
+                try await api.startHintProvider(provider, clientRequestId: requestId, contractVersion: contract)
             }
             guard let self else { return }
             self.isStartingHintProvider = false
@@ -914,13 +916,15 @@ final class HomeViewController: UIViewController {
                 guard self.outgoingCallUUID == nil else { return }
                 self.outgoingCallUUID = CallManager.shared.startOutgoingCall(to: cleaned, mode: self.callMode)
             case .blocked(let failure):
-                if [.ownerOnly, .devOnly, .validationFailed, .unsupportedContract].contains(failure) {
-                    // The server no longer offers LiveHint; never fall back silently.
-                    SessionStore.shared.confirmedHintProvider = .deepHint
+                if failure.resetsSelection {
+                    // The server no longer offers this pipeline. The call is
+                    // NOT placed now; the next tap uses legacy DeepHint.
+                    SessionStore.shared.confirmedHintLaunchPlan = .legacyDeepHint
                 }
                 self.renderCallButtonIdle()
                 let alert = UIAlertController(
-                    title: NSLocalizedString("home.livehint.start_failed.title", comment: ""),
+                    title: String(format: NSLocalizedString("home.livehint.start_failed.title", comment: ""),
+                                  plan.provider.displayName),
                     message: failure.localizedMessage, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: NSLocalizedString("common.ok", comment: ""), style: .default))
                 if self.presentedViewController == nil { self.present(alert, animated: true) }

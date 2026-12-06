@@ -874,9 +874,14 @@
 
 /* 018 DeepHint / LiveHint */
 "settings.hint_provider.title" = "Hint engine";
-"settings.hint_provider.unavailable" = "LiveHint has not passed acceptance yet. DeepHint stays on.";
-"settings.hint_provider.dev_only" = "LiveHint is available only to the owner on the Dev server. DeepHint stays on.";
+"settings.hint_provider.unavailable" = "RealHint has not passed acceptance yet. DeepHint stays on.";
+"settings.hint_provider.dev_only" = "RealHint is available only to the owner (Dev server or owner pilot). DeepHint stays on.";
 "settings.hint_provider.save_failed" = "The hint engine was not saved. The previous choice stays on.";
-"home.livehint.start_failed.title" = "LiveHint did not start";
-"home.livehint.pending" = "A previous LiveHint start is still pending. The call was not placed; try again in a minute.";
-"incall.livehint.error" = "LiveHint hints stopped (%@). The call and translation continue.";
+"home.livehint.start_failed.title" = "%@ did not start";
+"home.livehint.pending" = "A previous hint engine start is still pending. The call was not placed; try again in a minute.";
+"incall.livehint.error" = "%@ hints stopped (%@). The call and translation continue.";
+"settings.hint_provider.realhint_unavailable" = "RealHint is not available on the server right now. DeepHint stays on.";
+"hint_provider.error.eager_disabled" = "The hint pipeline is turned off on the server.";
+"hint_provider.error.test_budget" = "The hint test budget is used up.";
+"hint_provider.error.voice_monthly" = "The monthly voice limit is used up";
+"hint_provider.error.requires_flux" = "An incompatible experimental speech recognizer is selected.";

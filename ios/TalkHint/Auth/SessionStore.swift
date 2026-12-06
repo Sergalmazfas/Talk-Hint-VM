@@ -338,6 +338,25 @@ final class SessionStore {
             else { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
         }
     }
+    /// 019: how the confirmed selection is started (nil = legacy DeepHint path,
+    /// 1 = 018 LiveHint start, 2 = shared pipeline start). Same per-user,
+    /// per-backend key space as `confirmedHintProvider`.
+    var confirmedHintLaunchPlan: HintLaunchPlan {
+        get {
+            let provider = confirmedHintProvider
+            guard let key = hintProviderKey.map({ $0 + ".contract" }) else { return .legacyDeepHint }
+            let stored = UserDefaults.standard.object(forKey: key) as? Int
+            let version: Int? = stored == 2 ? 2 : (provider == .liveHint ? 1 : nil)
+            let plan = HintLaunchPlan(provider: provider, contractVersion: version)
+            return plan.requiresStart ? plan : .legacyDeepHint
+        }
+        set {
+            confirmedHintProvider = newValue.provider
+            guard let key = hintProviderKey.map({ $0 + ".contract" }) else { return }
+            if newValue.contractVersion == 2 { UserDefaults.standard.set(2, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
     var secretaryVoiceProvider: SecretaryVoiceProviderPreference {
         get {
             // Versioned preference intentionally migrates the former GPT-only default.

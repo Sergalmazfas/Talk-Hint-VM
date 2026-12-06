@@ -874,9 +874,14 @@
 
 /* 018 DeepHint / LiveHint */
 "settings.hint_provider.title" = "Подсказчик";
-"settings.hint_provider.unavailable" = "LiveHint ещё не прошёл приёмку. Остаётся DeepHint.";
-"settings.hint_provider.dev_only" = "LiveHint доступен только владельцу на Dev-сервере. Остаётся DeepHint.";
+"settings.hint_provider.unavailable" = "RealHint ещё не прошёл приёмку. Остаётся DeepHint.";
+"settings.hint_provider.dev_only" = "RealHint доступен только владельцу (Dev-сервер или пилот владельца). Остаётся DeepHint.";
 "settings.hint_provider.save_failed" = "Подсказчик не сохранён. Остаётся прежний выбор.";
-"home.livehint.start_failed.title" = "LiveHint не запустился";
-"home.livehint.pending" = "Предыдущий запуск LiveHint ещё ожидает. Звонок не начат; попробуйте через минуту.";
-"incall.livehint.error" = "Подсказки LiveHint остановлены (%@). Звонок и перевод продолжаются.";
+"home.livehint.start_failed.title" = "%@ не запустился";
+"home.livehint.pending" = "Предыдущий запуск подсказчика ещё ожидает. Звонок не начат; попробуйте через минуту.";
+"incall.livehint.error" = "Подсказки %@ остановлены (%@). Звонок и перевод продолжаются.";
+"settings.hint_provider.realhint_unavailable" = "RealHint сейчас недоступен на сервере. Остаётся DeepHint.";
+"hint_provider.error.eager_disabled" = "Конвейер подсказок выключен на сервере.";
+"hint_provider.error.test_budget" = "Тестовый бюджет подсказок исчерпан.";
+"hint_provider.error.voice_monthly" = "Месячный лимит голоса исчерпан";
+"hint_provider.error.requires_flux" = "Выбран несовместимый экспериментальный распознаватель речи.";

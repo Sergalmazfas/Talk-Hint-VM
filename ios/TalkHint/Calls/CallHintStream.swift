@@ -60,13 +60,31 @@ enum CallHintEvent: Equatable {
 
 /// Additive 018 attribution of a `/ui` hint frame. Legacy DeepHint frames
 /// carry no provider/epoch and decode exactly as before.
+///
+/// 019 (contract v2, shared pipeline) adds the updatable-card identity:
+/// `hintId` + monotonic `hintRevision`, `hintPhase` (streaming/final, never
+/// shown), `englishComplete` and, on invalidation, `retainUntilReplacement`.
 struct HintFrameOrigin: Equatable {
     let provider: String?
     let callSid: String?
     let utteranceId: Int?
     let epoch: Int?
+    var contractVersion: Int? = nil
+    var hintId: String? = nil
+    var hintRevision: Int? = nil
+    var hintPhase: String? = nil
+    /// nil when the frame does not carry the flag (then only `final` proves a
+    /// complete English value — never guessed early).
+    var englishComplete: Bool? = nil
+    var retainUntilReplacement: Bool = false
 
     var isLiveHint: Bool { provider == HintProvider.liveHint.rawValue }
+    /// 019 shared-pipeline frame (DeepHint or RealHint).
+    var isShared: Bool { contractVersion == HintProviderSettings.sharedContractVersion }
+    var isFinalPhase: Bool { hintPhase == "final" }
+    /// The whole English value has been received (RU may still be streaming).
+    var hasCompleteEnglish: Bool { isFinalPhase || englishComplete == true }
+    var knownProvider: HintProvider? { provider.flatMap(HintProvider.init(rawValue:)) }
 
     static func parse(_ obj: [String: Any]) -> HintFrameOrigin {
         func int(_ key: String) -> Int? {
@@ -75,9 +93,28 @@ struct HintFrameOrigin: Equatable {
             guard d.isFinite, d >= 0, d.rounded() == d, d <= 9_007_199_254_740_991 else { return nil }
             return Int(d)
         }
+        func bool(_ key: String) -> Bool? {
+            guard let n = obj[key] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return nil }
+            return n.boolValue
+        }
         let sid = (obj["callSid"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        return HintFrameOrigin(provider: obj["provider"] as? String, callSid: sid,
-                               utteranceId: int("utteranceId"), epoch: int("epoch"))
+        var origin = HintFrameOrigin(provider: obj["provider"] as? String, callSid: sid,
+                                     utteranceId: int("utteranceId"), epoch: int("epoch"))
+        origin.contractVersion = int("contractVersion")
+        origin.hintId = (obj["hintId"] as? String).flatMap { $0.isEmpty || $0.count > 64 ? nil : $0 }
+        origin.hintRevision = int("hintRevision")
+        origin.hintPhase = obj["hintPhase"] as? String
+        origin.englishComplete = bool("englishComplete")
+        origin.retainUntilReplacement = bool("retainUntilReplacement") ?? false
+        return origin
+    }
+
+    /// Complete v2 suggestion identity (anything missing → frame not shown).
+    var isValidSharedSuggestion: Bool {
+        guard isShared, knownProvider != nil, callSid != nil, utteranceId != nil,
+              let epoch, epoch >= 1, hintId != nil, let hintRevision, hintRevision >= 1,
+              hintPhase == "streaming" || hintPhase == "final" else { return false }
+        return true
     }
 
     static func parse(frame text: String) -> HintFrameOrigin? {
@@ -95,6 +132,8 @@ struct HintEpochGate {
     private var latest: [String: Int] = [:]
 
     mutating func admit(_ event: CallHintEvent, origin: HintFrameOrigin?) -> Bool {
+        // 019 v2 frames are ordered by `HintRevisionGate`, never by this 018 gate.
+        if let origin, origin.isShared { return true }
         guard let origin, origin.isLiveHint, let epoch = origin.epoch else {
             if case .hintInvalidated = event { return false } // unattributed lifecycle is ignored
             return true
@@ -113,6 +152,87 @@ struct HintEpochGate {
         default:
             return true
         }
+    }
+}
+
+/// 019: ordering of the updatable shared-pipeline card (contract v2).
+///
+/// Key = active callSid + hintId. A NEW hintId is accepted only with an epoch
+/// not below the known one (and never a hintId that was already replaced);
+/// the CURRENT hintId only with a strictly higher `hintRevision` and an epoch
+/// that no invalidation has moved past. Frames of a finished/other call are
+/// dropped. Everything is decided BEFORE the delegate, ACK or visibility.
+struct HintRevisionGate {
+    enum Verdict: Equatable {
+        /// First frame of a new hintId: replaces the card content in place.
+        case newHint
+        /// Higher revision of the current hintId: updates text in place.
+        case revision
+        /// Accepted `hint_invalidated` (moves the epoch forward).
+        case invalidate
+        case drop
+    }
+
+    /// The call this screen belongs to, when known. Other calls are dropped.
+    var activeCallSid: String?
+    private struct CallState {
+        var epoch = 0
+        var hintId: String?
+        var revision = 0
+        var retired: [String] = []
+        var acked: Set<Int> = []
+    }
+    private var calls: [String: CallState] = [:]
+    private var ended: Set<String> = []
+    private static let retiredCap = 256
+
+    private mutating func state(for sid: String) -> CallState? {
+        if let activeCallSid, sid != activeCallSid { return nil }
+        if ended.contains(sid) { return nil }
+        if calls[sid] == nil {
+            // A different call started on this stream: the previous call is
+            // finished and its late frames must never render again.
+            for old in calls.keys { ended.insert(old) }
+            calls.removeAll()
+            calls[sid] = CallState()
+        }
+        return calls[sid]
+    }
+
+    mutating func admit(_ origin: HintFrameOrigin, invalidation: Bool) -> Verdict {
+        guard origin.isShared, let sid = origin.callSid, let epoch = origin.epoch,
+              var call = state(for: sid) else { return .drop }
+        defer { calls[sid] = call }
+        if invalidation {
+            guard epoch > call.epoch else { return .drop }
+            call.epoch = epoch
+            return .invalidate
+        }
+        guard origin.isValidSharedSuggestion, let id = origin.hintId,
+              let revision = origin.hintRevision else { return .drop }
+        if id == call.hintId {
+            guard epoch >= call.epoch, revision > call.revision else { return .drop }
+            call.revision = revision
+            return .revision
+        }
+        guard epoch >= call.epoch, !call.retired.contains(id) else { return .drop }
+        if let previous = call.hintId {
+            call.retired.append(previous)
+            if call.retired.count > Self.retiredCap { call.retired.removeFirst() }
+        }
+        call.hintId = id
+        call.revision = revision
+        call.epoch = epoch
+        return .newHint
+    }
+
+    /// One `suggestion_ack` per utterance of a call: revisions and replacement
+    /// IDs are never acknowledged as a new suggestion.
+    mutating func shouldAck(callSid: String, utteranceId: Int) -> Bool {
+        guard var call = calls[callSid] else { return false }
+        let inserted = call.acked.insert(utteranceId).inserted
+        calls[callSid] = call
+        return inserted
     }
 }
 
@@ -163,7 +283,19 @@ final class CallHintStream: NSObject {
     func reportCurrentHintVisibility() {
         guard let frame = lastVisibilityFrame else { return }
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        // 019: a revised/replaced card of the same utterance is not a new
+        // display event; each kind is reported once per utterance.
+        let shared = HintFrameOrigin.parse(frame: frame.text).flatMap { $0.isShared ? $0 : nil }
         for kind in delegate?.callHintStream(self, visibleKindsFor: frame.event) ?? [] {
+            if let shared {
+                let key = "\(shared.callSid ?? "")|\(shared.utteranceId ?? -1)|\(kind)"
+                guard !reportedSharedVisibility.contains(key) else { continue }
+                guard let payload = Self.visibilityPayload(forFrame: frame.text, kind: kind, at: Date(), build: build)
+                else { continue }
+                reportedSharedVisibility.insert(key)
+                send(payload)
+                continue
+            }
             if let payload = Self.visibilityPayload(forFrame: frame.text, kind: kind, at: Date(), build: build) {
                 send(payload)
             }
@@ -616,7 +748,27 @@ final class CallHintStream: NSObject {
     /// 018: attribution of the most recently delivered suggestion (nil for
     /// legacy frames). Set on the main queue right before the delegate call.
     private(set) var lastSuggestionOrigin: HintFrameOrigin?
+    /// 019: how the shared-pipeline gate classified the last delivered
+    /// suggestion (nil for legacy/018 frames).
+    private(set) var lastSuggestionVerdict: HintRevisionGate.Verdict?
     private var epochGate = HintEpochGate()
+    private var revisionGate = HintRevisionGate()
+    private var reportedSharedVisibility: Set<String> = []
+
+    /// 019: the call this stream serves, when known. v2 frames of any other
+    /// call are dropped before render/ACK. Set once by the call screen.
+    var activeCallSid: String? {
+        get { revisionGate.activeCallSid }
+        set { revisionGate.activeCallSid = newValue.flatMap { $0.isEmpty ? nil : $0 } }
+    }
+
+    /// 019: sends one validated `hint_device_timing` (built only by
+    /// `HintPhaseTimingRecorder` from two real phone-clock instants).
+    @discardableResult
+    func sendHintDeviceTiming(_ payload: [String: Any]) -> Bool {
+        guard HintPhaseTimingRecorder.isValidPayload(payload) else { return false }
+        return send(payload)
+    }
 
     private func handle(text: String) {
         guard let event = CallHintStream.decode(text) else { return }
@@ -628,14 +780,36 @@ final class CallHintStream: NSObject {
             case .hintInvalidated(let marker): origin = marker
             default: break
             }
-            // A stale (lower-epoch) LiveHint card is never shown, acked or
-            // reported visible; a stale invalidation never hides a newer card.
-            guard self.epochGate.admit(event, origin: origin) else { return }
-            if case .suggestion = event { self.lastSuggestionOrigin = origin }
+            var verdict: HintRevisionGate.Verdict?
+            if let shared = origin, shared.isShared {
+                // 019: stale epoch / repeated revision / replaced ID / other
+                // call → dropped before render, ACK and visibility.
+                var isInvalidation = false
+                if case .hintInvalidated = event { isInvalidation = true }
+                let decided = self.revisionGate.admit(shared, invalidation: isInvalidation)
+                guard decided != .drop else { return }
+                verdict = decided
+            } else {
+                // A stale (lower-epoch) LiveHint card is never shown, acked or
+                // reported visible; a stale invalidation never hides a newer card.
+                guard self.epochGate.admit(event, origin: origin) else { return }
+            }
+            if case .suggestion = event {
+                self.lastSuggestionOrigin = origin
+                self.lastSuggestionVerdict = verdict
+            }
             self.delegate?.callHintStream(self, didReceive: event)
             // ACK means delegate update completed, not proof of physical display.
+            // 019: once per utterance, never per revision/replacement.
             if let ack = CallHintStream.suggestionAckPayload(forFrame: text) {
-                self.send(ack)
+                if let shared = origin, shared.isShared {
+                    if let sid = shared.callSid, let utterance = shared.utteranceId,
+                       self.revisionGate.shouldAck(callSid: sid, utteranceId: utterance) {
+                        self.send(ack)
+                    }
+                } else {
+                    self.send(ack)
+                }
             }
             // Diagnostic only, no UI mutation. Missing frame IDs/hidden views
             // produce no event, never a fabricated successful display.
@@ -674,6 +848,11 @@ final class CallHintStream: NSObject {
                 isFinal: (obj["isFinal"] as? Bool) ?? false
             )
         case "suggestion":
+            // 019: a frame that declares a contract version is either a valid
+            // v2 shared-pipeline card or not shown at all (unknown version,
+            // unknown provider, incomplete identity). 018/legacy frames carry
+            // no contractVersion and keep their exact old behavior below.
+            if obj["contractVersion"] != nil { return decodeSharedSuggestion(obj) }
             let isLiveHint = (obj["provider"] as? String) == HintProvider.liveHint.rawValue
             // Parse CHOICE options (additive v2.1 field). Only accepted when
             // the server sends at least 2 valid entries — a single option
@@ -703,11 +882,19 @@ final class CallHintStream: NSObject {
             return .suggestion(en: en, translation: nonEmpty(obj["translation"]), options: options)
         case "hint_invalidated":
             let origin = HintFrameOrigin.parse(obj)
-            guard origin.isLiveHint, origin.callSid != nil, origin.epoch != nil else { return nil }
+            guard origin.callSid != nil, origin.epoch != nil else { return nil }
+            if obj["contractVersion"] != nil {
+                // 019: either provider of the shared pipeline, v2 only.
+                guard origin.isShared, origin.knownProvider != nil else { return nil }
+                return .hintInvalidated(origin)
+            }
+            guard origin.isLiveHint else { return nil }
             return .hintInvalidated(origin)
         case "hint_provider_error":
             guard let code = nonEmpty(obj["code"]) else { return nil }
-            return .hintProviderError(provider: nonEmpty(obj["provider"]) ?? HintProvider.liveHint.rawValue,
+            // 019: the server may omit `provider`; it stays empty and the
+            // screen names the engine the owner actually selected.
+            return .hintProviderError(provider: nonEmpty(obj["provider"]).map { String($0.prefix(32)) } ?? "",
                                       callSid: nonEmpty(obj["callSid"]), code: String(code.prefix(64)))
         case "fast_phrase":
             guard let body = obj["text"] as? String, !body.isEmpty else { return nil }
@@ -740,6 +927,32 @@ final class CallHintStream: NSObject {
         default:
             return nil
         }
+    }
+
+    /// 019 contract-v2 `suggestion` (still `type:"suggestion"`). Same card
+    /// shapes as before: SAY → plain text; CHOICE → exactly two options with
+    /// the compatible `en` string. Empty RU during streaming is normal and is
+    /// simply not shown (no placeholder text). `hintPhase`, `model` and
+    /// `sourceTurnIndex` are service fields and never reach the screen.
+    private static func decodeSharedSuggestion(_ obj: [String: Any]) -> CallHintEvent? {
+        let origin = HintFrameOrigin.parse(obj)
+        guard origin.isValidSharedSuggestion else { return nil }
+        let hintType = (obj["hintType"] as? String) ?? (obj["hint_type"] as? String)
+        var options: [ChoiceOption]?
+        if hintType == "CHOICE" {
+            guard let raw = obj["options"] as? [[String: Any]], raw.count == 2 else { return nil }
+            let parsed: [ChoiceOption] = raw.compactMap { o in
+                guard let oEn = o["en"] as? String, !oEn.isEmpty else { return nil }
+                return ChoiceOption(label: (o["label"] as? String) ?? "", en: oEn,
+                                    translation: (o["translation"] as? String) ?? "")
+            }
+            guard parsed.count == 2 else { return nil }
+            options = parsed
+        }
+        var en = (obj["en"] as? String) ?? ""
+        if en.isEmpty, let options { en = options.map(\.en).joined(separator: " / ") }
+        guard !en.isEmpty else { return nil }
+        return .suggestion(en: en, translation: nonEmpty(obj["translation"]), options: options)
     }
 
     private static func nonEmpty(_ value: Any?) -> String? {

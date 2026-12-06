@@ -73,3 +73,124 @@ struct HintDeviceTimingRecorder {
                 "cardVisibleMonoMs": cardVisibleMonoMs, "clockId": clock.clockId]
     }
 }
+
+/// 019: phases of one updatable card that may be timed. No other values exist.
+enum HintVisiblePhase: String, CaseIterable {
+    case firstWords = "first_words"
+    case englishComplete = "english_complete"
+    case final
+
+    /// Phases a rendered revision proves. `english_complete` needs the
+    /// explicit `englishComplete:true` flag or the final frame — never guessed.
+    static func proven(by origin: HintFrameOrigin) -> [HintVisiblePhase] {
+        var phases: [HintVisiblePhase] = [.firstWords]
+        if origin.hasCompleteEnglish { phases.append(.englishComplete) }
+        if origin.isFinalPhase { phases.append(.final) }
+        return phases
+    }
+}
+
+/// 019: `hint_device_timing` v2 — ONE monotonic phone clock for "end of the
+/// really heard remote speech" → card phase rendered on screen.
+///
+/// The render side is real: the call screen reports the moment the actual
+/// current revision was committed to the screen (`cardRendered`). The speech
+/// end side comes only from `GuestSpeechEndSource`; it may become known
+/// after the render, so marks wait in `pending` until `flush()` finds it.
+/// Production uses `UnavailableGuestSpeechEnd` (Twilio `DefaultAudioDevice`
+/// has no remote-audio hook), so NO payload is ever produced there. Final
+/// STT, server time, ACK or WebSocket arrival are never substituted.
+/// A negative delta is valid (card was visible before the speech ended).
+struct HintPhaseTimingRecorder {
+    static let maxAbsDeltaMs: Int64 = 60_000
+    static let maxMarksPerCall = 600
+    static let payloadKeys: Set<String> = [
+        "type", "contractVersion", "callSid", "provider", "utteranceId", "hintId", "epoch",
+        "hintRevision", "visiblePhase", "speechEndMonoMs", "cardVisibleMonoMs", "clockId",
+    ]
+
+    struct Mark: Equatable {
+        let callSid: String
+        let provider: HintProvider
+        let utteranceId: Int
+        let hintId: String
+        let epoch: Int
+        let hintRevision: Int
+        let phase: HintVisiblePhase
+        let cardVisibleMonoMs: Int64
+    }
+
+    let clock: HintMonotonicClock
+    let source: GuestSpeechEndSource
+    private var marked: Set<String> = []
+    private var perCall: [String: Int] = [:]
+    private(set) var pending: [Mark] = []
+
+    init(clock: HintMonotonicClock = .shared, source: GuestSpeechEndSource = UnavailableGuestSpeechEnd()) {
+        self.clock = clock
+        self.source = source
+    }
+
+    /// Render hook: `origin`'s revision is the current card and was really
+    /// committed to the screen at `cardVisibleMonoMs` (this clock). Each
+    /// hintId + phase is marked once (its first real render).
+    mutating func cardRendered(origin: HintFrameOrigin, phases: [HintVisiblePhase],
+                               cardVisibleMonoMs: Int64) -> [[String: Any]] {
+        guard origin.isValidSharedSuggestion, let sid = origin.callSid, let provider = origin.knownProvider,
+              let utterance = origin.utteranceId, utterance > 0, let hintId = origin.hintId,
+              let epoch = origin.epoch, let revision = origin.hintRevision else { return [] }
+        for phase in phases {
+            let key = "\(sid)|\(hintId)|\(phase.rawValue)"
+            guard (perCall[sid] ?? 0) < Self.maxMarksPerCall, marked.insert(key).inserted else { continue }
+            perCall[sid, default: 0] += 1
+            pending.append(Mark(callSid: sid, provider: provider, utteranceId: utterance, hintId: hintId,
+                                epoch: epoch, hintRevision: revision, phase: phase,
+                                cardVisibleMonoMs: cardVisibleMonoMs))
+        }
+        return flush()
+    }
+
+    /// Re-checks pending marks (call when a speech-end hook reports late).
+    mutating func flush() -> [[String: Any]] {
+        var ready: [[String: Any]] = []
+        var waiting: [Mark] = []
+        for mark in pending {
+            guard let end = source.speechEndMonoMs(callSid: mark.callSid, provider: mark.provider,
+                                                   utteranceId: mark.utteranceId) else {
+                waiting.append(mark)
+                continue
+            }
+            let payload: [String: Any] = [
+                "type": "hint_device_timing", "contractVersion": 2, "callSid": mark.callSid,
+                "provider": mark.provider.rawValue, "utteranceId": mark.utteranceId, "hintId": mark.hintId,
+                "epoch": mark.epoch, "hintRevision": mark.hintRevision, "visiblePhase": mark.phase.rawValue,
+                "speechEndMonoMs": end, "cardVisibleMonoMs": mark.cardVisibleMonoMs, "clockId": clock.clockId,
+            ]
+            if Self.isValidPayload(payload) { ready.append(payload) }
+        }
+        pending = Array(waiting.suffix(Self.maxMarksPerCall))
+        return ready
+    }
+
+    /// Strict shape of the outgoing frame (also re-checked by the stream).
+    static func isValidPayload(_ payload: [String: Any]) -> Bool {
+        func int(_ key: String) -> Int64? {
+            guard let n = payload[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+            let d = n.doubleValue
+            guard d.isFinite, d.rounded() == d else { return nil }
+            return n.int64Value
+        }
+        guard Set(payload.keys) == payloadKeys,
+              payload["type"] as? String == "hint_device_timing", int("contractVersion") == 2,
+              let sid = payload["callSid"] as? String, !sid.isEmpty,
+              (payload["provider"] as? String).flatMap(HintProvider.init(rawValue:)) != nil,
+              let utterance = int("utteranceId"), utterance > 0,
+              let hintId = payload["hintId"] as? String, !hintId.isEmpty,
+              let epoch = int("epoch"), epoch > 0, let revision = int("hintRevision"), revision > 0,
+              (payload["visiblePhase"] as? String).flatMap(HintVisiblePhase.init(rawValue:)) != nil,
+              let end = int("speechEndMonoMs"), end >= 0,
+              let visible = int("cardVisibleMonoMs"), visible >= 0,
+              let clockId = payload["clockId"] as? String, !clockId.isEmpty else { return false }
+        return abs(visible - end) <= maxAbsDeltaMs
+    }
+}

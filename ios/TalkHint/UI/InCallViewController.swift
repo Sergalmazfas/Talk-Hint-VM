@@ -35,6 +35,18 @@ final class InCallViewController: UIViewController {
     /// 018: attribution of the LiveHint card currently in the bottom slot.
     private var liveHintCardOrigin: HintFrameOrigin?
     private var shownHintProviderErrors: Set<String> = []
+    /// 019: identity of the shared-pipeline (v2) revision currently in the
+    /// card. A new hintId replaces the content of the SAME card; revisions
+    /// update it in place. `sharedHintSuperseded` is the service-only mark set
+    /// by `hint_invalidated` (retainUntilReplacement): nothing on screen
+    /// changes, the revision is just no longer actual for timing/visibility.
+    private(set) var sharedHintOrigin: HintFrameOrigin?
+    private(set) var sharedHintSuperseded = false
+    /// 019: phone monotonic render timing. Production source of the remote
+    /// speech end is unavailable → no payload is ever sent (see result 019).
+    var hintTimingRecorder = HintPhaseTimingRecorder()
+    /// Test seam: called with every real render mark (origin + mono ms).
+    var onHintRendered: ((HintFrameOrigin, Int64) -> Void)?
     /// Vertical stack of tappable pill buttons shown for CHOICE-type hints;
     /// hidden for every other hint type.
     private let choiceButtonsStack = UIStackView()
@@ -76,6 +88,10 @@ final class InCallViewController: UIViewController {
         self.usesPreparedGoal = usesPreparedGoal
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
+        // 019: the active call is the one whose v2 frames arrive on this
+        // per-call stream; a frame of another callSid ends the previous one
+        // (HintRevisionGate). The Twilio SDK leg SID is NOT pinned here: it
+        // may differ from the media-stream leg the server reports.
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -941,7 +957,11 @@ final class InCallViewController: UIViewController {
     /// Show or replace the pinned suggestion banner with the latest suggestion.
     /// When `options` contains ≥ 2 entries the banner renders CHOICE pill
     /// buttons instead of plain text; the primary label is hidden in that mode.
-    private func showSuggestion(en: String, translation: String?, options: [ChoiceOption]?) {
+    /// `inPlace` (019): a revision of the card already on screen — the text is
+    /// updated where it is, existing CHOICE buttons are reused and the scroll
+    /// position is kept (no re-creation, no jump, no repeated appearance).
+    private func showSuggestion(en: String, translation: String?, options: [ChoiceOption]?,
+                                inPlace: Bool = false) {
         hasHintTranslation = !(translation ?? "").isEmpty ||
             (options?.contains { !$0.translation.isEmpty } ?? false)
         // CHOICE path: hide the plain-text label and show tappable pill buttons.
@@ -949,11 +969,20 @@ final class InCallViewController: UIViewController {
             suggestionPrimaryLabel.isHidden = true
             suggestionSecondaryLabel.isHidden = true
 
-            // Remove any buttons from the previous CHOICE hint.
-            choiceButtonsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for (index, option) in options.enumerated() {
-                let btn = buildChoiceButton(option: option, isPrimary: index == 0)
-                choiceButtonsStack.addArrangedSubview(btn)
+            let existing = choiceButtonsStack.arrangedSubviews.compactMap { $0 as? HintChoiceButton }
+            if !choiceButtonsStack.isHidden, existing.count == options.count,
+               existing.count == choiceButtonsStack.arrangedSubviews.count {
+                // Same card, same layout: update the pills' text in place.
+                for (button, option) in zip(existing, options) {
+                    button.update(english: option.en, translation: option.translation)
+                }
+            } else {
+                // Remove any buttons from the previous CHOICE hint.
+                choiceButtonsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                for (index, option) in options.enumerated() {
+                    let btn = buildChoiceButton(option: option, isPrimary: index == 0)
+                    choiceButtonsStack.addArrangedSubview(btn)
+                }
             }
             choiceButtonsStack.isHidden = false
         } else {
@@ -972,11 +1001,46 @@ final class InCallViewController: UIViewController {
         }
         suggestionBanner.isHidden = false
         updateHintTranslation()
+        if inPlace {
+            view.layoutIfNeeded()
+            return
+        }
         // A new hint starts at its first line, never at the previous CHOICE's
         // scroll position. Stop any old scrolling animation before replacement.
         suggestionBanner.setContentOffset(.zero, animated: false)
         view.layoutIfNeeded()
         suggestionBanner.setContentOffset(.zero, animated: false)
+    }
+
+    /// 019 render hook. Runs when the Core Animation transaction carrying this
+    /// revision's text has been committed (i.e. handed to the render server),
+    /// on the phone monotonic clock. Only the still-current, not superseded
+    /// revision that is really visible is marked — never ACK/WebSocket time.
+    private func scheduleSharedRenderMark(for origin: HintFrameOrigin) {
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, let current = self.sharedHintOrigin, !self.sharedHintSuperseded,
+                  current.hintId == origin.hintId, current.hintRevision == origin.hintRevision,
+                  self.isSharedCardVisible() else { return }
+            let now = self.hintTimingRecorder.clock.nowMs()
+            self.onHintRendered?(origin, now)
+            let payloads = self.hintTimingRecorder.cardRendered(
+                origin: origin, phases: HintVisiblePhase.proven(by: origin), cardVisibleMonoMs: now)
+            for payload in payloads { self.stream.sendHintDeviceTiming(payload) }
+        }
+    }
+
+    /// A speech-end source reports AFTER the render: retry the waiting marks.
+    /// (No production source exists yet — see `UnavailableGuestSpeechEnd`.)
+    func guestSpeechEndDidUpdate() {
+        for payload in hintTimingRecorder.flush() { stream.sendHintDeviceTiming(payload) }
+    }
+
+    private func isSharedCardVisible() -> Bool {
+        guard isViewLoaded, view.window != nil, !suggestionBanner.isHidden else { return false }
+        if !choiceButtonsStack.isHidden {
+            return choiceButtonsStack.arrangedSubviews.contains { HintVisibility.isVisible($0) }
+        }
+        return HintVisibility.isVisible(suggestionPrimaryLabel)
     }
 
     @objc private func toggleHintTranslation() {
@@ -1076,8 +1140,30 @@ extension InCallViewController: CallHintStreamDelegate {
         case .suggestion(let en, let translation, let options):
             localOpeningVisible = false
             let origin = stream.lastSuggestionOrigin
+            if let origin, origin.isShared {
+                // 019: same card; a revision of the current hintId updates in
+                // place, a new hintId replaces the content (no new card, no
+                // re-appearance, no sound — hints are never voiced).
+                let inPlace = stream.lastSuggestionVerdict == .revision &&
+                    sharedHintOrigin?.hintId == origin.hintId && !suggestionBanner.isHidden
+                liveHintCardOrigin = nil
+                sharedHintOrigin = origin
+                sharedHintSuperseded = false
+                showSuggestion(en: en, translation: translation, options: options, inPlace: inPlace)
+                scheduleSharedRenderMark(for: origin)
+                return
+            }
+            sharedHintOrigin = nil
             liveHintCardOrigin = (origin?.isLiveHint == true && origin?.epoch != nil) ? origin : nil
             showSuggestion(en: en, translation: translation, options: options)
+        case .hintInvalidated(let marker) where marker.isShared:
+            // 019 retainUntilReplacement: the previous revision stays on screen
+            // unchanged (no hide/flash, no label); it is only marked as no
+            // longer actual. The next card replaces the text in place.
+            guard let card = sharedHintOrigin, let cardEpoch = card.epoch,
+                  let newEpoch = marker.epoch, cardEpoch < newEpoch,
+                  card.callSid == marker.callSid else { return }
+            sharedHintSuperseded = true
         case .hintInvalidated(let marker):
             // Only the stale LiveHint card of THIS call leaves the existing
             // slot; DeepHint cards, the opening and the layout are untouched.
@@ -1086,16 +1172,20 @@ extension InCallViewController: CallHintStreamDelegate {
                   card.callSid == nil || card.callSid == marker.callSid else { return }
             liveHintCardOrigin = nil
             suggestionBanner.isHidden = true
-        case .hintProviderError(_, _, let code):
-            // One notice per code per call; the call itself is never ended.
+        case .hintProviderError(let provider, _, let code):
+            // One notice per code per call; the call, captions and translation
+            // are never ended and no other engine is switched on.
             guard shownHintProviderErrors.insert(code).inserted else { return }
+            let name = (HintProvider(rawValue: provider) ?? SessionStore.shared.confirmedHintProvider).displayName
             appendCard(title: NSLocalizedString("common.error", comment: ""), titleColor: .systemRed,
-                       primary: String(format: NSLocalizedString("incall.livehint.error", comment: ""), code),
-                       secondary: nil, background: UIColor.systemRed.withAlphaComponent(0.10),
+                       primary: String(format: NSLocalizedString("incall.livehint.error", comment: ""), name, code),
+                       secondary: HintProviderError.inCallDescription(code: code),
+                       background: UIColor.systemRed.withAlphaComponent(0.10),
                        testIdSuffix: "hint-provider-error")
         case .fastPhrase(let text, let translation):
             localOpeningVisible = false
             liveHintCardOrigin = nil
+            sharedHintOrigin = nil
             showSuggestion(en: text, translation: translation, options: nil)
         case .aiResponse(let text, let isError):
             appendCard(title: isError ? NSLocalizedString("common.error", comment: "") : NSLocalizedString("incall.card.assistant", comment: ""),

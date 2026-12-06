@@ -43,9 +43,9 @@ final class SettingsViewController: UITableViewController {
     private var liveHintsEnabled = true
     private var translationEnabled = true
 
-    /// 018: "Hint engine: DeepHint / LiveHint". The displayed choice is always
-    /// the last server-confirmed value; a pending or failed save never shows
-    /// LiveHint as enabled.
+    /// 018/019: "Hint engine: DeepHint / RealHint" (wire id `liveHint`). The
+    /// displayed choice is always the last server-confirmed value; a pending or
+    /// failed save never shows RealHint as enabled. DeepHint is the default.
     private(set) var hintProviderSettings: HintProviderSettings?
     private(set) var hintProviderLoadError: HintProviderError?
     private(set) var isSavingHintProvider = false
@@ -86,17 +86,31 @@ final class SettingsViewController: UITableViewController {
             let settings = try await api.hintProviderSettings()
             hintProviderSettings = settings
             hintProviderLoadError = nil
-            SessionStore.shared.confirmedHintProvider = settings.effectiveProvider
+            SessionStore.shared.confirmedHintLaunchPlan = settings.launchPlan
         } catch {
             let failure = HintProviderError.from(error)
             hintProviderLoadError = failure
-            // Owner-only / Dev-only / old server: LiveHint is never active here.
-            if [.ownerOnly, .devOnly, .signInRequired].contains(failure) {
+            // Owner-only / Dev-only / old server: only legacy DeepHint here.
+            if [.ownerOnly, .devOnly, .contractRequired, .signInRequired].contains(failure) {
                 hintProviderSettings = nil
-                SessionStore.shared.confirmedHintProvider = .deepHint
+                SessionStore.shared.confirmedHintLaunchPlan = .legacyDeepHint
             }
         }
         reloadFeatures()
+    }
+
+    /// Plan after the server stored `provider` (200 only).
+    private func plan(afterStoring provider: HintProvider) -> HintLaunchPlan {
+        guard let settings = hintProviderSettings else { return .legacyDeepHint }
+        if settings.isSharedContract {
+            if provider == .liveHint { return HintLaunchPlan(provider: .liveHint, contractVersion: 2) }
+            return settings.sharedHintAvailable ? HintLaunchPlan(provider: .deepHint, contractVersion: 2)
+                                                : .legacyDeepHint
+        }
+        if provider == .liveHint, settings.isSupportedContract {
+            return HintLaunchPlan(provider: .liveHint, contractVersion: 1)
+        }
+        return .legacyDeepHint
     }
 
     /// Shared by the segmented control and hosted UIKit tests.
@@ -110,16 +124,18 @@ final class SettingsViewController: UITableViewController {
         isSavingHintProvider = true
         reloadFeatures()
         do {
-            let stored = try await api.setHintProvider(provider)
-            let supported = hintProviderSettings?.isSupportedContract == true
-            SessionStore.shared.confirmedHintProvider = stored == .liveHint && supported ? .liveHint : .deepHint
+            let contract = hintProviderSettings?.isSharedContract == true
+                ? HintProviderSettings.sharedContractVersion : nil
+            let stored = try await api.setHintProvider(provider, contractVersion: contract)
+            SessionStore.shared.confirmedHintLaunchPlan = plan(afterStoring: stored)
             isSavingHintProvider = false
             reloadFeatures()
         } catch {
             let failure = HintProviderError.from(error)
-            if [.validationFailed, .ownerOnly, .devOnly].contains(failure) {
+            if [.validationFailed, .ownerOnly, .devOnly, .contractRequired].contains(failure) {
                 // The server kept (or forces) DeepHint for this owner.
-                SessionStore.shared.confirmedHintProvider = .deepHint
+                SessionStore.shared.confirmedHintLaunchPlan = failure == .validationFailed
+                    ? plan(afterStoring: .deepHint) : .legacyDeepHint
             }
             isSavingHintProvider = false
             reloadFeatures()
@@ -163,11 +179,14 @@ final class SettingsViewController: UITableViewController {
     var hintProviderNote: String? {
         if let settings = hintProviderSettings {
             if settings.canActivateLiveHint || SessionStore.shared.confirmedHintProvider == .liveHint { return nil }
+            if settings.isSharedContract {
+                return NSLocalizedString("settings.hint_provider.realhint_unavailable", comment: "")
+            }
             return settings.isSupportedContract
                 ? NSLocalizedString("settings.hint_provider.unavailable", comment: "")
                 : NSLocalizedString("settings.hint_provider.dev_only", comment: "")
         }
-        if let error = hintProviderLoadError, [.ownerOnly, .devOnly].contains(error) {
+        if let error = hintProviderLoadError, [.ownerOnly, .devOnly, .contractRequired].contains(error) {
             return NSLocalizedString("settings.hint_provider.dev_only", comment: "")
         }
         return nil
