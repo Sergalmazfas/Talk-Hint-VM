@@ -10,6 +10,7 @@ import { computeHintUsage, type OwnerTurn } from "../hintUsage";
 import { SharedHintSession } from "../hintEager/controller";
 import { eagerAllowed, eagerStart, EAGER_HOLD, production } from "../hintEager/policy";
 import { EagerTestBudget } from "../hintEager/budget";
+import { hintUsageSnapshots } from "../hintEager/usage";
 import { MonthlyVoiceBudget } from "../chat/voiceMonthly";
 
 const pending = new Map<string, { provider: HintProvider; requestId: string; expires: number; contractVersion?: number }>();
@@ -94,7 +95,7 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
     const persist = async () => {
     // Capture independent source/usage evidence, never overwrite DeepHint latency.
     const events = bound.session?.events.slice() ?? [];
-    const hints = events.filter(e => e.stage === "card_sent").map(e => ({
+    const hints = bound.session instanceof SharedHintSession ? hintUsageSnapshots(events) : events.filter(e => e.stage === "card_sent").map(e => ({
       utteranceId: e.utteranceId as number, text: e.text as string, sentAt: e.at as number, outcome: "sent" as const,
     }));
     if (production() && bound.session instanceof SharedHintSession && pool) {
@@ -114,6 +115,8 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
         basis: bound.session instanceof SharedHintSession ? "flux_shared_not_phone_clock" : "server_energy_endpoint_estimate_not_phone_clock",
         usage: production() ? "voiceMonthly" : "see_dev_series_ledger",
         hintUsage: computeHintUsage(hints, ownerTurns),
+        ...(bound.session instanceof SharedHintSession ? { hintSnapshots: hints,
+          usageBasis: "one_card_per_hintId_text_overlap_NOT_proof_of_phone_display" } : {}),
         usedBasis: "speech_similarity_not_proof_read_or_use" },
     }).catch(() => {});
     };

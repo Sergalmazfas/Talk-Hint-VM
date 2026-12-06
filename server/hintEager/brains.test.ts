@@ -8,7 +8,8 @@ vi.mock("ws", () => ({ default: class extends EventEmitter {
     const e = JSON.parse(raw); state.sent.push(e);
     const reply = (x: any) => queueMicrotask(() => this.emit("message", Buffer.from(JSON.stringify(x))));
     if (e.type === "session.update") reply({ type: "session.updated", session: {
-      model: state.mode === "wrongModel" ? "other" : "gpt-realtime-2.1", output_modalities: ["text"] } });
+      model: state.mode === "wrongModel" ? "other" : "gpt-realtime-2.1", output_modalities: ["text"],
+      reasoning: { effort: "minimal" } } });
     if (e.type === "response.create") {
       reply({ type: "response.created", response: { id: "response-1" } });
       if (state.mode === "wait") return;
@@ -23,7 +24,7 @@ vi.mock("ws", () => ({ default: class extends EventEmitter {
   close() { this.readyState = 3; this.emit("close"); }
   terminate() { this.close(); }
 } }));
-import { realtimeBrain, terraBrain } from "./brains";
+import { realtimeBrain, terraBrain, brainFor } from "./brains";
 afterEach(() => { state.mode = "normal"; state.sent.length = 0; vi.unstubAllGlobals(); });
 it("Realtime uses only text, real response IDs and real usage; never sends audio", async () => {
   const delta = vi.fn(), c = new AbortController();
@@ -39,6 +40,15 @@ it("Realtime rejects wrong model echo without a paid response", async () => {
   const result = await realtimeBrain({ system: "", text: "", signal: new AbortController().signal, delta: vi.fn() });
   expect(result.charge).toMatchObject({ microUsd: 0, estimated: false });
   expect(state.sent.some(e => e.type === "response.create")).toBe(false);
+});
+it("a warm handshake creates NO paid response or audio before the reserved request", async () => {
+  const b = brainFor("liveHint"); b.prepare!();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  expect(state.sent.some(e => e.type === "response.create")).toBe(false);
+  const result = await b({ system: "same", text: "guest", signal: new AbortController().signal, delta: vi.fn() });
+  expect(result.raw).toBe("OK");
+  expect(state.sent.filter(e => e.type === "response.create")).toHaveLength(1);
+  b.close!();
 });
 it("Realtime cancellation asks provider to stop and retains cancelled usage", async () => {
   state.mode = "wait"; const c = new AbortController();
@@ -56,7 +66,7 @@ it("Terra streams content and charges actual usage including cancellation-indepe
   ].join("\n")));
   vi.stubGlobal("fetch", fetchMock);
   const result = await terraBrain({ system: "common", text: "guest", signal: new AbortController().signal, delta: vi.fn() });
-  expect(result).toMatchObject({ raw: "OK", completed: true, charge: { microUsd: 44, estimated: false } });
+  expect(result).toMatchObject({ raw: "OK", completed: true, charge: { microUsd: 49, estimated: false } });
   const body = JSON.parse((fetchMock.mock.calls[0] as any)[1].body);
   expect(body.model).toBe("gpt-5.6-terra"); expect(body.stream).toBe(true);
   expect(body.reasoning_effort).toBe("none");

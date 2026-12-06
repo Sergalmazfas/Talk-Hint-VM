@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { parseHintCard, type HintProvider } from "../liveHint/policy";
 import { normalizeSuggestion } from "../hintShape";
+import { SuggestionDedupGuard } from "../hintDedup";
 import { brainFor, type Brain } from "./brains";
 import type { Charge } from "./budget";
-import { changedMeaning, clearMeaning, eagerPrompt, key, models } from "./policy";
+import { changedMeaning, clearMeaning, eagerPrompt, key, models, ownerDataQuestion } from "./policy";
 
 type Deps = { context: () => string; emit: (e: any) => void; reserve: (id: string) => Promise<void>;
   settle: (id: string, c: Charge) => Promise<void>; translateEnabled?: () => boolean;
@@ -29,6 +30,8 @@ export class SharedHintSession {
   private lastLaunch = -Infinity;
   private unanswered = new Set<string>();
   private spokenSinceHint = false;
+  private ownerQuestions: string[] = [];
+  private dedup = new SuggestionDedupGuard({ maxExemptionsPerQuestion: 0 });
   private checkUsed = false;
   private lastDisplay = "";
   private readonly brain: Brain;
@@ -36,15 +39,24 @@ export class SharedHintSession {
   private queued?: { text: string; final: boolean };
   constructor(readonly callSid: string, readonly provider: HintProvider, private deps: Deps) {
     this.brain = deps.brain ?? brainFor(provider);
+    this.brain.prepare?.();
   }
   private now() { return this.deps.now?.() ?? Date.now(); }
-  private audit(e: any) { const row = { at: this.now(), provider: this.provider, ...e };
-    this.events.push(row); if (this.events.length > 1200) this.events.shift(); }
+  private audit(e: any) {
+    if (e.stage === "flux" && e.event === "Update") return; // not 12+ log entries/second
+    const row = { at: this.now(), provider: this.provider, ...e };
+    this.events.push(row);
+    if (this.events.length > 5000) {
+      const firstFlux = this.events.findIndex(e => e.stage === "flux");
+      this.events.splice(firstFlux < 0 ? 0 : firstFlux, 1); // keep receipts/revisions on long calls
+    }
+  }
   append(_audio: Buffer) { /* Deliberately NO audio fork: shared Flux text only. */ }
   ownerText(text: string) {
     if (!key(text)) return;
     // Actual speech, not displaying/ACK-ing a hint, arms the reply boundary.
     this.spokenSinceHint = true;
+    if (text.includes("?")) { this.ownerQuestions.push(text); this.ownerQuestions = this.ownerQuestions.slice(-12); }
     this.audit({ stage: "owner_spoke" });
   }
   flux(event: string, text: string, turnIndex?: number) {
@@ -56,6 +68,7 @@ export class SharedHintSession {
     // Flux emits empty Updates carrying the NEXT turn_index during silence.
     // Those are NOT a new guest utterance and must not cancel a valid response.
     if (event !== "StartOfTurn" && !text.trim()) return;
+    this.brain.prepare?.();
     const nextTurn = Number.isInteger(turnIndex) ? turnIndex! : this.turn;
     if (event === "StartOfTurn" || nextTurn !== this.turn) {
       if (nextTurn === this.turn && event !== "StartOfTurn") return;
@@ -97,7 +110,16 @@ export class SharedHintSession {
       epoch: this.epoch, utteranceId: this.utteranceId, retainUntilReplacement: true, contractVersion: 2 });
   }
   private options(raw: string, final: boolean) {
-    if (final) return parseHintCard(raw).options;
+    if (final) {
+      // Exact structural envelopes observed in paid synthetic traces, not JSON
+      // extraction from prose or content repair. Both brains use this parser.
+      let text = raw.trim();
+      if (text.startsWith("```json\n") && text.endsWith("\n```")) text = text.slice(8, -4).trim();
+      else if (text.startsWith('["options":[') && text.endsWith("}")) text = "{" + text.slice(1);
+      else if (text.startsWith('"options":[') && text.endsWith("]")) text = "{" + text + "}";
+      else if (text.startsWith('"{\"options":[') && text.endsWith('"}')) text = text.slice(1, -2);
+      return parseHintCard(text).options;
+    }
     const options: { en: string; translation: string }[] = [];
     const rx = /"en"\s*:\s*"((?:[^"\\]|\\.)*)("?)/g;
     let match;
@@ -117,11 +139,28 @@ export class SharedHintSession {
       this.audit({ stage: "card_rejected", reason: "schema", attemptId: job.id }); return;
     }
     if (!options.length) return;
+    if (ownerDataQuestion(job.text)) {
+      const englishClosed = final || options.every(o => job.raw.includes(JSON.stringify(o.en)));
+      if (!englishClosed) return; // don't expose a role-reversed prefix
+      if (options.some(o => /\b(address|location|name|number|city|phone|truck|status)\b/i.test(o.en) &&
+        (/^(please\s+)?(repeat|spell|share|provide|tell|confirm|give)\b/i.test(o.en) ||
+          /\b(can|could|would|will)\s+you\b/i.test(o.en) || /\?/.test(o.en)))) {
+        this.audit({ stage: "card_rejected", reason: "owner_data_role_reversed", attemptId: job.id });
+        return;
+      }
+    }
     for (const o of options) {
       const k = key(o.en), check = /\blet me (check|verify|confirm) that\b/i.test(o.en);
       const duplicate = job.blockedHints.some(h => h === k || (!final && h.startsWith(k)));
+      // Existing Hint near-duplicate/self-overlap policy, shared by both brains.
+      // Never consume exemptions on stream prefixes or exempt a repeated guest
+      // question from the owner's explicit "no repeats while unanswered" rule.
+      const closed = final || job.raw.includes(JSON.stringify(o.en));
+      const nearDuplicate = closed && this.dedup.evaluate({ suggestionText: o.en,
+        guestText: this.latest, recentSuggestions: job.blockedHints,
+        recentOwnerUtterances: this.ownerQuestions }).action === "drop";
       const reusedCheck = !job.checkAllowed && (check || "let me check that".startsWith(k));
-      if (duplicate || reusedCheck) {
+      if (duplicate || nearDuplicate || reusedCheck) {
         this.audit({ stage: "duplicate_suppressed", text: o.en, attemptId: job.id }); return;
       }
     }
@@ -146,6 +185,7 @@ export class SharedHintSession {
     this.deps.emit(frame);
     this.audit({ stage: "card_sent", attemptId: job.id, utteranceId: this.utteranceId, epoch: job.epoch,
       text: compatible.en, phase: frame.hintPhase, hintRevision: frame.hintRevision, first,
+      englishComplete: frame.englishComplete,
       requestToCardMs: this.now() - job.started, phoneLatencyMs: null });
     for (const o of options) {
       this.unanswered.add(key(o.en));
@@ -170,18 +210,19 @@ export class SharedHintSession {
       blockedHints: Array.from(this.unanswered) };
     this.current = job;
     const timer = setTimeout(() => job.abort.abort(), 15_000);
-    this.audit({ stage: "request_started", attemptId: job.id, epoch: job.epoch, speculative: !final });
+    this.audit({ stage: "request_started", attemptId: job.id, epoch: job.epoch,
+      sourceTurnIndex: this.turn, speculative: !final });
     try {
       await this.deps.reserve(job.id);
       if (job.abort.signal.aborted || this.closed) {
         await this.deps.settle(job.id, { microUsd: 0, estimated: false, model: models[this.provider], cancelled: true });
         return;
       }
-      const result = await this.brain({ system: eagerPrompt(this.deps.context(), Array.from(this.unanswered), this.checkUsed),
+      const result = await this.brain({ system: eagerPrompt(this.deps.context(), Array.from(this.unanswered), this.checkUsed, text),
         text, signal: job.abort.signal, delta: d => { job.raw += d; this.deliver(job, false); } });
       job.finished = true;
-      await this.deps.settle(job.id, result.charge);
       this.audit({ stage: "request_settled", attemptId: job.id, ...result.charge, error: result.error });
+      await this.deps.settle(job.id, result.charge);
       if (result.completed) { job.raw = result.raw; this.deliver(job, true); }
       else if (this.current === job && !this.closed) this.deps.emit({ type: "hint_provider_error",
         provider: this.provider, callSid: this.callSid, code: "HINT_GENERATION_INCOMPLETE" });
@@ -191,6 +232,6 @@ export class SharedHintSession {
         provider: this.provider, callSid: this.callSid, code: "HINT_GENERATION_UNAVAILABLE" });
     } finally { clearTimeout(timer); }
   }
-  stop() { this.closed = true; this.queued = undefined; clearTimeout(this.pending); this.invalidate("call_ended"); }
+  stop() { this.closed = true; this.queued = undefined; clearTimeout(this.pending); this.invalidate("call_ended"); this.brain.close?.(); }
   async drain() { await Promise.all(Array.from(this.tasks)); }
 }

@@ -9,8 +9,8 @@ streaming endpoint `wss://api.deepgram.com/v2/listen`, replacing Nova-3 (v1).
 **Rule:** Flux owns turn detection. Do NOT reintroduce Nova-3-style signals
 (`is_final`, `speech_final`, VAD `SpeechStarted`/`UtteranceEnd`) or silence-timer
 buffering in the gate. Flux emits `TurnInfo` events instead:
-- `StartOfTurn` — speaker began; log only.
-- `Update` — interim transcript; broadcast to UI as non-final, never run the pipeline.
+- `StartOfTurn` — speaker began; no canonical commit (the opt-in hint branch may invalidate its own work).
+- `Update` — interim transcript; never commit the canonical finalizer. An explicitly approved eager Hint pilot may consume it separately.
 - `EndOfTurn` — turn complete; commit to the pipeline + broadcast as final.
 
 **Why:** Flux decides end-of-turn by meaning/intonation, so the old timer/VAD
@@ -35,3 +35,16 @@ double-fires the same line.
 - Track mapping (caller-leg inbound=GST/outbound=HON; owner-leg mirrored) is unchanged.
 - `end_of_turn_confidence` and per-word confidence are available on EndOfTurn if you
   ever want to gate low-confidence turns (not currently used).
+
+## Eager pilot protocol lessons
+
+Empty `Update` may already carry the NEXT `turn_index` during silence.
+An index change alone is not evidence of a new utterance.
+
+**Why:** real Flux audio traces cancelled an otherwise valid model response when
+silence Updates advanced the index before the next person actually spoke.
+
+**How to apply:** distinguish actual StartOfTurn/nonempty text from empty
+housekeeping; preserve EndOfTurn single-final behavior. Dynamic Configure uses
+`thresholds:{eager_eot_threshold:...}`, not a top-level eager field. Leave omitted
+canonical thresholds untouched and inspect ConfigureSuccess/Failure.

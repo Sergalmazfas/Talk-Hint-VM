@@ -10,7 +10,7 @@ import { performance } from "node:perf_hooks";
 import { hintFixtures, toMulaw } from "./livehint-fixtures";
 import { SharedHintSession } from "../server/hintEager/controller";
 import { EagerTestBudget } from "../server/hintEager/budget";
-import { brainFor, chargeFor } from "../server/hintEager/brains";
+import { brainFor, chargeFor, type BrainRequest } from "../server/hintEager/brains";
 import { EAGER_HOLD } from "../server/hintEager/policy";
 import { LiveHintSession } from "../server/liveHint/session";
 import { RealtimeHintTransport } from "../server/liveHint/realtimeTransport";
@@ -109,9 +109,12 @@ async function main() {
     const context = () => JSON.stringify({ goal: f.goal, ownerFacts: f.owner, conversation: [] });
     const after = (["deepHint", "liveHint"] as const).map(p => {
       const lane = p === "deepHint" ? "deep-after" : "real-after";
+      const base = brainFor(p);
       return new SharedHintSession(`CA${String(i + 1).padStart(32, "0")}`, p, {
         context, reserve: id => budget.reserve(id, lane, EAGER_HOLD), settle: (id, c) => budget.settle(id, c),
-        brain: r => brainFor(p)({ ...r, trace: e => row.raw.push({ lane, at: performance.now() - start, e: scrub(e) }) }),
+        brain: Object.assign((r: BrainRequest) => base({ ...r,
+          trace: e => row.raw.push({ lane, at: performance.now() - start, e: scrub(e) }) }),
+          { prepare: () => base.prepare?.(), close: () => base.close?.() }),
         emit: e => {
           row.events.push({ lane, at: performance.now() - start, ...e });
           if (e.type === "suggestion") row.cards.push({ lane, mono: performance.now(), ...e,

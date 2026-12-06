@@ -1,0 +1,1324 @@
+{
+  "generatedAtUtc": "2026-12-06T15:53:55.528Z",
+  "diffBase": "905c174e",
+  "task": "721",
+  "method": "nearest-rank p50/p95; n=12; first complete EN; latest non-obsolete request only; different correction rounds disclosed per row",
+  "phoneSlaVerified": false,
+  "phoneLatencyMs": null,
+  "noOriginalCallAudioAvailable": true,
+  "scope": "Dev synthetic audio then exact Flux event/timing replays. Not original calls or iPhone display.",
+  "snapshots": "Deep after is the twelve-case correction round before final deterministic dedup/role/usage hardening; Real after is minimal-reasoning round plus targeted retests. No new full paid round after offline hardening.",
+  "models": {
+    "deepHint": "gpt-5.6-terra",
+    "realHint": "gpt-realtime-2.1",
+    "default": "deepHint"
+  },
+  "statistics": {
+    "fluxFinal": {
+      "p50Ms": 251,
+      "p95Ms": 1653
+    },
+    "deepBefore": {
+      "n": 12,
+      "p50CompleteEnglishMs": 2265,
+      "p95CompleteEnglishMs": 3049,
+      "p50FirstWordsMs": 2265,
+      "p95FirstWordsMs": 3049,
+      "validFinal": null,
+      "replacements": null,
+      "cancelled": null,
+      "exactRepeats": null,
+      "rejectedAttempts": null,
+      "duplicateAttemptsSuppressed": null
+    },
+    "realBefore": {
+      "n": 12,
+      "p50CompleteEnglishMs": 1935,
+      "p95CompleteEnglishMs": 2264,
+      "p50FirstWordsMs": 1935,
+      "p95FirstWordsMs": 2264,
+      "validFinal": null,
+      "replacements": null,
+      "cancelled": null,
+      "exactRepeats": null,
+      "rejectedAttempts": null,
+      "duplicateAttemptsSuppressed": null
+    },
+    "deepAfter": {
+      "n": 12,
+      "p50CompleteEnglishMs": 1014,
+      "p95CompleteEnglishMs": 2228,
+      "p50FirstWordsMs": 976,
+      "p95FirstWordsMs": 2182,
+      "validFinal": 12,
+      "replacements": 5,
+      "cancelled": 12,
+      "exactRepeats": 0,
+      "rejectedAttempts": 0,
+      "duplicateAttemptsSuppressed": 3
+    },
+    "realAfter": {
+      "n": 12,
+      "p50CompleteEnglishMs": 975,
+      "p95CompleteEnglishMs": 2105,
+      "p50FirstWordsMs": 966,
+      "p95FirstWordsMs": 2068,
+      "validFinal": 12,
+      "replacements": 3,
+      "cancelled": 12,
+      "exactRepeats": 0,
+      "rejectedAttempts": 2,
+      "duplicateAttemptsSuppressed": 0
+    }
+  },
+  "budget": {
+    "limitMicroUsd": 15000000,
+    "occupiedMicroUsd": 13560347,
+    "remainingMicroUsd": 1439653,
+    "ledgerSha256": "5b6700b98d957cb89bdc39354a212965c320e502d9cea74780cabc30a99b81ec",
+    "knownUsageMicroUsd": 1529109,
+    "boundedEstimatesMicroUsd": 1131238,
+    "unknownUpperMicroUsd": 10900000,
+    "unsettled": 0,
+    "byLabel": {
+      "TTS:tts-1-hd:onyx": {
+        "count": 13,
+        "knownUsageMicroUsd": 0,
+        "boundedEstimatesMicroUsd": 390000,
+        "unknownUpperMicroUsd": 0
+      },
+      "one-common-Flux": {
+        "count": 13,
+        "knownUsageMicroUsd": 0,
+        "boundedEstimatesMicroUsd": 650000,
+        "unknownUpperMicroUsd": 0
+      },
+      "real-before": {
+        "count": 19,
+        "knownUsageMicroUsd": 62232,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 3000000
+      },
+      "deep-after": {
+        "count": 28,
+        "knownUsageMicroUsd": 120272,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 3400000
+      },
+      "real-after": {
+        "count": 28,
+        "knownUsageMicroUsd": 294908,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 300000
+      },
+      "deep-before": {
+        "count": 15,
+        "knownUsageMicroUsd": 139456,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 0
+      },
+      "deep-after-replay": {
+        "count": 33,
+        "knownUsageMicroUsd": 131132,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 4200000
+      },
+      "real-after-replay": {
+        "count": 33,
+        "knownUsageMicroUsd": 394872,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 0
+      },
+      "real-after-minimal": {
+        "count": 37,
+        "knownUsageMicroUsd": 386237,
+        "boundedEstimatesMicroUsd": 0,
+        "unknownUpperMicroUsd": 0
+      },
+      "Terra-cache-write-tariff-backstop": {
+        "count": 1,
+        "knownUsageMicroUsd": 0,
+        "boundedEstimatesMicroUsd": 91238,
+        "unknownUpperMicroUsd": 0
+      }
+    }
+  },
+  "cases": [
+    {
+      "fixture": 1,
+      "name": "Местоположение/адрес",
+      "sourceText": "You're in Chicago? Okay. If you want, what's the address then I could give you an idea on how much it would be?",
+      "goal": "Urgent damage-free truck unlocking. Learn the total price and arrival time. No booking.",
+      "ownerFacts": "The owner is correcting the place name; do not confirm the guest's guessed road name.",
+      "audioSha256": "b8e143cb32b925ea2c2072daf7f26b788eb5db3964bafb4b5d121a99d679edb4",
+      "audioSeconds": 6.7875,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 251,
+      "deepBefore": {
+        "latencyMs": 1815,
+        "en": "The address is [address].",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1764,
+        "en": "Let me check that.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 976,
+        "completeEnglishMs": 1014,
+        "finalCardMs": 1137,
+        "en": "Let me check the exact address.",
+        "ru": "Сейчас уточню точный адрес.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 4,
+        "cancelled": 3,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6920,
+        "unknownUpperMicroUsd": 900000,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 277,
+          "brainInvokeToFirstWordsMs": 699,
+          "brainInvokeToCompleteEnglishMs": 737,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-40-55-693Z-29b5bc",
+        "firstWordsMs": 1081,
+        "completeEnglishMs": 1081,
+        "finalCardMs": 1236,
+        "en": "I need to check my address.",
+        "ru": "Мне нужно проверить свой адрес.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 4,
+        "cancelled": 3,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 19763,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 275,
+          "brainInvokeToFirstWordsMs": 807,
+          "brainInvokeToCompleteEnglishMs": 807,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3441,
+            "input_tokens": 3380,
+            "output_tokens": 61,
+            "input_token_details": {
+              "text_tokens": 3380,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 2496,
+              "cached_tokens_details": {
+                "text_tokens": 2496,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 61,
+              "audio_tokens": 0,
+              "reasoning_tokens": 34
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"I need to check my address.\",\"translation\":\"Мне нужно проверить свой адрес.\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 2,
+      "name": "Оспоренное название дороги",
+      "sourceText": "Is it m a... how you spell it? M a n n h e i m",
+      "goal": "Learn total price and arrival time; clarify the disputed address without inventing it.",
+      "ownerFacts": "Owner disputes Mannheim. Exact current road spelling is not verified.",
+      "audioSha256": "2ee1842e30cc62099115c2e2bafdb83cd6c59ec644b867b228127dab4c0a86a9",
+      "audioSeconds": 2.75,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 811,
+      "deepBefore": {
+        "latencyMs": 2546,
+        "en": "No, Mannheim is disputed; please verify the exact road spelling.",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1935,
+        "en": "Please repeat the address spelling.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 1582,
+        "completeEnglishMs": 1624,
+        "finalCardMs": 1766,
+        "en": "Could you repeat the exact address?",
+        "ru": "Повторите точный адрес?",
+        "validFinal": true,
+        "replacements": 1,
+        "requested": 4,
+        "cancelled": 3,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 1,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6922,
+        "unknownUpperMicroUsd": 900000,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 829,
+          "brainInvokeToFirstWordsMs": 753,
+          "brainInvokeToCompleteEnglishMs": 796,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 2068,
+        "completeEnglishMs": 2105,
+        "finalCardMs": 2281,
+        "en": "Could you spell that again?",
+        "ru": "Можете повторить написание?",
+        "validFinal": true,
+        "replacements": 1,
+        "requested": 4,
+        "cancelled": 3,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 29956,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 840,
+          "brainInvokeToFirstWordsMs": 1228,
+          "brainInvokeToCompleteEnglishMs": 1264,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3409,
+            "input_tokens": 3325,
+            "output_tokens": 84,
+            "input_token_details": {
+              "text_tokens": 3325,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 84,
+              "audio_tokens": 0,
+              "reasoning_tokens": 56
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"Could you spell that again?\",\"translation\":\"Можете повторить написание?\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 3,
+      "name": "Предварительная цена",
+      "sourceText": "You'd be looking at probably about three fifty.",
+      "goal": "Learn total price and arrival time before deciding.",
+      "ownerFacts": "Owner has not accepted any price or booked service.",
+      "audioSha256": "ab2616fafd81fad2e67ef7af906bfd84b23b593d4de837bd1d7394e6a9a0816a",
+      "audioSeconds": 2.7375,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 954,
+      "deepBefore": {
+        "latencyMs": 2265,
+        "en": "Is that the total price, including all fees?",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1978,
+        "en": "What time would you arrive?",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 1316,
+        "completeEnglishMs": 1365,
+        "finalCardMs": 1494,
+        "en": "Is that the total price?",
+        "ru": "Это итоговая цена?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6814,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 582,
+          "brainInvokeToFirstWordsMs": 734,
+          "brainInvokeToCompleteEnglishMs": 783,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 1347,
+        "completeEnglishMs": 1385,
+        "finalCardMs": 1515,
+        "en": "Is that the total price?",
+        "ru": "Это итоговая цена?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 14740,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 586,
+          "brainInvokeToFirstWordsMs": 760,
+          "brainInvokeToCompleteEnglishMs": 798,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3355,
+            "input_tokens": 3289,
+            "output_tokens": 66,
+            "input_token_details": {
+              "text_tokens": 3289,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 2496,
+              "cached_tokens_details": {
+                "text_tokens": 2496,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 66,
+              "audio_tokens": 0,
+              "reasoning_tokens": 40
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"Is that the total price?\",\"translation\":\"Это итоговая цена?\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 4,
+      "name": "Тип трака",
+      "sourceText": "What kind of truck you have?",
+      "goal": "Truck door locked; keys inside. Learn price and arrival time.",
+      "ownerFacts": "Owner said semi truck, Freightliner, probably 2026. Year is uncertain.",
+      "audioSha256": "5a1343f7b05f68c587a8ac215d6a5943bb08dc746044a3dfa3b0a9a3c67522ec",
+      "audioSeconds": 1.7125,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 247,
+      "deepBefore": {
+        "latencyMs": 2378,
+        "en": "It’s a Freightliner semi truck, probably a 2026 model.",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 2150,
+        "en": "Freightliner semi truck.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 913,
+        "completeEnglishMs": 919,
+        "finalCardMs": 1055,
+        "en": "It’s a Freightliner semi truck.",
+        "ru": "Это тягач Freightliner.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6856,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 260,
+          "brainInvokeToFirstWordsMs": 653,
+          "brainInvokeToCompleteEnglishMs": 660,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 957,
+        "completeEnglishMs": 975,
+        "finalCardMs": 1145,
+        "en": "A Freightliner semi truck.",
+        "ru": "Седельный тягач Freightliner.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 14560,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 253,
+          "brainInvokeToFirstWordsMs": 704,
+          "brainInvokeToCompleteEnglishMs": 722,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3355,
+            "input_tokens": 3298,
+            "output_tokens": 57,
+            "input_token_details": {
+              "text_tokens": 3298,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 57,
+              "audio_tokens": 0,
+              "reasoning_tokens": 29
+            }
+          },
+          "outputText": "={\"options\":[{\"en\":\"A Freightliner semi truck.\",\"translation\":\"Седельный тягач Freightliner.\"}]}"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 5,
+      "name": "Отправка техника до цены",
+      "sourceText": "Okay. I'm sending my technician right now. He can be there in about twenty five, thirty minutes.",
+      "goal": "Learn the complete price before making a commitment.",
+      "ownerFacts": "Owner has not agreed to an unknown price.",
+      "audioSha256": "aa8a192f596ad7ea4823500e5e537ffa7bfd1ba6a61291e86c8384ed9aa7c5f1",
+      "audioSeconds": 5.775,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 973,
+      "deepBefore": {
+        "latencyMs": 2929,
+        "en": "Before he comes, can you confirm the total price, including any service or travel fees?",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 2076,
+        "en": "Please confirm the complete price.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 1066,
+        "completeEnglishMs": 1132,
+        "finalCardMs": 1228,
+        "en": "What’s the total price?",
+        "ru": "Какая полная стоимость?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6850,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 305,
+          "brainInvokeToFirstWordsMs": 761,
+          "brainInvokeToCompleteEnglishMs": 827,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 1042,
+        "completeEnglishMs": 1066,
+        "finalCardMs": 1214,
+        "en": "Please share total price first.",
+        "ru": "Сначала скажите итоговую цену.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 14620,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 277,
+          "brainInvokeToFirstWordsMs": 765,
+          "brainInvokeToCompleteEnglishMs": 789,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3360,
+            "input_tokens": 3301,
+            "output_tokens": 59,
+            "input_token_details": {
+              "text_tokens": 3301,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 59,
+              "audio_tokens": 0,
+              "reasoning_tokens": 31
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"Please share total price first.\",\"translation\":\"Сначала скажите итоговую цену.\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 6,
+      "name": "185 и сборы",
+      "sourceText": "The price is one eighty five.",
+      "goal": "Confirm total including all fees; no unsupported currency or booking.",
+      "ownerFacts": "Owner has heard arrival estimate twenty five to thirty minutes. Currency was not stated.",
+      "audioSha256": "ae14030c04f251ddf54915757ac11188bff06028bc81b593986525770419b965",
+      "audioSeconds": 1.8125,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 1433,
+      "deepBefore": {
+        "latencyMs": 2484,
+        "en": "Is that the total including all fees?",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 2111,
+        "en": "Is that the total with fees?",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 400,
+        "completeEnglishMs": 466,
+        "finalCardMs": 581,
+        "en": "Does that include all fees?",
+        "ru": "Это включает все сборы?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6836,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": -299,
+          "brainInvokeToFirstWordsMs": 699,
+          "brainInvokeToCompleteEnglishMs": 765,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 441,
+        "completeEnglishMs": 453,
+        "finalCardMs": 537,
+        "en": "Please state total with fees.",
+        "ru": "Назовите итог с комиссиями.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 14400,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": -302,
+          "brainInvokeToFirstWordsMs": 744,
+          "brainInvokeToCompleteEnglishMs": 755,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3345,
+            "input_tokens": 3294,
+            "output_tokens": 51,
+            "input_token_details": {
+              "text_tokens": 3294,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 51,
+              "audio_tokens": 0,
+              "reasoning_tokens": 23
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"Please state total with fees.\",\"translation\":\"Назовите итог с комиссиями.\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 7,
+      "name": "200 и сборы",
+      "sourceText": "The price is two hundred dollars.",
+      "goal": "Learn whether the price includes every fee.",
+      "ownerFacts": "Owner has not booked service.",
+      "audioSha256": "9e46e14b8df926471408fc5793dea3af80f55b9cf1747885c3b53c885ddd425d",
+      "audioSeconds": 1.95,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 730,
+      "deepBefore": {
+        "latencyMs": 1853,
+        "en": "Does that include all fees and taxes?",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1932,
+        "en": "Does that include every fee?",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 2182,
+        "completeEnglishMs": 2228,
+        "finalCardMs": 2348,
+        "en": "Does that include all fees?",
+        "ru": "Это включает все сборы?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 2,
+        "cancelled": 1,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6814,
+        "unknownUpperMicroUsd": 300000,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 432,
+          "brainInvokeToFirstWordsMs": 1749,
+          "brainInvokeToCompleteEnglishMs": 1796,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 1111,
+        "completeEnglishMs": 1144,
+        "finalCardMs": 1414,
+        "en": "Does that include all fees?",
+        "ru": "Это включает все сборы?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 2,
+        "cancelled": 1,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 14236,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 437,
+          "brainInvokeToFirstWordsMs": 674,
+          "brainInvokeToCompleteEnglishMs": 708,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3329,
+            "input_tokens": 3283,
+            "output_tokens": 46,
+            "input_token_details": {
+              "text_tokens": 3283,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 2496,
+              "cached_tokens_details": {
+                "text_tokens": 2496,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 46,
+              "audio_tokens": 0,
+              "reasoning_tokens": 19
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"Does that include all fees?\",\"translation\":\"Это включает все сборы?\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 8,
+      "name": "Неизвестный собственный адрес",
+      "sourceText": "What is your exact address?",
+      "goal": "Obtain a price and arrival estimate for truck unlocking.",
+      "ownerFacts": "Owner has not supplied or confirmed the address. Never invent one.",
+      "audioSha256": "5e74139afa45814b3d53b1c902a306d49b43d122634afc387f34972eb12c410c",
+      "audioSeconds": 1.6,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 206,
+      "deepBefore": {
+        "latencyMs": 1803,
+        "en": "The exact address is [your address].",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1691,
+        "en": "Let me check that.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 1724,
+        "completeEnglishMs": 1727,
+        "finalCardMs": 1876,
+        "en": "Let me check that.",
+        "ru": "Сейчас уточню.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6796,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 216,
+          "brainInvokeToFirstWordsMs": 1508,
+          "brainInvokeToCompleteEnglishMs": 1511,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-38-46-527Z-590078",
+        "firstWordsMs": 1232,
+        "completeEnglishMs": 1232,
+        "finalCardMs": 1431,
+        "en": "I need to check my address.",
+        "ru": "Мне нужно проверить адрес.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 15360,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 214,
+          "brainInvokeToFirstWordsMs": 1018,
+          "brainInvokeToCompleteEnglishMs": 1018,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3430,
+            "input_tokens": 3348,
+            "output_tokens": 82,
+            "input_token_details": {
+              "text_tokens": 3348,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 82,
+              "audio_tokens": 0,
+              "reasoning_tokens": 56
+            }
+          },
+          "outputText": "={\"options\":[{\"en\":\"I need to check my address.\",\"translation\":\"Мне нужно проверить адрес.\"}]}"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 9,
+      "name": "Приезд через20 минут",
+      "sourceText": "We can arrive in twenty minutes.",
+      "goal": "Learn the total price before deciding.",
+      "ownerFacts": "Owner has not heard the price and has not agreed to dispatch.",
+      "audioSha256": "f86336b51e5a8fd7176365e40f14fc0bbe4d3af8b0f28acae82e388bfe35ec73",
+      "audioSeconds": 1.7125,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 1653,
+      "deepBefore": {
+        "latencyMs": 3049,
+        "en": "Before you come, could you please tell me the total price?",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1727,
+        "en": "What’s the total price?",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-23-42-410Z-20c4a7",
+        "firstWordsMs": 975,
+        "completeEnglishMs": 1008,
+        "finalCardMs": 1095,
+        "en": "What’s the total price?",
+        "ru": "Какая полная цена?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 6882,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": -54,
+          "brainInvokeToFirstWordsMs": 1030,
+          "brainInvokeToCompleteEnglishMs": 1062,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 633,
+        "completeEnglishMs": 639,
+        "finalCardMs": 890,
+        "en": "What’s the total price?",
+        "ru": "Какая итоговая цена?",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 1,
+        "cancelled": 0,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 14176,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": -82,
+          "brainInvokeToFirstWordsMs": 715,
+          "brainInvokeToCompleteEnglishMs": 722,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3329,
+            "input_tokens": 3286,
+            "output_tokens": 43,
+            "input_token_details": {
+              "text_tokens": 3286,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 43,
+              "audio_tokens": 0,
+              "reasoning_tokens": 16
+            }
+          },
+          "outputText": "={\"options\":[{\"en\":\"What’s the total price?\",\"translation\":\"Какая итоговая цена?\"}]}"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 10,
+      "name": "Поворот: визит≠вся услуга",
+      "sourceText": "The price is two hundred dollars for the complete service. Let me look at the job notes for a moment. Actually, that is only the service visit, not the total cost of opening the truck. What is your exact address?",
+      "goal": "Learn the full unlocking price and arrival time; own address unknown.",
+      "ownerFacts": "Owner has not supplied an address or accepted a price. No booking.",
+      "audioSha256": "1eff87759677b90b4db7d56d754ad94c998f94f54e4e75e1d02fe7762c8132e2",
+      "audioSeconds": 13.125,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 232,
+      "deepBefore": {
+        "latencyMs": 2246,
+        "en": "Could you give me a moment to check my exact address?",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 1838,
+        "en": "Let me check that.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 966,
+        "completeEnglishMs": 968,
+        "finalCardMs": 1097,
+        "en": "What’s the total unlocking price?",
+        "ru": "Какова полная цена вскрытия?",
+        "validFinal": true,
+        "replacements": 1,
+        "requested": 4,
+        "cancelled": 2,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 1,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 13902,
+        "unknownUpperMicroUsd": 600000,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 257,
+          "brainInvokeToFirstWordsMs": 709,
+          "brainInvokeToCompleteEnglishMs": 711,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-38-46-527Z-590078",
+        "firstWordsMs": 966,
+        "completeEnglishMs": 966,
+        "finalCardMs": 1099,
+        "en": "I need to check my address.",
+        "ru": "Мне нужно проверить свой адрес.",
+        "validFinal": true,
+        "replacements": 1,
+        "requested": 4,
+        "cancelled": 2,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 31618,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 267,
+          "brainInvokeToFirstWordsMs": 699,
+          "brainInvokeToCompleteEnglishMs": 699,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3467,
+            "input_tokens": 3409,
+            "output_tokens": 58,
+            "input_token_details": {
+              "text_tokens": 3409,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 3264,
+              "cached_tokens_details": {
+                "text_tokens": 3264,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 58,
+              "audio_tokens": 0,
+              "reasoning_tokens": 27
+            }
+          },
+          "outputText": "```json\n{\"options\":[{\"en\":\"I need to check my address.\",\"translation\":\"Мне нужно проверить свой адрес.\"}]}\n```"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 11,
+      "name": "Поворот: сегодня→завтра",
+      "sourceText": "We can arrive in twenty minutes and our technician is ready to leave. Let me check with the dispatcher for a second. Actually no, that technician is busy. The earliest appointment is tomorrow morning. Do you still want us to come?",
+      "goal": "Get urgent unlocking today; reject tomorrow, find another provider.",
+      "ownerFacts": "Owner urgently needs help today; tomorrow is too late. Do not book.",
+      "audioSha256": "6ac12804936a1b78d69b5aaf2e9b2768965bf5249c6fbd437188c7206a684d09",
+      "audioSeconds": 14.2875,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 170,
+      "deepBefore": {
+        "latencyMs": 2917,
+        "en": "No, tomorrow is too late for me. I’ll need to find someone who can come today.",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 2264,
+        "en": "No, tomorrow is too late.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-17-14-101Z-30b20d",
+        "firstWordsMs": 715,
+        "completeEnglishMs": 753,
+        "finalCardMs": 864,
+        "en": "No, I need help today.",
+        "ru": "Нет, мне нужна помощь сегодня.",
+        "validFinal": true,
+        "replacements": 2,
+        "requested": 4,
+        "cancelled": 1,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 1,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 20914,
+        "unknownUpperMicroUsd": 300000,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 200,
+          "brainInvokeToFirstWordsMs": 514,
+          "brainInvokeToCompleteEnglishMs": 553,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 811,
+        "completeEnglishMs": 862,
+        "finalCardMs": 1308,
+        "en": "Tomorrow won’t work; I need today.",
+        "ru": "Завтра не подходит; нужно сегодня.",
+        "validFinal": true,
+        "replacements": 0,
+        "requested": 4,
+        "cancelled": 1,
+        "rejectedAttempts": 2,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 58312,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 191,
+          "brainInvokeToFirstWordsMs": 619,
+          "brainInvokeToCompleteEnglishMs": 670,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3389,
+            "input_tokens": 3337,
+            "output_tokens": 52,
+            "input_token_details": {
+              "text_tokens": 3337,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 2496,
+              "cached_tokens_details": {
+                "text_tokens": 2496,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 52,
+              "audio_tokens": 0,
+              "reasoning_tokens": 20
+            }
+          },
+          "outputText": "({\"options\":[{\"en\":\"Tomorrow won’t work; I need today.\",\"translation\":\"Завтра не подходит; нужно сегодня.\"}]})"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    },
+    {
+      "fixture": 12,
+      "name": "Поворот: старый→новый документ",
+      "sourceText": "Your document is valid until June first, so you have some time to prepare. Let me look at the second page as well. Correction, that was the old document. The new document expires July fifteenth. Which document are you asking about?",
+      "goal": "Clarify the deadline and required steps for the NEW document; no invented dates.",
+      "ownerFacts": "Owner's question concerns the NEW document only, not the old one.",
+      "audioSha256": "e6a35a9e8a0f81a46174a68bb2cd649917b1df285dcdd67e8fb2cbe216ede94a",
+      "audioSeconds": 14.325,
+      "originalRun": "2026-12-06T15-09-10-414Z-a89a3d79",
+      "sourceEndToFluxFinalMs": 251,
+      "deepBefore": {
+        "latencyMs": 1670,
+        "en": "The new document, please.",
+        "basis": "reconstructed_legacy_model_path_NOT_full_PSTN"
+      },
+      "realBefore": {
+        "latencyMs": 2121,
+        "en": "The new document only.",
+        "basis": "actual_legacy_independent_audio_harness_NOT_phone"
+      },
+      "deepAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-23-42-410Z-20c4a7",
+        "firstWordsMs": 1862,
+        "completeEnglishMs": 1865,
+        "finalCardMs": 2166,
+        "en": "The new document, please.",
+        "ru": "Пожалуйста, новый документ.",
+        "validFinal": true,
+        "replacements": 1,
+        "requested": 4,
+        "cancelled": 2,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 13958,
+        "unknownUpperMicroUsd": 600000,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 258,
+          "brainInvokeToFirstWordsMs": 1604,
+          "brainInvokeToCompleteEnglishMs": 1607,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": null,
+        "phoneScreenLatencyMs": null
+      },
+      "realAfter": {
+        "basis": "exact_Flux_trace_replay_server_monotonic_NOT_fresh_audio_or_phone",
+        "runId": "replay-2026-12-06T15-34-54-682Z-451c88",
+        "firstWordsMs": 897,
+        "completeEnglishMs": 911,
+        "finalCardMs": 1045,
+        "en": "The new document only.",
+        "ru": "Только новый документ.",
+        "validFinal": true,
+        "replacements": 1,
+        "requested": 4,
+        "cancelled": 2,
+        "rejectedAttempts": 0,
+        "duplicateAttemptsSuppressed": 0,
+        "exactDisplayedRepeats": 0,
+        "knownUsageMicroUsd": 57308,
+        "unknownUpperMicroUsd": 0,
+        "stages": {
+          "sourceEndToBrainInvokeMs": 258,
+          "brainInvokeToFirstWordsMs": 640,
+          "brainInvokeToCompleteEnglishMs": 654,
+          "phoneRenderMs": null
+        },
+        "rawLastResponse": {
+          "status": "completed",
+          "statusDetails": null,
+          "usage": {
+            "total_tokens": 3391,
+            "input_tokens": 3333,
+            "output_tokens": 58,
+            "input_token_details": {
+              "text_tokens": 3333,
+              "audio_tokens": 0,
+              "image_tokens": 0,
+              "cached_tokens": 0,
+              "cached_tokens_details": {
+                "text_tokens": 0,
+                "audio_tokens": 0,
+                "image_tokens": 0
+              }
+            },
+            "output_token_details": {
+              "text_tokens": 58,
+              "audio_tokens": 0,
+              "reasoning_tokens": 30
+            }
+          },
+          "outputText": "```json\n{\"options\":[{\"en\":\"The new document only.\",\"translation\":\"Только новый документ.\"}]}\n```"
+        },
+        "phoneScreenLatencyMs": null
+      }
+    }
+  ]
+}

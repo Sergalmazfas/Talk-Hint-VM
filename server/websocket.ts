@@ -2895,6 +2895,11 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // the Flux connections are LEFT RUNNING and the pipeline is reported as
     // not swapped (no mixed-STT candidate runs, no silent production change).
     async function swapToCandidateStt(sttId: import("./candidatePipeline").CandidateSttId): Promise<void> {
+      if (liveHint && "flux" in liveHint) {
+        if (callSid) stopHintProvider(callSid);
+        liveHint = undefined; liveHintSelected = true;
+        uiBroadcast({ type: "hint_provider_error", callSid, code: "HINT_EAGER_REQUIRES_FLUX" });
+      }
       const mkTrack = async (track: string) => {
         const { isGuestTrack } = resolveSpeakerRole(track, streamOnCallerLeg);
         return createOpenAiRealtimeStt({
@@ -3304,6 +3309,12 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                     plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
                     () => callSettings.translationEnabled && callSettings.liveHintsEnabled,
                     () => callSettings.liveHintsEnabled);
+                if (liveHint && "flux" in liveHint && sttSwapState === "swapped") {
+                  stopHintProvider(sid);
+                  liveHint = undefined;
+                  throw Object.assign(new Error("HINT_EAGER_REQUIRES_FLUX"),
+                    { hintSelected: true, code: "HINT_EAGER_REQUIRES_FLUX" });
+                }
                 if (streamClosed) { stopHintProvider(sid); return; }
                 liveHintSelected = !!liveHint;
                 if (liveHint && "flux" in liveHint) {
@@ -3319,7 +3330,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 liveHintSelected = (error instanceof Error && error.message === "LIVEHINT_VALIDATION_FAILED") ||
                   (error as any)?.hintSelected === true;
                 uiBroadcast({ type: "hint_provider_error", code: (error as any)?.code === "VOICE_MONTHLY_LIMIT_REACHED"
-                  ? "VOICE_MONTHLY_LIMIT_REACHED" : "HINT_PROVIDER_SELECTION_UNAVAILABLE", callSid });
+                  ? "VOICE_MONTHLY_LIMIT_REACHED" : (error as any)?.code === "HINT_EAGER_REQUIRES_FLUX"
+                    ? "HINT_EAGER_REQUIRES_FLUX" : "HINT_PROVIDER_SELECTION_UNAVAILABLE", callSid });
               });
 
               // Check for PSTN forwarding mode (roles inverted)
