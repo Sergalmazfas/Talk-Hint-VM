@@ -6501,3 +6501,31 @@ mtime_ms = 1796643226584
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3669fe5d-cc19-44b7-b36e-cb301fb146e4/bf9a9794-667a-44c0-a306-07a650a027c6"
 storage_version_token = "1796643264106927"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "SuMgirss6wfURGTXHgndh"
+uri = "file://generated-artifacts/mint-step1/mint-step1-before-after.html"
+type = "html"
+title = "Mint — все 44 реплики было/стало"
+description = "Текстовый Dev-replay: EN/RU, отказы и повторы. Шаг1 STOP; личные номера замаскированы."
+logical_id = "facf146f-1820-4d03-a4b6-52716723ddbc"
+content_hash = "sha256:e82cb2e7aa11e7aee102f7e1f7024af8d521b9865a3e53654ceb6fbd328648ad"
+size = 18322
+mtime_ms = 1796655642635
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/facf146f-1820-4d03-a4b6-52716723ddbc/ea986349-7538-4709-b3d6-717aefc84384"
+storage_version_token = "1796655699640996"
+content_type = "text/html"
+
+[[outputs]]
+id = "kUzOC4vCdp_Dyss2yXXfH"
+uri = "file://generated-artifacts/mint-step1/mint-fix-step1-STOP-5b7311e1.zip"
+type = "unspecified"
+title = "Шаг1 STOP — изменения, diff и проверки"
+description = "SHA 5b7311e1. Код, changes.diff, три обезличенных replay, ledger и логи. Не готово к Publish."
+logical_id = "1cb78986-c3d7-47b4-bec9-8a2fd1fb6a37"
+content_hash = "sha256:dbd81b8fe35f29168788c5320a52ef81acb8d2a8c1fa0372ab5ad44a364f8967"
+size = 284700
+mtime_ms = 1796655679728
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/1cb78986-c3d7-47b4-bec9-8a2fd1fb6a37/17ecf29c-b8fb-4302-9bc7-713e073b7c28"
+storage_version_token = "1796655700292941"
+content_type = "application/octet-stream"
