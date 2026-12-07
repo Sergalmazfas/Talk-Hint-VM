@@ -108,3 +108,11 @@ Production/Secrets/Publish/схема БД не тронуты;721 не закр
 ZIP содержит исходники/diff, итоговый tests/types, raw native/search trace,
 source-checks и результаты secret scan. Не включает реальные письма,
 owner-данные, аудио или несокращённые workflow/production логи.
+
+### Выдача
+
+- Код: [`d4d2908982b0e367d3114f15503cb9d7b70fab37`](https://github.com/Sergalmazfas/Talk-Hint-VM/commit/d4d2908982b0e367d3114f15503cb9d7b70fab37).
+- [Diff только шага7](https://github.com/Sergalmazfas/Talk-Hint-VM/compare/ba879bd4dac12984e712f602b88c7b4cab7ba98d...d4d2908982b0e367d3114f15503cb9d7b70fab37).
+- ZIP `assistants-step7-d4d29089.zip` — карточка скачивания в Library.
+- Dev workflow перезапущен один раз после кода, порт5000/schemaOK,
+  landing screenshot PASS. Авторизацию не обходили; signed-in UI не проверен.

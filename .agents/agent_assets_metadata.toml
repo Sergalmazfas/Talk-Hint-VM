@@ -6487,3 +6487,17 @@ mtime_ms = 1796641275233
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fb376b43-58f3-4039-a824-d29956bf0de7/dd843000-6a65-483e-a97b-2396b65e18f9"
 storage_version_token = "1796641300561915"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "9y1BjfFvM_HT-ni5nBROf"
+uri = "file://generated-artifacts/assistants-step7-d4d29089.zip"
+type = "unspecified"
+title = "Шаг7: интернет за HintFox — ZIP изменений"
+description = "Кодd4d29089, diff,493PASS/66SKIP, native1/1 и проверка источников. $0.124363/$3, held/unknown0. Gmail только план; без Publish."
+logical_id = "3669fe5d-cc19-44b7-b36e-cb301fb146e4"
+content_hash = "sha256:173c26171c3628a71c24ec9031e4c1b036cae3fb78141aa321398fb6d3683ef2"
+size = 292287
+mtime_ms = 1796643226584
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3669fe5d-cc19-44b7-b36e-cb301fb146e4/bf9a9794-667a-44c0-a306-07a650a027c6"
+storage_version_token = "1796643264106927"
+content_type = "application/octet-stream"
