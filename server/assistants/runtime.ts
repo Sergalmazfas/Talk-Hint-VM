@@ -15,6 +15,7 @@ import { MapsAssistant } from "./maps";
 import { MemoryAssistant } from "./memory";
 import { UserMemory } from "../chat/memory/store";
 import { WebAssistant } from "./web";
+import { frontConversation, type AssistantFront } from "./front";
 
 export type AssistantVoice = {
   context(): string;
@@ -60,14 +61,33 @@ export class AssistantsRuntime {
     }));
   }
   /** Event admission never waits for a model or helper before returning to audio. */
-  async dispatch(user: string, conversation: string, session: string, delegation: string, voice: AssistantVoice) {
+  async dispatch(user: string, conversation: string, session: string, delegation: string, voice: AssistantVoice, sourceSequence?: number) {
     if (!await this.store.authorized(user, conversation, session)) throw Error("ASSISTANTS_OWNER_ONLY");
     const text = voice.context().slice(-12000);
-    const task = await this.store.accept(user, conversation, session, delegation, text);
+    const task = sourceSequence === undefined ? await this.store.accept(user, conversation, session, delegation, text)
+      : await this.store.accept(user, conversation, session, delegation, text, sourceSequence);
     voice.thinking(delegation, `Дело ${task.id} принято, результат пока не готов. Продолжай обычный разговор.`,
       `case-accepted-${task.id}-${task.generation}`);
     void this.work(task).catch(() => console.warn("[Assistants] work unavailable"));
     return task.id;
+  }
+  async front(user: string, conversation: string, session: string, request: string,
+    history: import("../chat/contracts").Message[]): Promise<AssistantFront> {
+    if (!await this.store.authorized(user, conversation, session)) throw Error("ASSISTANTS_OWNER_ONLY");
+    return {
+      dispatch: async () => ({ caseId: await this.dispatch(user, conversation, session, request, {
+        context: () => frontConversation(history), thinking: () => {},
+      }, history.at(-1)?.sequence) }),
+      status: async (id, cancel) => {
+        if (!await this.store.authorized(user, conversation, session)) throw Error("ASSISTANTS_OWNER_ONLY");
+        const task = await this.store.get(user, conversation, id ?? undefined);
+        if (!task) return { state: "not_found", text: "Дело не найдено." };
+        if (cancel) { this.running.get(`${task.id}:${task.generation}`)?.abort(); await this.store.cancel(task); }
+        return { state: cancel ? "cancelled" : task.state,
+          text: cancel ? "Дело отменено. Уже начатые внешние операции не повторялись и не отменялись автоматически."
+            : `Состояние дела: ${task.state}. Результат и карточка — в чате.` };
+      },
+    };
   }
   private async work(task: CaseRecord) {
     if (!await this.store.authorized(task.user, task.conversation, task.session) || !await this.store.claim(task)) return;
@@ -77,7 +97,9 @@ export class AssistantsRuntime {
     try {
       const current = await this.store.get(task.user, task.conversation, task.id);
       if (!current || current.state !== "running" || current.generation !== task.generation) return;
-      const history = (await this.repo.messages(task.user, task.conversation, undefined, false)).messages;
+      const boundHistory = (rows: import("../chat/contracts").Message[]) => task.sourceSequence === undefined
+        ? rows : rows.filter(m => m.sequence <= task.sourceSequence!);
+      const history = boundHistory((await this.repo.messages(task.user, task.conversation, undefined, false)).messages);
       const runTableCase = async () => {
         await this.store.extendTableLease(task);
         clearTimeout(deadline); deadline = setTimeout(() => abort.abort(), 210000); deadline.unref();
@@ -148,7 +170,7 @@ Return only JSON {"operation":"dispatch_case|case_status|cancel_case|conversatio
       if (decision.assistant === "web") {
         await this.store.extendTableLease(task);
         clearTimeout(deadline); deadline = setTimeout(() => abort.abort(), 150000); deadline.unref();
-        const fresh = (await this.repo.messages(task.user, task.conversation, undefined, false)).messages;
+        const fresh = boundHistory((await this.repo.messages(task.user, task.conversation, undefined, false)).messages);
         const turns = fresh.filter(m => m.role === "user" && m.voiceSource?.sessionId === task.session);
         const current = turns.length ? { ...task, text: JSON.stringify(turns.map(m => ({ role: "user", text: m.text }))) } : task;
         const result = await (this.web ??= new WebAssistant()).run(current, this.store.meter(task),
@@ -169,10 +191,10 @@ Return only JSON {"operation":"dispatch_case|case_status|cancel_case|conversatio
           return { ...task, text: JSON.stringify([...turns, ...added.map(m => ({ role: "user", text: m.text }))]) };
         };
         const reader = this.repo.personalHistory(task.user, task.conversation, task.id, source?.id);
-        let fresh = (await this.repo.messages(task.user, task.conversation, undefined, false)).messages;
+        let fresh = boundHistory((await this.repo.messages(task.user, task.conversation, undefined, false)).messages);
         let result = await helper.run(prepare(fresh), reader, this.store.meter(task), abort.signal, fresh);
         if (result.question) {
-          const newest = (await this.repo.messages(task.user, task.conversation, undefined, false)).messages;
+          const newest = boundHistory((await this.repo.messages(task.user, task.conversation, undefined, false)).messages);
           // One new-input continuation, never a retry of an unknown/failed request.
           if (late(newest).some(m => !fresh.some(old => old.id === m.id))) {
             fresh = newest;

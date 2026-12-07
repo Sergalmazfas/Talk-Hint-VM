@@ -29,6 +29,7 @@ import { documentRemindersEnabled } from "./documentReminders";
 import { VehicleSearch } from "./vehicles";
 
 export class ChatService {
+  assistants?: import("../assistants/runtime").AssistantsRuntime;
   hintfox?: HintFoxRuntime;
   vehicles = new VehicleSearch(async id => (await import("../storage")).storage.getUser(id));
   results?: ChatResults;
@@ -144,7 +145,7 @@ export class ChatService {
     return pair;
   }
   async send(user: string, conversation: string, input: MessageInput, admin = false, voiceOwner = false, meter?: ChatRoundMeter,
-    agataCards = false) {
+    agataCards = false, assistantSession?: string) {
     if (input.mode === "voice") requireChatVoiceOwner(voiceOwner);
     if(meter&&input.mode!=="voice")throw new ChatError("AGATA_METER_SCOPE_REJECTED",403);
     const result = await this.repo.accept(user, conversation, input, this.provider.available());
@@ -153,7 +154,7 @@ export class ChatService {
       const abort = new AbortController();
       const key = `${user}:${conversation}:${result.reply.id}`;
       const done = this.run(user, conversation, result.reply.id, result.message.sequence,
-        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter, agataCards)
+        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter, agataCards, false, assistantSession, voiceOwner)
         .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"))
         .finally(() => this.voiceRuns.delete(key));
       if (input.mode === "voice") this.voiceRuns.set(key, { abort, done });
@@ -181,7 +182,8 @@ export class ChatService {
     return result;
   }
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
-    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false, answerOnly = false) {
+    voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false, answerOnly = false,
+    assistantSession?: string, sharedOwner = false) {
     if (!await this.repo.claim(user, reply)) return;
     let deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
@@ -191,8 +193,17 @@ export class ChatService {
       // Admin access to the separate crew screen is not permission to inject
       // internal reviews into ordinary chat/Agata model context.
       const history = (await this.repo.messages(user, conversation, undefined, false)).messages.filter(m => m.sequence <= userSequence);
+      const session = assistantSession ?? `chat:${conversation}`;
+      // The sole owner is also a benchmark admin; admin must not turn off
+      // their shared text front. Non-owners retain their previous chat path.
+      const assistantFront = this.assistants && sharedOwner && !answerOnly
+        ? await this.assistants.front(user, conversation, session, reply, history) : undefined;
+      if (assistantFront && context) {
+        const { voicePhoneContexts } = await import("../assistants/phoneContext");
+        voicePhoneContexts.put(user, conversation, session, context);
+      }
       const loaded: LoadedAttachment[] = [];
-      for (const id of ids) loaded.push(await this.download(user, id));
+      if (!assistantFront) for (const id of ids) loaded.push(await this.download(user, id));
       abort.signal.throwIfAborted();
       const documents = loaded.filter(a => a.attachment.mimeType === "application/pdf" || a.attachment.mimeType.startsWith("image/"));
       if (this.documents && documents.length && !meter) {
@@ -229,7 +240,7 @@ export class ChatService {
       const professionCard = await this.repo.professionCard?.(user);
       const professionScenario = readableAnswersEnabled() ? await this.repo.professionScenario?.(user) : undefined;
       for await (const event of this.provider.generate(history, loaded, abort.signal, context, undefined, voice,
-        { language, professionCard, professionScenario, answerOnly,
+        { language, professionCard, professionScenario, answerOnly, assistantFront,
           vehicleSearch: !voice && !answerOnly && await this.vehicles.allowed(user)
             ? (args, signal) => this.vehicles.search(user, args, signal) : undefined,
           documentTools: !answerOnly && !!this.documents, tableTools: !answerOnly && !!this.tables && tablesEnabled(),

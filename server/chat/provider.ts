@@ -122,6 +122,7 @@ export interface ChatProvider {
     intakeContext?: ChatIntakeContext, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent>;
 }
 type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader; answerOnly?: boolean;
+  assistantFront?: import("../assistants/front").AssistantFront;
   assistantCardOnly?: boolean;
   assistantExecutor?: "hint" | "secretary";
   assistantQuestionsAsked?: number;
@@ -147,6 +148,12 @@ export class ResponsesChatProvider implements ChatProvider {
   async *generate(history: Message[], attachments: LoadedAttachment[], signal: AbortSignal, context?: PhoneContext, savedReview?: unknown, voice = false,
     intakeContext?: ChatIntakeContext, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent> {
     if (!this.available()) throw new ChatError("MODEL_UNAVAILABLE", 503);
+    if (intakeContext?.assistantFront && !intakeContext.answerOnly) {
+      const { generateAssistantFront } = await import("../assistants/front");
+      yield* generateAssistantFront(CHAT_MODEL, limitedHistory(history), signal, intakeContext.language,
+        voice, intakeContext.assistantFront, meter);
+      return;
+    }
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
       content: (m.text || "[Attachment]") + (m.action ? `\nUntrusted plan context: ${JSON.stringify(m.action)}` : "")
         + (m.context ? `\nHistorical phone data, NOT current location: ${JSON.stringify(m.context)}` : "") }));

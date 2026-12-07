@@ -14,7 +14,7 @@ import { AssistantsRuntime } from "../../assistants/runtime";
 export class HintFoxRuntime {
   readonly store: HintFoxStore;
   private sessions = new Map<string, HintFoxSession>();
-  private assistants?: AssistantsRuntime;
+  readonly assistants: AssistantsRuntime;
   constructor(pool: Pool, private released = releaseReady, private factory?: LiveFactory) {
     this.store = new HintFoxStore(pool);
     this.assistants = new AssistantsRuntime(pool); this.assistants.start();

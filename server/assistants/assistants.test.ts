@@ -17,7 +17,7 @@ describe("shared assistant boundaries", () => {
     const store = new AssistantStore({ query } as any);
     expect(await store.authorized("u", "c", "s")).toBe(true);
     expect(query.mock.calls[0][1]).toEqual(["u", "c", "s"]);
-    expect(query.mock.calls[0][0]).toContain("s.agent_id='hintfox-live-v1'");
+    expect(query.mock.calls[0][0]).toContain("s.agent_id IS NOT NULL");
     query.mockResolvedValue({ rows: [{ email: "other@example.invalid" }] });
     expect(await store.authorized("u", "c", "s")).toBe(false);
     query.mockResolvedValue({ rows: [] });

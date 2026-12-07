@@ -303,6 +303,7 @@ export function registerChat1A(app: Express, auth: RequestHandler) {
     service.speech = new ChatSpeech(pool);
     service.agata = new AgataRuntime(pool, service);
     service.hintfox = new HintFoxRuntime(pool);
+    service.assistants = service.hintfox.assistants;
     const { documentRuntime } = await import("../documents/runtime");
     service.documents = documentRuntime(pool);
     const { tableRuntime } = await import("../tables/service");

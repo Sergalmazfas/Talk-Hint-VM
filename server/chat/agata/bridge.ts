@@ -9,6 +9,7 @@ import { AgataWsTrace, safeAgataFailure } from "./wsTrace";
 import { ChatError } from "../contracts";
 import { agataRetryNotice } from "./instructions";
 import { AgataTurnLedger } from "./turns";
+import { caseVoiceNotice } from "../../assistants/notice";
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
@@ -64,6 +65,30 @@ export class AgataBridge {
     });
     this.socket.on("close", () => void this.disconnect());
     this.socket.on("error", () => void this.disconnect());
+  }
+  /** The next response/reminder requested BY Retell is the safe speaking turn.
+   * agent_interrupt would interrupt the owner, even with a quiet heuristic. */
+  async deliverAssistant(responseId: number, complete: boolean) {
+    const runtime = this.chat.assistants;
+    if (!runtime || this.stopped || !Number.isSafeInteger(responseId) ||
+        this.socket.readyState !== 1) return false;
+    try {
+      const session = await this.store.own(this.row.user_id, this.row.id);
+      if (!session.evidence?.joined || this.stopped) return false;
+      if (!await runtime.store.authorized(this.row.user_id, this.row.conversation_id, this.row.id)) return false;
+      const result = await runtime.store.delivery(this.row.user_id, this.row.conversation_id, this.row.id);
+      if (!result || this.stopped || this.socket.readyState !== 1) return false;
+      const current = await runtime.store.get(this.row.user_id, this.row.conversation_id, result.task.id);
+      if (!current || current.generation !== result.task.generation || this.stopped) return false;
+      this.send({ response_type: "metadata", metadata: { type: "assistant.case.updated",
+        caseId: result.task.id, state: result.task.state, generation: result.task.generation } });
+      this.send({ response_type: "response", response_id: responseId,
+        content: caseVoiceNotice(result), content_complete: complete });
+      // Retell has no receipt for this response frame. Never claim a device/playback ACK.
+      await runtime.store.sentUnverified(result.task, this.row.id);
+      return true;
+    } catch { console.warn("[Assistants] Agata notification unavailable; result remains in chat"); }
+    return false;
   }
   private send(event: any) {
     if (this.socket.readyState === 1) {
@@ -136,7 +161,11 @@ export class AgataBridge {
     }
     if (event.turntaking === "agent_turn")
       await this.store.evidence(this.row.id, { orbState: "speaking" });
-    if (event.interaction_type !== "response_required") return; // silence reminders never call the model
+    if (event.interaction_type === "reminder_required") {
+      if (Number.isSafeInteger(event.response_id)) await this.deliverAssistant(event.response_id, true);
+      return; // Silence reminders never call the model or create paid work.
+    }
+    if (event.interaction_type !== "response_required") return;
     this.trace?.event("response_requested", { responseId: this.responseId,
       userTurns: turns.filter(t => t.role === "user").length,
       characters: turns.at(-1)?.content.length ?? 0 });
@@ -167,6 +196,8 @@ export class AgataBridge {
       return;
     }
     await this.cancel();
+    if (this.stopped || this.responseId !== event.response_id) return;
+    await this.deliverAssistant(event.response_id, false);
     const userTurnCount = turns.filter(t => t.role === "user").length;
     if (userTurnCount === this.userTurnCount && this.userMessageId && this.reply) {
       const previous = await this.chat.repo.one(this.row.user_id, this.row.conversation_id, this.reply);
@@ -240,7 +271,7 @@ export class AgataBridge {
         clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
         ...(this.row.evidence?.context ? { context: this.row.evidence.context } : {}),
       }, false, true, this.store.modelMeter(this.row.user_id,this.row.conversation_id,this.row.id),
-      this.row.evidence?.cardConfirmationVersion === 1);
+       this.row.evidence?.cardConfirmationVersion === 1, this.row.id);
       const reply = sent.reply.id;
       if (this.stopped || epoch !== this.epoch) {
         await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;

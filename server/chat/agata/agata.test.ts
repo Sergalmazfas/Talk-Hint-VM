@@ -279,7 +279,7 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     await f.bridge.event({interaction_type:"response_required",response_id:1,transcript:[{role:"user",content:text}]});
     await pause();
     expect(f.chat.send).toHaveBeenCalledWith("owner","same-chat",
-      expect.objectContaining({text,mode:"voice",language,attachmentIds:[]}),false,true,expect.objectContaining({reserve:expect.any(Function),settle:expect.any(Function)}),true);
+      expect.objectContaining({text,mode:"voice",language,attachmentIds:[]}),false,true,expect.objectContaining({reserve:expect.any(Function),settle:expect.any(Function)}),true,"session");
     expect(f.events().some(e=>e.content===f.readback)).toBe(true);
     expect(f.state.card).toEqual({messageId:"reply",planHash:f.action.planHash});
     expect(f.state.approvalReady).toBe(false);
@@ -390,7 +390,7 @@ describe("Agata shares chat, languages, cards and interruption without telephone
     await pause();
     expect(f.chat.repo.supersedeAgataTurn).toHaveBeenCalledWith("owner","same-chat","user-message","reply");
     expect(f.chat.send).toHaveBeenLastCalledWith("owner","same-chat",
-      expect.objectContaining({text:"Hola. ¿Cómo está?"}),false,true,expect.objectContaining({reserve:expect.any(Function)}),true);
+      expect.objectContaining({text:"Hola. ¿Cómo está?"}),false,true,expect.objectContaining({reserve:expect.any(Function)}),true,"session");
     await f.bridge.finish("test_end");
   });
   it("does not supersede a previous real turn after the agent has spoken and a NEW user turn arrives",async()=>{

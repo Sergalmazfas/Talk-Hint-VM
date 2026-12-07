@@ -20,6 +20,8 @@ export type CaseRecord = {
   questionsAsked?: number;
   assistant?: "katya_card" | "hint_prep" | "tables" | "documents" | "maps" | "memory" | "web";
   tableWork?: TableWork;
+  evidence?: Record<string, unknown>;
+  sourceSequence?: number;
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
 /** Durable chat-scoped work/outbox in existing JSONB, NOT workbook jobs or new DDL.
@@ -28,10 +30,16 @@ const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.
 export class AssistantStore {
   constructor(readonly pool: Pool) {}
   async authorized(user: string, conversation: string, session: string) {
+    if (session === `chat:${conversation}`) {
+      const row = (await this.pool.query(`SELECT u.email FROM users u
+        JOIN chat_conversations c ON c.user_id=u.id WHERE u.id=$1 AND c.id=$2`,
+      [user, conversation])).rows[0];
+      return !!row && isChatVoiceOwner(row.email);
+    }
     const row = (await this.pool.query(`SELECT u.email FROM users u
       JOIN chat_agata_sessions s ON s.user_id=u.id
       JOIN chat_conversations c ON c.id=s.conversation_id AND c.user_id=u.id
-      WHERE u.id=$1 AND c.id=$2 AND s.id=$3 AND s.agent_id='hintfox-live-v1'`,
+       WHERE u.id=$1 AND c.id=$2 AND s.id=$3 AND s.agent_id IS NOT NULL`,
     [user, conversation, session])).rows[0];
     return !!row && isChatVoiceOwner(row.email);
   }
@@ -81,7 +89,7 @@ export class AssistantStore {
     try { await db.query("BEGIN"); const r = await fn(db); await db.query("COMMIT"); return r; }
     catch (e) { await db.query("ROLLBACK"); throw e; } finally { db.release(); }
   }
-  async accept(user: string, conversation: string, session: string, request: string, text: string) {
+  async accept(user: string, conversation: string, session: string, request: string, text: string, sourceSequence?: number) {
     stableCaseText(text);
     return this.tx(async db => {
       const conv = (await db.query("SELECT next_sequence FROM chat_conversations WHERE id=$1 AND user_id=$2 FOR UPDATE",
@@ -101,14 +109,15 @@ export class AssistantStore {
         if ((task.requests?.length ?? 0) >= 32) throw Error("CASE_TOO_MANY_UPDATES");
         task.requests = [...(task.requests ?? [task.request]), request];
         task.generation++; task.state = "accepted"; task.text = text;
-        task.updatedAt = Date.now(); task.deliveries = {}; task.session = session;
+        task.updatedAt = Date.now(); task.deliveries = {}; task.session = session; task.evidence ??= {};
+        task.sourceSequence = sourceSequence;
         await db.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase}',$2::jsonb),
           action=NULL,text='Продолжаю подготовку поручения.',updated_at=now() WHERE id=$1`,
         [task.id, JSON.stringify(task)]);
         return task;
       }
       const id = randomUUID(), task: CaseRecord = { id, user, conversation, session, request,
-        generation: 1, state: "accepted", text, updatedAt: Date.now(), deliveries: {}, requests: [request] };
+        generation: 1, state: "accepted", text, updatedAt: Date.now(), deliveries: {}, requests: [request], evidence: {}, sourceSequence };
       await db.query(`INSERT INTO chat_messages
         (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,usage)
         VALUES($1,$2,$3,$4,$5,$6,'assistant',$7,'complete','[]',$8)`,
@@ -205,6 +214,12 @@ export class AssistantStore {
     await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,ARRAY['assistantCase','deliveries',$2],'"context_acked"')
       WHERE id=$1 AND user_id=$3`, [task.id, session, task.user]);
   }
+  async sentUnverified(task: CaseRecord, session: string) {
+    await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,ARRAY['assistantCase','deliveries',$2],'"sent_unverified"')
+      WHERE id=$1 AND user_id=$3 AND conversation_id=$4
+        AND usage->'assistantCase'->'deliveries'->>$2='attempted'`,
+      [task.id, session, task.user, task.conversation]);
+  }
   async extendTableLease(task: CaseRecord) {
     await this.pool.query(`UPDATE chat_messages SET lease_until=now()+interval '240 seconds' WHERE id=$1 AND user_id=$2
       AND (usage->'assistantCase'->>'generation')::int=$3 AND usage->'assistantCase'->>'state'='running'`,
@@ -218,22 +233,14 @@ export class AssistantStore {
   }
   async containerCharge(task: CaseRecord, state: "attempt" | "created" | "rejected" | "unknown", containerId?: string) {
     const key = `${task.id}:${task.generation}`;
-    const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{tableContainers}',
-      COALESCE(evidence->'tableContainers','{}')||jsonb_build_object($3::text,$4::jsonb))
-      WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1'
-      ${state === "attempt" ? "AND NOT (COALESCE(evidence->'tableContainers','{}') ? $3)" : "AND COALESCE(evidence->'tableContainers','{}') ? $3"}
-      RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, containerId,
-        microUsd: state === "rejected" ? 0 : 30000, tariff: "OpenAI1GiB/20minUSD0.03", estimated: true })]);
+    const r = await this.charge(task, "tableContainers", key, { state, containerId,
+      microUsd: state === "rejected" ? 0 : 30000, tariff: "OpenAI1GiB/20minUSD0.03", estimated: true }, state === "attempt");
     if (!r.rowCount) throw Error("PYTHON_LEDGER_OR_REPEAT_REJECTED");
   }
   async mapsCharge(task: CaseRecord, key: string, microUsd: number, state: "attempt" | "reported" | "unknown") {
     if (![5000, 35000].includes(microUsd) || !key.startsWith(`${task.id}:${task.generation}:`)) throw Error("MAPS_UNPRICED_REQUEST");
-    const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{mapRequests}',
-      COALESCE(evidence->'mapRequests','{}')||jsonb_build_object($3::text,$4::jsonb))
-      WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1'
-      ${state === "attempt" ? "AND NOT (COALESCE(evidence->'mapRequests','{}') ? $3)" : "AND COALESCE(evidence->'mapRequests','{}') ? $3"}
-      RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, microUsd, estimated: true,
-        tariff: "Google public list2026-12-07 Routes EssentialsUSD5/1000; TextSearch EnterpriseUSD35/1000; not invoice" })]);
+    const r = await this.charge(task, "mapRequests", key, { state, microUsd, estimated: true,
+      tariff: "Google public list2026-12-07 Routes EssentialsUSD5/1000; TextSearch EnterpriseUSD35/1000; not invoice" }, state === "attempt");
     if (!r.rowCount) throw Error("MAPS_LEDGER_OR_REPEAT_REJECTED");
   }
   async pythonFailure(task: CaseRecord, details: { status?: number; code?: string; param?: string; requestId?: string; errorClass?: string }) {
@@ -244,38 +251,56 @@ export class AssistantStore {
   async webCharge(task: CaseRecord, state: "attempt" | "reported" | "unknown", calls?: number) {
     if (state === "reported" && (!Number.isInteger(calls) || calls! < 0 || calls! > 4)) throw Error("WEB_UNPRICED_CALLS");
     const key = `${task.id}:${task.generation}`;
-    const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{webRequests}',
-      COALESCE(evidence->'webRequests','{}')||jsonb_build_object($3::text,$4::jsonb))
-      WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1'
-      ${state === "attempt" ? "AND NOT (COALESCE(evidence->'webRequests','{}') ? $3)" : "AND COALESCE(evidence->'webRequests','{}') ? $3"}
-      RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, calls: state === "reported" ? calls : null,
+    const r = await this.charge(task, "webRequests", key, { state, calls: state === "reported" ? calls : null,
         microUsd: state === "reported" ? calls! * 10000 : 40000,
         tariff: "OpenAI web_search USD10/1000 calls; content tokens in model usage; checked2026-12-07",
-        estimated: true, maxCalls: 4 })]);
+        estimated: true, maxCalls: 4 }, state === "attempt");
     if (!r.rowCount) throw Error("WEB_LEDGER_OR_REPEAT_REJECTED");
+  }
+  /** Text expenses stay in the real case row, never a fictional voice session.
+   * Both real voice fronts retain their existing session/voiceMonthly ledger. */
+  private ledger(task: CaseRecord) {
+    const text = task.session === `chat:${task.conversation}`;
+    return {
+      table: text ? "chat_messages" : "chat_agata_sessions", id: text ? task.id : task.session,
+      base: text ? "COALESCE(usage#>'{assistantCase,evidence}','{}'::jsonb)" : "COALESCE(evidence,'{}'::jsonb)",
+      set: (value: string) => text ? `usage=jsonb_set(usage,'{assistantCase,evidence}',${value})` : `evidence=${value}`,
+    };
+  }
+  private charge(task: CaseRecord, field: "tableContainers" | "mapRequests" | "webRequests",
+    key: string, value: unknown, first: boolean) {
+    const l = this.ledger(task), entries = `COALESCE((${l.base})->'${field}','{}')`;
+    return this.pool.query(`UPDATE ${l.table} SET ${l.set(`jsonb_set(${l.base},'{${field}}',
+      ${entries}||jsonb_build_object($3::text,$4::jsonb))`)}
+      WHERE id=$1 AND user_id=$2 AND conversation_id=$5
+      ${first ? "AND NOT" : "AND"} (${entries} ? $3) RETURNING id`,
+    [l.id, task.user, key, JSON.stringify(value), task.conversation]);
   }
   meter(task: CaseRecord): ChatRoundMeter {
     return {
       reserve: async quote => {
         if (!validRoundQuote(quote)) throw Error("ASSISTANT_UNPRICED_ROUND");
         const id = randomUUID();
-        const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{modelRounds}',
-          COALESCE(evidence->'modelRounds','{}')||jsonb_build_object($3::text,$4::jsonb))
-          WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1' RETURNING id`,
-        [task.session, task.user, id, JSON.stringify({ ...quote, state: "pending", caseId: task.id })]);
+        const l = this.ledger(task);
+        const r = await this.pool.query(`UPDATE ${l.table} SET ${l.set(`jsonb_set(${l.base},'{modelRounds}',
+          COALESCE((${l.base})->'modelRounds','{}')||jsonb_build_object($3::text,$4::jsonb))`)}
+          WHERE id=$1 AND user_id=$2 AND conversation_id=$5 RETURNING id`,
+        [l.id, task.user, id, JSON.stringify({ ...quote, state: "pending", caseId: task.id }), task.conversation]);
         if (!r.rowCount) throw Error("ASSISTANT_LEDGER_UNAVAILABLE");
         return id;
       },
       settle: async (id, receipt) => {
         await this.tx(async db => {
-          const row = (await db.query("SELECT evidence FROM chat_agata_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE",
-            [task.session, task.user])).rows[0];
+          const l = this.ledger(task);
+          const row = (await db.query(`SELECT ${l.base} AS evidence FROM ${l.table}
+            WHERE id=$1 AND user_id=$2 AND conversation_id=$3 FOR UPDATE`,
+            [l.id, task.user, task.conversation])).rows[0];
           const old = row?.evidence?.modelRounds?.[id];
           if (!old) throw Error("ASSISTANT_LEDGER_UNAVAILABLE");
           if (old.state === "reported") return;
           const micro = meteredUsageMicro(receipt?.usage);
-          await db.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,ARRAY['modelRounds',$2],$3::jsonb)
-            WHERE id=$1`, [task.session, id, JSON.stringify({ ...old, state: micro === null ? "usage_unavailable" : "reported",
+          await db.query(`UPDATE ${l.table} SET ${l.set(`jsonb_set(${l.base},ARRAY['modelRounds',$2],$3::jsonb)`)}
+            WHERE id=$1`, [l.id, id, JSON.stringify({ ...old, state: micro === null ? "usage_unavailable" : "reported",
               committedMicro: micro ?? modelEstimate(old), usage: receipt?.usage,
               requestId: /^req_[A-Za-z0-9_-]{1,160}$/.test(receipt?.requestId ?? "") ? receipt!.requestId : undefined,
               responseState: ["completed", "failed", "incomplete", "unknown", "cancelled"].includes(receipt?.responseState ?? "")
