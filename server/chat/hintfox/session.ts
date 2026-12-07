@@ -226,6 +226,7 @@ export class HintFoxSession {
             content: result.action?.plan.executor === "hint"
               ? "Готово, звонок с подсказками подготовлен. План и номер в чате. Владелец звонит сам кнопкой; звонок не запускался."
               : result.action ? "Карточка Кате готова в чате для проверки. Звонок не запускался; Start нажимает только владелец."
+              : result.task.assistant === "tables" ? result.text.split("\n")[0].slice(0, 700)
               : result.text.slice(0, 700) });
           this.send({ type: "assistant.case.updated", caseId: result.task.id, messageId: result.task.id,
             state: result.task.state, generation: result.task.generation });

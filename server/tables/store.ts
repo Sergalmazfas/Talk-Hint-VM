@@ -50,11 +50,11 @@ export class TableStore {
     return (await this.pool.query(`SELECT id,revision,source,undone_by,created_at FROM user_workbook_changes
       WHERE workbook_id=$1 AND user_id=$2 ORDER BY revision DESC LIMIT 30 OFFSET $3`, [id, user, offset])).rows;
   }
-  private async persist(db: PoolClient, user: string, id: string, b: Workbook & { hidden: boolean; purged: boolean }) {
+  private async persist(db: PoolClient, user: string, id: string, b: Workbook & { hidden: boolean; purged: boolean }, replace = true) {
     await db.query(`UPDATE user_workbooks SET name=$3,scope=$4,hidden=$5,purged=$6,warnings=$7,updated_at=now()
       WHERE id=$1 AND user_id=$2`, [id, user, b.name, b.scope, b.hidden, b.purged, JSON.stringify(b.warnings)]);
     // Only materialized current state is replaced. The immutable audit snapshots are retained.
-    for (const table of ["user_workbook_rows", "user_workbook_columns", "user_workbook_sheets", "user_workbook_rules"])
+    if (replace) for (const table of ["user_workbook_rows", "user_workbook_columns", "user_workbook_sheets", "user_workbook_rules"])
       await db.query(`DELETE FROM ${table} WHERE workbook_id=$1 AND user_id=$2`, [id, user]);
     if (b.purged) return;
     await db.query(`INSERT INTO user_workbook_rules(workbook_id,user_id,definition) VALUES($1,$2,$3)`,
@@ -100,7 +100,7 @@ export class TableStore {
       const id = randomUUID();
       await db.query("INSERT INTO user_workbooks(id,user_id,name,scope,revision) VALUES($1,$2,$3,$4,1)", [id, user, b.name, b.scope]);
       const after = { ...b, hidden: false, purged: false };
-      await this.persist(db, user, id, after);
+      await this.persist(db, user, id, after, false);
       await db.query(`INSERT INTO user_workbook_changes(id,workbook_id,user_id,request_id,input_hash,revision,source,after)
         VALUES($1,$2,$3,$4,$5,1,$6,$7)`, [randomUUID(), id, user, request, hash,
         JSON.stringify({ ...source, operation: "create" }), JSON.stringify(after)]);

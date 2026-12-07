@@ -8,14 +8,16 @@ import { ChatError } from "../chat/contracts";
 import { stableCaseText } from "./catalog";
 import { CallPlanStore } from "../callPlans/store";
 import { isChatVoiceOwner } from "../chat/voiceAccess";
+import type { TableWork } from "./tables";
 
-export type CaseState = "accepted" | "running" | "needs_input" | "ready" | "failed" | "cancelled";
+export type CaseState = "accepted" | "running" | "waiting_jobs" | "needs_input" | "ready" | "failed" | "cancelled";
 export type CaseRecord = {
   id: string; user: string; conversation: string; session: string; request: string;
   generation: number; state: CaseState; text: string; updatedAt: number; deliveries: Record<string, string>;
   requests?: string[];
   questionsAsked?: number;
-  assistant?: "katya_card" | "hint_prep";
+  assistant?: "katya_card" | "hint_prep" | "tables";
+  tableWork?: TableWork;
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
 /** Durable chat-scoped work/outbox in existing JSONB, NOT workbook jobs or new DDL.
@@ -31,7 +33,7 @@ export class AssistantStore {
     [user, conversation, session])).rows[0];
     return !!row && isChatVoiceOwner(row.email);
   }
-  async assign(task: CaseRecord, assistant: "katya_card" | "hint_prep") {
+  async assign(task: CaseRecord, assistant: "katya_card" | "hint_prep" | "tables") {
     const r = await this.pool.query(`UPDATE chat_messages SET
       usage=jsonb_set(usage,'{assistantCase,assistant}',to_jsonb($4::text))
       WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
@@ -39,6 +41,38 @@ export class AssistantStore {
     [task.id, task.user, task.generation, assistant]);
     if (!r.rowCount) throw Error("CASE_SUPERSEDED");
     task.assistant = assistant;
+  }
+  async waitTables(task: CaseRecord, work: TableWork) {
+    const r = await this.pool.query(`UPDATE chat_messages SET lease_until=NULL,updated_at=now(),
+      usage=jsonb_set(jsonb_set(usage,'{assistantCase,tableWork}',$4::jsonb),'{assistantCase,state}','"waiting_jobs"')
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
+      AND usage->'assistantCase'->>'state'='running' RETURNING id`,
+    [task.id, task.user, task.generation, JSON.stringify(work)]);
+    if (!r.rowCount) throw Error("CASE_SUPERSEDED");
+  }
+  async resumeTables(task: CaseRecord, result: unknown): Promise<CaseRecord | undefined> {
+    const work = task.tableWork;
+    if (!work?.pending) return;
+    const completed: any = result;
+    const exported = completed?.kind === "export" && completed?.status === "complete" && completed?.result?.downloadUrl;
+    const next = { ...work, pending: undefined,
+      proof: work.proof && exported ? `${work.proof}\n[Скачать XLSX](${exported})` : work.proof,
+      input: [...work.input,
+      { type: "function_call_output", call_id: work.pending.callId, output: JSON.stringify(result) }] };
+    const r = await this.pool.query(`UPDATE chat_messages SET updated_at=now(),
+      usage=jsonb_set(jsonb_set(usage,'{assistantCase,tableWork}',$4::jsonb),'{assistantCase,state}','"accepted"')
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
+      AND usage->'assistantCase'->>'state'='waiting_jobs' RETURNING *`,
+    [task.id, task.user, task.generation, JSON.stringify(next)]);
+    return r.rows[0] ? decode(r.rows[0]) : undefined;
+  }
+  async failWaitingTables(task: CaseRecord, code: string) {
+    const safe = /^[A-Z_]{1,80}$/.test(code) ? code : "TABLE_JOB_FAILED";
+    await this.pool.query(`UPDATE chat_messages SET text=$4,lease_until=NULL,updated_at=now(),
+      usage=jsonb_set(jsonb_set(usage,'{assistantCase,state}','"failed"'),'{assistantCase,deliveries}','{}')
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
+      AND usage->'assistantCase'->>'state'='waiting_jobs'`,
+    [task.id, task.user, task.generation, `Файловое задание не выполнено (${safe}). Автоматического повтора нет.`]);
   }
   private async tx<T>(fn: (db: PoolClient) => Promise<T>) {
     const db = await this.pool.connect();
@@ -96,6 +130,7 @@ export class AssistantStore {
     return !!r.rowCount;
   }
   async finish(task: CaseRecord, text: string, action?: ChatPlanAction, failed = false, terminal = false) {
+    if (task.assistant === "tables" && action) throw Error("ASSISTANT_SCOPE_REJECTED");
     const executor = task.assistant === "hint_prep" ? "hint" : "secretary";
     if (action && action.plan.executor !== executor) throw Error("ASSISTANT_SCOPE_REJECTED");
     return this.tx(async db => {
@@ -147,7 +182,7 @@ export class AssistantStore {
       usage=jsonb_set(usage,'{assistantCase,state}','"failed"')
       WHERE usage->'assistantCase'->>'state'='running' AND lease_until<now()`);
     return (await this.pool.query(`SELECT * FROM chat_messages
-      WHERE usage->'assistantCase'->>'state'='accepted' ORDER BY created_at LIMIT 10`)).rows.map(decode);
+      WHERE usage->'assistantCase'->>'state' IN ('accepted','waiting_jobs') ORDER BY created_at LIMIT 10`)).rows.map(decode);
   }
   async delivery(user: string, conversation: string, session: string) {
     // Claim before send: an ambiguous voice delivery is never replayed blindly.
