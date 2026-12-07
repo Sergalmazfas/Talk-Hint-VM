@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
-import { ChatError, hash, type MessageInput, type Message, type Attachment } from "./contracts";
+import { ChatError, hash, type MessageInput, type Message, type Attachment, type MessageAttachment } from "./contracts";
 import { proposedPlan, type ChatPlanAction } from "./plans";
 import { explicitVoiceApproval } from "./voicePlan";
 import { professionCardFromProfile } from "../../shared/taskIntake";
@@ -71,6 +71,44 @@ export class ChatRepository {
     return { conversations: result.rows.slice(0, 100).map(camel),
       nextCursor: result.rows.length > 100 ? result.rows[99].id : null };
   }
+  private async attachMetadata(user: string, rows: any[], messages: Message[]): Promise<Message[]> {
+    const ids = Array.from(new Set(messages.flatMap(m => m.attachmentIds ?? [])));
+    const byId = new Map<string, MessageAttachment>();
+    if (ids.length) {
+      const found = await this.pool.query(
+        `SELECT id, name, mime_type, size, status FROM chat_attachments
+         WHERE user_id=$1 AND id=ANY($2::varchar[]) AND status='ready'`,
+        [user, ids],
+      );
+      for (const a of found.rows) {
+        byId.set(a.id, {
+          id: a.id, name: a.name, mimeType: a.mime_type, size: Number(a.size), status: a.status,
+          downloadUrl: `/api/chat-v1/attachments/${a.id}`,
+        });
+      }
+    }
+    return messages.map((m, i) => {
+      const row = rows[i];
+      if (row?.usage?.documentHidden) return { ...m, attachments: [] };
+      const list: MessageAttachment[] = [];
+      for (const id of m.attachmentIds ?? []) {
+        const meta = byId.get(id);
+        if (meta) list.push(meta);
+      }
+      const exports = Array.isArray(row?.usage?.exportFiles) ? row.usage.exportFiles : [];
+      for (const exp of exports) {
+        if (exp && typeof exp.id === "string" && typeof exp.downloadUrl === "string" &&
+          typeof exp.name === "string" && typeof exp.mimeType === "string" &&
+          !list.some(item => item.downloadUrl === exp.downloadUrl)) {
+          list.push({
+            id: exp.id, name: exp.name, mimeType: exp.mimeType,
+            size: Number(exp.size) || 0, status: "ready", downloadUrl: exp.downloadUrl,
+          });
+        }
+      }
+      return list.length ? { ...m, attachments: list } : m;
+    });
+  }
   async messages(user: string, conversation: string, before?: number, admin = false) {
     const owns = await this.pool.query("SELECT id FROM chat_conversations WHERE id=$1 AND user_id=$2", [conversation, user]);
     if (!owns.rowCount) throw new ChatError("NOT_FOUND", 404);
@@ -83,7 +121,9 @@ export class ChatRepository {
       AND COALESCE(usage->>'agataSuperseded','false')<>'true'
       AND ($4::boolean OR COALESCE(usage->>'visibility','user')<>'admin')
       ORDER BY sequence DESC LIMIT 101`, [user, conversation, before || null, admin]);
-    return { messages: result.rows.slice(0, 100).reverse().map(publicMessage), hasMore: result.rows.length > 100 };
+    const orderedRows = result.rows.slice(0, 100).reverse();
+    const mapped = await this.attachMetadata(user, orderedRows, orderedRows.map(publicMessage));
+    return { messages: mapped, hasMore: result.rows.length > 100 };
   }
   async one(user: string, conversation: string, id: string, admin = false): Promise<Message> {
     await this.messages(user, conversation);
@@ -91,7 +131,8 @@ export class ChatRepository {
       [user, conversation, id]);
     if (!r.rowCount || r.rows[0].usage?.agataSuperseded === true || r.rows[0].usage?.documentHidden === true ||
       (!admin && r.rows[0].usage?.visibility === "admin")) throw new ChatError("NOT_FOUND", 404);
-    return publicMessage(r.rows[0]);
+    const [enriched] = await this.attachMetadata(user, [r.rows[0]], [publicMessage(r.rows[0])]);
+    return enriched;
   }
   /** Retell may extend the SAME user turn after requesting an early response.
    * Keep the original capture for audit, but exclude the superseded pair from normal history/context.

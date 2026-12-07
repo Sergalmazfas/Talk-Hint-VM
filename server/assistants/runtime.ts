@@ -314,6 +314,8 @@ Return only JSON {"operation":"dispatch_case|case_status|cancel_case|conversatio
         clearTimeout(deadline); deadline = setTimeout(() => abort.abort(), 210000); deadline.unref();
         const result = await (this.documents ??= new ConversationDocuments(new ChatService(this.repo, undefined as any)))
           .run(task, this.store.meter(task), abort.signal);
+        const sourceIds = Array.from(new Set((result.sources ?? []).map(s => s.id)));
+        if (sourceIds.length) await this.store.attachTableFiles(task, sourceIds);
         await this.store.finish(task, result.text, undefined, false, !result.question); return;
       }
       if (decision.assistant === "tables") { await runTableCase(); return; }

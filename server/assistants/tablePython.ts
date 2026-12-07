@@ -4,7 +4,7 @@ import { Client } from "@replit/object-storage";
 import { randomUUID } from "node:crypto";
 import { ChatService } from "../chat/service";
 import { ChatRepository } from "../chat/repository";
-import { safeName } from "../chat/contracts";
+import { safeName, DOCX_MIME } from "../chat/contracts";
 import { quoteModelRound, type ChatRoundMeter } from "../chat/roundMeter";
 import { CHAT_MODEL } from "../chat/provider";
 import type { Tables } from "../tables/service";
@@ -18,9 +18,14 @@ export const TABLE_PYTHON_TOOL = { type: "function" as const, name: "run_table_p
   strict: true, parameters: { type: "object", additionalProperties: false,
     properties: { request: { type: "string" }, attachmentIds: { type: "array", items: { type: "string" } },
       bookIds: { type: "array", items: { type: "string" } } }, required: ["request", "attachmentIds", "bookIds"] } };
-const mimes: Record<string, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "text/csv" | "application/pdf"> = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  csv: "text/csv", pdf: "application/pdf" };
-const INPUT_MIMES = new Set<string>([...Object.values(mimes), "application/vnd.ms-excel"]);
+const mimes: Record<string, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "text/csv" | "application/pdf" | typeof DOCX_MIME | "image/png" | "image/jpeg"> = {
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  csv: "text/csv", pdf: "application/pdf", docx: DOCX_MIME, png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+};
+const INPUT_MIMES = new Set<string>([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel", "text/csv", "application/pdf",
+]);
 const MAX_FILE = 10 * 1024 * 1024;
 const instructions = `You are the internal universal Tables Python worker. Reply briefly in the owner's language.
 Use the python tool to inspect supplied files, perform ALL calculations and create/update table columns.
@@ -108,7 +113,19 @@ export class TablePython {
     const citations: any[] = response.output.filter((o: any) => o.type === "message")
       .flatMap((o: any) => o.content ?? []).flatMap((c: any) => c.annotations ?? [])
       .filter((a: any) => a.type === "container_file_citation");
-    const unique = Array.from(new Map(citations.map(a => [a.file_id, a])).values());
+    let unique = Array.from(new Map(citations.map(a => [a.file_id, a])).values());
+    if (!unique.length && typeof this.api.containers?.files?.list === "function") {
+      const listed: any = await this.api.containers.files.list(container.id, {}, { signal });
+      const items: any[] = Array.isArray(listed?.data) ? listed.data : [];
+      unique = items
+        .filter((f: any) => f?.id && !uploaded.has(f.id) && f.source !== "user")
+        .map((f: any) => {
+          const filename = String(f.path || f.filename || "").split("/").pop() || "";
+          return { container_id: container.id, file_id: f.id, filename };
+        })
+        .filter((f: any) => f.filename && mimes[f.filename.split(".").at(-1)?.toLowerCase() ?? ""])
+        .slice(0, 3);
+    }
     if (!unique.length || unique.length > 3) throw Error("PYTHON_OUTPUT_FILES_REQUIRED");
     const files = [];
     for (const c of unique) {

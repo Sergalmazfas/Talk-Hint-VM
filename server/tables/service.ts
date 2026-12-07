@@ -221,10 +221,13 @@ export class Tables {
           const text = error ? `Таблица: операция не выполнена (${error}).`
             : job.kind === "import" ? `Записал: таблица «${job.input.name}» импортирована. ID: ${result.id}.`
             : `Таблица готова. [Скачать XLSX](${result.downloadUrl})`;
+          const usage = !error && job.kind === "export" && result?.downloadUrl
+            ? { exportFiles: [{ id: job.id, name: "table-export.xlsx", mimeType: XLSX_MIME, size: 0, status: "ready", downloadUrl: result.downloadUrl }] }
+            : {};
           await db.query(`INSERT INTO chat_messages
-            (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids)
-            VALUES($1,$2,$3,$4,$5,$6,'assistant',$7,'complete','[]')`,
-          [randomUUID(), owner, conversation, conv.next_sequence, job.id, digest(text), text]);
+            (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,usage)
+            VALUES($1,$2,$3,$4,$5,$6,'assistant',$7,'complete','[]',$8::jsonb)`,
+          [randomUUID(), owner, conversation, conv.next_sequence, job.id, digest(text), text, JSON.stringify(usage)]);
           await db.query("UPDATE chat_conversations SET next_sequence=next_sequence+1,updated_at=now() WHERE id=$1 AND user_id=$2",
             [conversation, owner]);
         }

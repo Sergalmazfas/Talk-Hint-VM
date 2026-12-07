@@ -1,3 +1,10 @@
+# 07.12.2026 — Файлы в сообщениях чата: серверный `attachments` (`downloadUrl`) + `tasks/ios/030.md`
+
+По решению владельца (файлы в чате как в ChatGPT: карточка с именем и меткой типа, тап → QuickLook + «Поделиться»):
+- Сервер: сообщения Агаты, текстового чата и HintFox теперь отдают `attachments` с `downloadUrl`, именем и типом для вложений владельца, результатов Таблиц/песочницы (`xlsx/csv/pdf/docx/png/jpg`, плюс `export_user_table`) и Документов; в `TablePython` добавлен fallback на `containers.files.list`.
+- Mac: написано задание `tasks/ios/030.md` (карточка + QuickLook + «Поделиться», скачивание через `api.chatBinary`, исправление MIME-allowlist и расширений временных файлов).
+- Проверка: `tsc` + 21/21 офлайн; живой `Grace_reconciliation.xlsx` в Dev скачан авторизованным `GET` (`HTTP 200`), сохранён (`69 480` Б) и открыт в `ExcelJS` (`3` листа, `1 121` строка), БД откачена `ROLLBACK`. Publish — владельца.
+
 # 07.12.2026 — Починена маршрутизация Excel→Таблицы, большие PDF, язык «Занимаюсь» и русские ошибки
 
 Разобраны production-дела `7876b3a1` (17:12–17:17 Chicago): в попытке 1 пустое сообщение с `.xlsx` выпало из `frontConversation` и дело ушло в `hint_prep`; в попытке 2 диспетчер отправил `.xlsx` в `documents` и упал на `DOCUMENT_TEXT_LIMIT`.

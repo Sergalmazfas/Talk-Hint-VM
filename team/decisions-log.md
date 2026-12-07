@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-07-chat-file-cards-ios030"></a>
+
+## 07.12.2026 — Файлы в сообщениях чата как в ChatGPT: сервер `attachments` + задание Mac `tasks/ios/030.md`
+
+Решение владельца: любой файл в сообщении чата (результаты помощников `xlsx/csv/pdf/docx/картинка` и вложения владельца) отображается карточкой с именем и маленькой меткой типа; тап → полноэкранный QuickLook + кнопка «Поделиться» сверху. Больше ничего в интерфейсе не менять.
+1. **Сервер (Dev):** `ChatRepository.messages`/`one` и `publicAttachment` отдают `attachments: [{ id, name, mimeType, size, status, downloadUrl }]` для всех режимов (Агата, текстовый чат, HintFox); `documents` прикрепляет прочитанные файлы к ответу; `export_user_table` (`resumeTables` и `tables/service.ts`) отдаёт `exportFiles` с `downloadUrl`; `TablePython` поддерживает `xlsx/csv/pdf/docx/png/jpg` и fallback на `containers.files.list` при отсутствии текстовой цитаты контейнера.
+2. **iOS:** подготовлено задание `tasks/ios/030.md` для Mac (карточка файла + QuickLook + «Поделиться», скачивание через `api.chatBinary` с расширением allowlist безопасных MIME и правильными расширениями временных файлов вместо `.file`).
+3. **Проверка:** офлайн `tsc` + 21/21 (`tablePython` + `attachments` контракт); Dev-проверка файла сверки `Grace_reconciliation.xlsx` (в памяти, `ROLLBACK`, без копирования в Git/ZIP): `GET` сообщений с `downloadUrl`, авторизованный `GET` `HTTP 200`, сохранение на диск (`69 480` Б) и открытие в `ExcelJS` (`3` листа, `1 121` строка), `$0.146614`. Publish — владельца.
+
 <a id="d-2026-12-07-grace-dispatch-pdf-lang"></a>
 
 ## 07.12.2026 — Исправление маршрутизации Excel/CSV, больших PDF, языка «Занимаюсь» и русских ошибок

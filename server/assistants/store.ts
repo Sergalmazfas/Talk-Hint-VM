@@ -65,15 +65,24 @@ export class AssistantStore {
     if (!work?.pending) return;
     const completed: any = result;
     const exported = completed?.kind === "export" && completed?.status === "complete" && completed?.result?.downloadUrl;
+    const exportFile = exported ? [{
+      id: String(completed.jobId || completed.id || task.id),
+      name: "table-export.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      size: 0,
+      status: "ready",
+      downloadUrl: String(exported),
+    }] : undefined;
     const next = { ...work, pending: undefined,
       proof: work.proof && exported ? `${work.proof}\n[Скачать XLSX](${exported})` : work.proof,
       input: [...work.input,
       { type: "function_call_output", call_id: work.pending.callId, output: JSON.stringify(result) }] };
     const r = await this.pool.query(`UPDATE chat_messages SET updated_at=now(),
       usage=jsonb_set(jsonb_set(usage,'{assistantCase,tableWork}',$4::jsonb),'{assistantCase,state}','"accepted"')
+        || CASE WHEN $5::jsonb IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('exportFiles', $5::jsonb) END
       WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
       AND usage->'assistantCase'->>'state'='waiting_jobs' RETURNING *`,
-    [task.id, task.user, task.generation, JSON.stringify(next)]);
+    [task.id, task.user, task.generation, JSON.stringify(next), exportFile ? JSON.stringify(exportFile) : null]);
     return r.rows[0] ? decode(r.rows[0]) : undefined;
   }
   async failWaitingTables(task: CaseRecord, code: string) {

@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 07.12.2026 — Файлы в чате как в ChatGPT: сервер `attachments` готов (Dev), Mac ждёт `030.md`
+
+Сервер: `ChatRepository.messages`/`one` и `publicAttachment` отдают `attachments` (`downloadUrl`, `name`, `mimeType`, `size`) для Агаты, текстового чата и HintFox; `documents` и `export_user_table` прикрепляют файлы к сообщению; `TablePython` поддерживает `xlsx/csv/pdf/docx/png/jpg` и fallback на `containers.files.list`.
+Dev-проверка `Grace_reconciliation.xlsx` (`ROLLBACK`, без копирования файлов в Git/ZIP): `HTTP 200`, сохранено `69 480` Б, открыто `ExcelJS` (`3` листа, `1 121` строка). Задание для Mac: `tasks/ios/030.md`. Publish — владельца; #721 открыта до Publish.
+
 ## 07.12.2026 — Починена маршрутизация Excel→Таблицы, большие PDF частями, язык и ошибки (Dev)
 
 По production-сбою `7876b3a1` (17:12–17:17 Chicago): пустые сообщения с вложениями сохраняются в контексте диспетчера; `xlsx/xls/csv` и «посчитай/сверь/таблица» всегда идут в `tables` (Python-песочница); большие PDF (>10 стр., до 50 стр.) читаются частями; «Занимаюсь…» — на языке речи владельца; ошибки — на русском по существу.
