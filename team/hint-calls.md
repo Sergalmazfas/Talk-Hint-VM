@@ -26,6 +26,19 @@
 <!-- HINT_CALLS:BEGIN -->
 | Дата Chicago | Среда | Подсказчик | Всего / использовано / % | p50 до экрана | Цель | Стоимость Hint | Версия |
 |---|---|---|---|---|---|---|---|
+| 2026-12-07 | production | DeepHint → прежний DeepHint | 29 / неизвестно / неясно | не измерено | неясно | неизвестно | d017aa8582c290c3b51358730e1f052d31eb0068 |
+<!-- hint-call:eyJpZCI6IjU0ZTA5MTNiZDlmMDc4Y2YxM2Y5NzJhMCIsImRhdGUiOiIyMDI2LTEyLTA3IiwiZW52aXJvbm1lbnQiOiJwcm9kdWN0aW9uIiwicHJvdmlkZXIiOiJEZWVwSGludCIsImZhbGxiYWNrIjp0cnVlLCJ0b3RhbCI6MjksInVzZWQiOm51bGwsInBlcmNlbnQiOm51bGwsInA1MCI6bnVsbCwicDk1IjpudWxsLCJsYXRlbmN5U2FtcGxlcyI6W10sImdvYWwiOiLQvdC10Y/RgdC90L4iLCJjb3N0VXNkIjpudWxsLCJjb3N0RXN0aW1hdGVkIjpmYWxzZSwiY29kZVZlcnNpb24iOiJkMDE3YWE4NTgyYzI5MGMzYjUxMzU4NzMwZTFmMDUyZDMxZWIwMDY4In0= -->
+| 2026-12-07 | production | RealHint | 7 / 3 / 42.9% | не измерено | неясно | неизвестно | d017aa8582c290c3b51358730e1f052d31eb0068 |
+<!-- hint-call:eyJpZCI6ImUxNTlmYzc4ZWViNGZiYTAyOWY1NDRkYSIsImRhdGUiOiIyMDI2LTEyLTA3IiwiZW52aXJvbm1lbnQiOiJwcm9kdWN0aW9uIiwicHJvdmlkZXIiOiJSZWFsSGludCIsImZhbGxiYWNrIjpmYWxzZSwidG90YWwiOjcsInVzZWQiOjMsInBlcmNlbnQiOjQyLjksInA1MCI6bnVsbCwicDk1IjpudWxsLCJsYXRlbmN5U2FtcGxlcyI6W10sImdvYWwiOiLQvdC10Y/RgdC90L4iLCJjb3N0VXNkIjpudWxsLCJjb3N0RXN0aW1hdGVkIjpmYWxzZSwiY29kZVZlcnNpb24iOiJkMDE3YWE4NTgyYzI5MGMzYjUxMzU4NzMwZTFmMDUyZDMxZWIwMDY4In0= -->
+
+### Неделя 2026-11-30 — 2026-12-07 (America/Chicago, правая граница не включена)
+
+| Среда | Подсказчик | Звонков в журнале | Использовано / всего | p50 / p95 до экрана | Цель да / нет / неясно | Учтено Hint |
+|---|---|---:|---|---|---|---|
+
+Нет сопоставимых строк DeepHint/RealHint без fallback за эту неделю. Это не доказательство отсутствия звонков.
+
+Квантили рассчитаны из сохранённых телефонных замеров, не усреднением p50 звонков. Стоимость — только учтённый Hint.
 <!-- HINT_CALLS:END -->
 
 Правила: [решение владельца](decisions-log.md#d-2026-12-06-hint-short-reports) ·
