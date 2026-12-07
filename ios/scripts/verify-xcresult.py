@@ -422,6 +422,17 @@ REQUIRED_TESTS = {
         "testTimingRecorderWaitsForLateSpeechEndAllowsNegativeAndUsesOneClock",
         "testSecondCallStreamDoesNotInheritHintIdsAndSinkSeesOnlyActualFrames",
     ),
+    "HintStaleTranslationTests": (
+        "testNewEnglishWithoutRussianClearsPreviousRussianOnSameScreen",
+        "testDelegateNilAndEmptyStringTranslationBothClearTheLabel",
+        "testCollapsedTranslationNeverBringsBackOldRussian",
+        "testChoiceAndSayTransitionsNeverShowAPreviousRussian",
+        "testLateOrForeignFramesNeverReplaceTheCurrentPair",
+        "testLateRussianOfFinishedCallIsDroppedOnUnpinnedStream",
+        "testInvalidationKeepsPairNewEnglishClearsAndRestoreBringsItsOwnPair",
+        "testAllCapturedMintStreamsNeverShowStaleRussian",
+        "testSnapshotsOfRealInCallScreen",
+    ),
 }
 
 

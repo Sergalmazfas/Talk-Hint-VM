@@ -989,12 +989,11 @@ final class InCallViewController: UIViewController {
             // Plain-text path: show the primary (and optional secondary) label.
             suggestionPrimaryLabel.text = en
             suggestionPrimaryLabel.isHidden = false
-            if let translation = translation, !translation.isEmpty {
-                suggestionSecondaryLabel.text = translation
-                suggestionSecondaryLabel.isHidden = false
-            } else {
-                suggestionSecondaryLabel.isHidden = true
-            }
+            // 028: every accepted snapshot is a full EN/RU pair. Assign RU even
+            // when it is empty, so updateHintTranslation (which derives
+            // visibility from `.text`) can never re-show the previous RU.
+            suggestionSecondaryLabel.text = translation ?? ""
+            suggestionSecondaryLabel.isHidden = (translation ?? "").isEmpty
             // Remove any stale CHOICE buttons left from the previous hint.
             choiceButtonsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
             choiceButtonsStack.isHidden = true
