@@ -7,6 +7,12 @@
 **Итог: 🟢 DONE — Dev-сервер,380 PASS/23 integration SKIP, TypeScript PASS,
 финальная голосовая синтетика2/2 PASS.** Не приёмка физического iPhone.
 
+Основной серверный SHA:
+[`27cd4e87`](https://github.com/Sergalmazfas/Talk-Hint-VM/commit/27cd4e87d35a7591371a7cca48a887f7a3548fa4).
+[Diff от базы5c3d0080](https://github.com/Sergalmazfas/Talk-Hint-VM/compare/5c3d008047dfcf5d219bd42166af07c6cadaf3f6...27cd4e87d35a7591371a7cca48a887f7a3548fa4).
+ZIP `assistants-step3b-27cd4e87.zip`: изменения и доказательства, отдельная
+карточка сдачи. Следующий commit лишь фиксирует эти ссылки/SHA в отчёте и очереди.
+
 ## Устройство и границы
 
 - Основной инструмент `run_table_python` у внутреннего Tables helper:
