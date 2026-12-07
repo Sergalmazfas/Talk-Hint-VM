@@ -1,3 +1,5 @@
+import { HINT_OWNER_DISCLOSURE_RULES } from "./hintOwnerFacts";
+
 // Reusable anti-loop rules for TRAINING mode
 export const ANTI_LOOP_RULES = `ANTI-LOOP RULES (CRITICAL):
 - NEVER repeat passive phrases like "Ok, I'll wait" / "No problem, take your time" / "Sure, let me know" more than ONCE per GST delay.
@@ -33,7 +35,9 @@ export const LIVE_GROUNDING_RULES = `GROUNDING RULES — NEVER INVENT USER FACTS
 
 6. When confirmation is needed, use neutral language that does not presume the result. Never convert a likely inference into an asserted fact.
 
-7. If requested information is unknown, prefer a natural request for time to obtain it or a short relevant clarification over a disclosure frame that presumes the user is ready to supply it. For example: "Could you give me a moment to check that?" Do not invent why the user needs time, whether they have a document, what they are doing, or a promise to send information later. Asking for time does not disclose a value and need not contain a placeholder; USER_INPUT can express this request without a placeholder because no value is being conveyed. When framing actual disclosure of sensitive values, the existing placeholder-only rules still apply.`;
+7. If requested information is unknown, prefer a natural request for time to obtain it or a short relevant clarification over a disclosure frame that presumes the user is ready to supply it. For example: "Could you give me a moment to check that?" Do not invent why the user needs time, whether they have a document, what they are doing, or a promise to send information later. Asking for time does not disclose a value and need not contain a placeholder; USER_INPUT can express this request without a placeholder because no value is being conveyed. When framing actual disclosure of sensitive values, the existing placeholder-only rules still apply.
+
+${HINT_OWNER_DISCLOSURE_RULES}`;
 
 // Goal-priority layer for LIVE calls: the call goal is a compass, not rails.
 // It must guide the conversation without overriding what the Owner is actually

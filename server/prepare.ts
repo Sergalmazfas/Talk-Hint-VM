@@ -11,6 +11,7 @@ export const PREPARE_MODEL = "gpt-5.6-sol";
 
 import { savedPlanOpeningRequest, type PlanOpening } from "./callPlans/opening";
 import type { CallPlan } from "../shared/callPlan";
+import { HINT_FACT_OUTPUT, confirmedHintOwnerFacts } from "../shared/hintOwnerFacts";
 
 /** Existing PREPARE provider/format, but no session history, reset or goal
  * mutation. Invoked only by the live saved-Hint-plan path, not by plan reads. */
@@ -398,7 +399,7 @@ export function prepareOpeningPhrase(
     const history = getPrepareHistory(userId);
     const epoch = prepareEpochs.get(userId) ?? 0;
     const request = [...history, { role: "user", content: `I confirm this call goal: "${confirmedGoal}"` } as PrepareTurn];
-    const raw = await callSol(PREPARE_SYSTEM_PROMPT + OPENING_FORMAT_RULES, request);
+    const raw = await callSol(PREPARE_SYSTEM_PROMPT + OPENING_FORMAT_RULES + HINT_FACT_OUTPUT, request);
     const parsed = parseJsonLoose(raw);
     if (!parsed || typeof parsed.opening_phrase_en !== "string" || !parsed.opening_phrase_en.trim()) {
       console.error("[Prepare] Unparseable opening phrase:", raw.slice(0, 200));
@@ -412,7 +413,10 @@ export function prepareOpeningPhrase(
       translation: typeof parsed.translation === "string" ? parsed.translation.trim() : "",
     };
     // Persist before clearing the only source of questionnaire facts. Failure keeps it retryable.
-    const hintPlan = persistHint ? await persistHint({ goal: confirmedGoal, history: [...history], opening }) : undefined;
+    const ownerAnswerFacts = confirmedHintOwnerFacts(parsed.ownerAnswerFacts,
+      history.filter(t => t.role === "user").map(t => t.content));
+    const hintPlan = persistHint ? await persistHint({ goal: confirmedGoal,
+      history: [...history], opening, ownerAnswerFacts }) : undefined;
     // Goal confirmed and opening delivered — preparation is done.
     clearPrepareState(userId);
     return {

@@ -1,11 +1,15 @@
 import { callPlanSchema } from "../../shared/callPlan";
+import { confirmedHintOwnerFacts } from "../../shared/hintOwnerFacts";
 
 type Turn = { role: string; content: string };
 export type HintPreparation = {
   goal: string; history: Turn[]; opening: { phraseEn: string; translation: string };
+  ownerAnswerFacts?: unknown;
 };
 /** Preserve answers WITH their questions; never silently truncate facts to fit. */
 export function questionnairePlan(input: HintPreparation, targetPhone?: string) {
+  const ownerAnswerFacts = confirmedHintOwnerFacts(input.ownerAnswerFacts,
+    input.history.filter(t => t.role === "user").map(t => t.content));
   const ownerFacts: string[] = [];
   let question = "";
   for (const turn of input.history) {
@@ -28,9 +32,10 @@ export function questionnairePlan(input: HintPreparation, targetPhone?: string) 
     .flatMap(t => t.content.match(/\+[1-9]\d{6,14}(?!\d)/g) ?? [])));
   const phone = targetPhone || (phones.length === 1 ? phones[0] : undefined);
   return callPlanSchema.parse({
-    goal: input.goal, ownerFacts, sayAsk: [input.opening.phraseEn],
+    goal: input.goal, ownerFacts, ownerAnswerFacts, sayAsk: [input.opening.phraseEn],
     expectedQuestions: [], unknowns: [], disclosurePolicy: {
-      allowed: [], forbidden: ["Passwords, PINs, OTPs, SSNs and payment credentials must not be disclosed."],
+      allowed: ["Confirmed owner's phone, name, address, phone model and truck, when asked."],
+      forbidden: ["Passwords, PINs, one-time codes, card and financial account numbers must not be disclosed."],
     },
     language: "en", executor: "hint", intakeOrigin: "preparation",
     ...(phone ? { targetPhone: phone } : {}),

@@ -3330,7 +3330,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 const sid = callSid;
                 liveHint = await startHintProvider(streamUserId, sid,
                   () => JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
-                    plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
+                    ownerContext, plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
                     () => callSettings.translationEnabled && callSettings.liveHintsEnabled,
                     () => callSettings.liveHintsEnabled, fallbackHints);
                 if (liveHint && "flux" in liveHint && sttSwapState === "swapped") {

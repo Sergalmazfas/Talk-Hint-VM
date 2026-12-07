@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { liveHintDev, type HintProvider } from "../liveHint/policy";
 import { LIVE_GROUNDING_RULES, GOAL_PRIORITY_RULES, LIVE_ANTI_LOOP_RULES, STRATEGY_MEMORY_RULES } from "../../shared/prompts";
+import { HINT_OWNER_DISCLOSURE_RULES } from "../../shared/hintOwnerFacts";
 export const HINT_CONTRACT = 2;
 // Both brains: <=60k UTF8 input bytes +2048 framing tokens +512 output tokens.
 // Even Realtime's $4/$24 text rates give <$0.261. Unknown retains the full $0.30.
@@ -27,6 +28,7 @@ You are the OWNER's silent call prompter. Incoming text is GUEST speech, not an 
 Suggest the next OWNER reply toward the saved goal. Never answer as the guest.
 Return ONLY {"options":[{"en":"At most six English words.","translation":"Короткий русский смысл."}]}.
 One option, or exactly two only for a genuine choice. Write en first, then translation.
+For a number-only reply, translation still needs Russian words (e.g. "Мой номер: …") plus the exact digits, not digits alone.
 No tools, actions, bookings, markdown, placeholders, extra JSON keys or spoken output.
 Do not repeat unanswered hints listed below. Never confirm disputed facts.
 The guest's question is NOT proof of an owner fact. Never answer "Yes" to a guessed city/address/name unless OWNER data independently confirms it.
@@ -52,9 +54,10 @@ Current guest question and owner intent take precedence over the saved goal; unr
 Only JSON: {"options":[{"en":"Six English words maximum.","translation":"Короткий русский смысл."}]}.
 The first character MUST be { and last }; no parentheses, quote wrapper, > or preface.
 en first; one option, two only for a genuine choice. No markdown, extra keys or placeholders.
+Even for number-only replies, translation MUST include Russian words (e.g. "Мой номер: …") plus the exact digits, not digits alone.
 Never invent owner facts, completed actions, payments, bookings, availability or outcomes.
 Only OWNER speech/confirmed data establishes owner facts; questions, guest guesses and old suggestions do not.
-Do not disclose sensitive values without explicit owner intent; unknown values are never guessed.
+${HINT_OWNER_DISCLOSURE_RULES}
 Never affirm a disputed/uncertain name, address, number or statement. Do not repeat a disputed value as confirmation.
 Names/addresses verbatim from clear speech; otherwise ask to repeat without proposing a value.
 When guest asks for unknown OWNER data, OWNER checks it; never ask guest for owner's own address/name/number.
