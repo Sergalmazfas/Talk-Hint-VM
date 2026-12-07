@@ -4,6 +4,7 @@ import { ChatError } from "./contracts";
 import type { IntakeAssessment, IntakeWarning } from "./intake";
 import { PlanValidationError, planValidation } from "./planValidation";
 import { taskFrameFacts } from "../../shared/taskFrame";
+import { withHintTarget } from "../callPlans/target";
 
 /** A model may propose data, never approve it or acquire a dialing capability. */
 export type ChatPlanAction = {
@@ -17,10 +18,16 @@ export type ChatPlanAction = {
   voiceTransport?: "agata";
   result?: { id?: string; status?: string; expiresAt?: string; taskId?: string };
 };
-export function proposedPlan(raw: unknown): ChatPlanAction {
+export function proposedPlan(raw: unknown, history: { role?: string; text: string }[] = []): ChatPlanAction {
   const parsed = callPlanSchema.safeParse(raw);
   if (!parsed.success) throw new PlanValidationError(planValidation("schema", parsed.error.issues));
-  let plan = checklistCallPlan(parsed.data);
+  const checklist = checklistCallPlan(parsed.data);
+  let plan = withHintTarget(checklist, history);
+  if (plan !== checklist) {
+    const targeted = callPlanSchema.safeParse(plan);
+    if (!targeted.success) throw new PlanValidationError(planValidation("schema", targeted.error.issues));
+    plan = targeted.data;
+  }
   if (plan.executor === "secretary" && plan.secretaryOpening) {
     const o = plan.secretaryOpening;
     // Existing iOS renders these signed fields; no unknown native field is needed to read the card.

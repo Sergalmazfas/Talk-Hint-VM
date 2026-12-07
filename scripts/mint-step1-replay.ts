@@ -16,7 +16,8 @@ import { questionnairePlan } from "../server/callPlans/questionnaire";
 import { callPlanContext, callPlanSchema, type CallPlan } from "../shared/callPlan";
 import { confirmedHintOwnerFacts } from "../shared/hintOwnerFacts";
 
-const root = "generated-artifacts/mint-step1";
+const step2 = process.argv.includes("--step2");
+const root = step2 ? "generated-artifacts/mint-step2" : "generated-artifacts/mint-step1";
 const budget = new EagerTestBudget(`${root}/budget.json`, 3_000_000);
 const runId = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 6);
 const safe = (s: string) => s.replace(/\d(?:[\s()+.-]*\d){7,}/g, "[PHONE]")
@@ -73,8 +74,22 @@ async function main() {
   const checkpoint = async () => writeFile(`${root}/run-${runId}.json`,
     JSON.stringify({ ...result, budget: await budget.read() }, null, 2));
   const preparedFrom = process.argv.find(a => a.startsWith("--prepared-from="));
-  let plan: CallPlan | undefined;
-  if (preparedFrom) {
+  let plan: CallPlan | undefined, boundPlans: CallPlan[] | undefined;
+  if (step2) {
+    const proof = JSON.parse(await readFile(`${root}/bound-plans.json`, "utf8"));
+    if (proof.rolledBack !== true || proof.remainingFixtureCalls !== 0 || proof.plans?.length !== 2)
+      throw Error("DEV_BIND_PROOF_REQUIRED");
+    boundPlans = proof.plans.map((p: any) => {
+      const value = callPlanSchema.parse(p.plan);
+      if (!p.boundAndReadBack || value.targetPhone !== input.calls[1].plan.targetPhone ||
+        value.goal !== p.goalText || p.hash !== p.transmitted.HintPlanHash ||
+        p.id !== p.transmitted.HintPlanId) throw Error("DEV_BIND_PROOF_MISMATCH");
+      return value;
+    });
+    plan = boundPlans![1];
+    result.preparation = { plan, boundPlans, reusedFrom: "real_Dev_store_save_GET_wire_bind_metadata_ROLLBACK" };
+    await checkpoint();
+  } else if (preparedFrom) {
     const previous = JSON.parse(await readFile(preparedFrom.slice(16), "utf8"));
     plan = callPlanSchema.parse(previous.preparation.plan);
     const verified = confirmedHintOwnerFacts(plan.ownerAnswerFacts, [input.calls[1].plan.ownerFacts.join(" ")]);
@@ -129,9 +144,9 @@ async function main() {
     const session = new SharedHintSession("CA" + String(callIndex).padStart(32, "0"), call.provider, {
       brain,
       context: () => JSON.stringify({
-        goal: callIndex === 1 ? plan!.goal : "",
+        goal: boundPlans ? boundPlans[callIndex].goal : callIndex === 1 ? plan!.goal : "",
         ownerContext: `Owner-confirmed phone: ${input.knownBeforeReplay.phone}. Phone model: ${input.knownBeforeReplay.device}.`,
-        plan: callIndex === 1 ? callPlanContext(plan!) : "",
+        plan: boundPlans ? callPlanContext(boundPlans[callIndex]) : callIndex === 1 ? callPlanContext(plan!) : "",
         conversation: conversation.slice(-24),
       }),
       emit: e => { if (e.type === "suggestion") cards.push(e); },
@@ -177,27 +192,29 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
   const runId = result.runId;
   const charges = Object.values(state.attempts);
   return [
-    "Прочитал перед работой: паспорт v32, последние записи журнала решений 07.12.2026, hint-experiments.",
-    "", "# Шаг1: Mint, по каждой реплике было → стало", "",
+    `Прочитал перед работой: паспорт v${step2 ? 33 : 32}, последние записи журнала решений 07.12.2026, hint-experiments.`,
+    "", `# Шаг${step2 ? 2 : 1}: Mint, по каждой реплике было → стало`, "",
     "**Текстовый Dev-replay**, не аудиоперепроверка/STT/экран iPhone и не новый звонок.",
     "Было — сохранённый production-результат из c1a0e2a5, не повторный запуск старого кода.",
     "Стало — текущий SharedHintSession и реальные API неизменённых моделей.",
     "Call1: RealHint; call2: DeepHint без принудительного воспроизведения старого schema fallback.",
     "Профиль для replay — явно заданные владельцем номер/модель телефона,",
-    "**не** восстановленный historical ownerContext. Шаг2/bind не исправлялся:",
-    "первый звонок по-прежнему без плана; профиль не заменяет его цель.",
+    "**не** восстановленный historical ownerContext.",
+    step2 ? "Оба плана реально прошли новое сохранение/GET/параметры/bind/metadata в Dev с итоговым ROLLBACK. Старый production-план не изменялся."
+      : "Шаг2/bind не исправлялся: первый звонок по-прежнему без плана; профиль не заменяет его цель.",
     "Исторические ответы владельца подаются только после соответствующей реплики:",
     "не симулируем, будто он произнёс новые карточки, и не подглядываем в будущие ответы.",
     result.preparation.reusedFrom
-      ? `План Sol повторно использован из ${result.preparation.reusedFrom}, sourceQuote сверены заново, дополнительных Sol-запросов нет.`
+      ? `План повторно использован из ${result.preparation.reusedFrom}; дополнительного запроса подготовки для replay нет.`
       : "Первая фраза/факты получены одним прежним Sol-запросом, sourceQuote сверены.",
     "Личные номера в этом документе маскированы.", "",
     `Run: \`${runId}\`. Реплик ${result.rows.length}; ответы со своим номером: ${result.phoneAnswers.filter((r: any) => r.correct).length}/2.`,
     `Финальных новых карточек: ${result.rows.filter((r: any) => r.after?.hintPhase === "final").length}/44; отсутствие новой карточки и причины показаны отдельно, не выданы за успех.`,
     `Бюджет всей серии: $${(state.occupied / 1e6).toFixed(6)} / $3.`,
     `Квитанций ${charges.length}; оценочных ${charges.filter(a => a.charge?.estimated).length}; незавершённых ${charges.filter(a => !a.charge).length}.`,
-    "Sol: usage сохранён, тариф в Hint ledger не задан — оставлен полный",
-    "$0.30 тестовый конверт, **не** выдан за фактический счёт/voiceMonthly.",
+    ...(step2 ? ["Агата: usage по существующему frozen-тарифу gpt-6-sol ($2.50/$10 за1M input/output); тестовый резерв возвращён после квитанции."]
+      : ["Sol: usage сохранён, тариф в Hint ledger не задан — оставлен полный",
+        "$0.30 тестовый конверт, **не** выдан за фактический счёт/voiceMonthly."]),
     "Hint usage посчитан существующим тарифным учётом; расходы всех попыток в одном ledger.", "",
     "| Звонок / G | Mint (STT) | Было: EN | Стало: EN / RU | Состояние / причина |",
     "|---|---|---|---|---|",
@@ -209,7 +226,7 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
       const state = f?.hintPhase ?? "новой карточки нет";
       return `|${r.call}/${r.g}|${safe(r.text)}|${safe(r.before)}|${f ? safe(f.en + " / " + f.translation) : "—"}|${safe(state + "; " + rejection.join(", "))}|`;
     }),
-    "", "Streaming без final, schema/duplicate и смысловые дефекты не объявляются исправленными шагом1:",
+    "", "Streaming без final, schema/duplicate и смысловые дефекты не объявляются исправленными этим шагом:",
     "их видимые результаты приведены выше; общий отказ/fallback — отдельный шаг3.",
     "Нет измерения «конец физической речи → экран», прочтения/использования новых карточек владельцем.",
   ].join("\n") + "\n";

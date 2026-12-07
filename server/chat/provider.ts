@@ -302,7 +302,7 @@ Do not restart the interview: ask only one missing essential if needed.`;
         catch { throw new PlanValidationError(planValidation("json")); }
         if (!args || typeof args !== "object" || Array.isArray(args)) throw new PlanValidationError(planValidation("json"));
         const { intake, ...plan } = args as Record<string, unknown>;
-        proposal = proposedPlan({ ...plan, intakeOrigin: "app_chat" });
+        proposal = proposedPlan({ ...plan, intakeOrigin: "app_chat" }, limitedHistory(history));
         if (intakeContext?.assistantExecutor && proposal.plan.executor !== intakeContext.assistantExecutor)
           throw new ChatError("ASSISTANT_SCOPE_REJECTED", 403);
         if (correctionUsed) {

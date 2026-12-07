@@ -21,3 +21,19 @@ Calls may fail before any call screen exists; view teardown is not a reliable li
 - Async classifier results must compare-and-set against a goal snapshot so a late result can't overwrite a newer explicit set_goal.
 - Feed events are deduped client-side (server re-echoes `goal_set` on reconnect since persisted selections are re-sent).
 - Known accepted limitation: state is user-scoped, not call-scoped — two simultaneous calls by one user would share a goal.
+
+**Prepared-plan boundary:** resolve a missing recipient from this task's evidence
+before the owner reviews the card/hash. Do not enrich an already approved plan
+in the save/bind layer, and never treat the owner's own phone as the recipient.
+An unrelated old chat number may exclude a known owner number, not nominate the
+next destination.
+
+**Why:** a saved card can contain a support number only in prose while lacking a
+structured target. Reusing any pending plan would attach the wrong purpose;
+repairing it after approval would silently change the hash already held by the
+phone. Both break the link between what the owner reviewed and what grounds Hint.
+
+**How to apply:** verify the entire proposal → saved list → selected id/hash and
+number → call metadata → brain context chain, not just that the draft exists.
+Old approved snapshots remain immutable; missing/ambiguous targets need a newly
+reviewed proposal or the existing explicit recipient selection.

@@ -1,3 +1,13 @@
+# 07.12.2026 — Mint1 принят; Mint2 передаёт план Агаты в Hint
+
+Владелец принял шаг1 с открытым остатком3/44 в hint-experiments.
+Шаг2 DONE сервера Dev: targetPhone до хэша, собственный номер не адресат;
+save/GET/параметры/bind/metadata/контекст2/2, ROLLBACK/fixture calls0.
+172 PASS/tsc, синтетический голосовой мозг Агаты1/1, replay44/номер2/2 final.
+$0.187625/$3, held/estimated0. iOS027 ожидает Mac, не проверка iPhone/Retell.
+Без DDL/TEMP/TRUNCATE/Publish/production-записей; шаг3 не начат.
+[Отчёт](../docs/mint-fix-step2.md).
+
 # 07.12.2026 — Mint1: продолжение по решению владельца, снова STOP
 
 Неизвестное в квадратных скобках вместо догадок; известный номер2/2 final.

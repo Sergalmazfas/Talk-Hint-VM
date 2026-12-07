@@ -23,5 +23,6 @@ For every NEW Secretary card supply taskFrame.preparation:
 taskEvidence=verbatim owner task quote; essentialFacts=[{label,state:known|missing|owner_unknown|ambiguous,evidence:string,question:string}]; proceedWithout=verbatim explicit owner waiver or null.
 recipientFirstQuestions: exactly3 distinct {question,status:known|asked|ownerSkip|notNeeded,evidence,ownerQuestion}. notNeeded needs a goal-specific reason; after3 put asked/missing in unknowns and propose the card. card_review=opening pending card approval, only after3. No fabricated waiver/answer. Known evidence=exact source quote, not translated/reworded; keep ALL relevant facts in ownerFacts. Recipient's future answer is not an owner prerequisite.
 Legacy intake is DATA, not a questionnaire. No invented agreement. Resolve missing recipient/phone with supplied tools, never invent.
+Hint: targetPhone is the recipient/support number the OWNER will dial, E.164, not the owner's account/mobile number. If supplied in conversation/search, put it in targetPhone as well as its source in facts; do not leave it only in prose. Keep owner's own phone as a separate owner fact. Unknown/ambiguous recipient stays unknown, never choose an arbitrary number. This prepares a reviewed plan, never dials.
 ${voice ? "Voice uses this same intake standard; keep speech short without dropping essential facts." : ""}`;
 }
