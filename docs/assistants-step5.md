@@ -105,4 +105,16 @@ Unknown/удержание0; existing-schema lab откатан ROLLBACK, зап
 экран/гео-разрешение настоящего iPhone не проверены. Без026 голос всё равно
 работает: помощник попросит исходную точку, профильную GPS не подставит.
 Publish/production/Secrets не менялись. Шаг6 не запускался в этом поручении.
-ZIP/SHA добавляются в поставке после фиксации исходников.
+## Поставка
+
+Код [`14a758cd4b9f42a77a38eeca3881b4b6045c1d63`](https://github.com/Sergalmazfas/Talk-Hint-VM/commit/14a758cd4b9f42a77a38eeca3881b4b6045c1d63).
+[Diff от основы2a2da6e2](https://github.com/Sergalmazfas/Talk-Hint-VM/compare/2a2da6e24a8ad8f1e2fa04aec79b23ac4f345a29...14a758cd4b9f42a77a38eeca3881b4b6045c1d63).
+[iOS026 для Mac](../tasks/ios/026.md).
+ZIP `assistants-step5-14a758cd.zip` выдан отдельной карточкой Library:
+изменённые файлы/diff/manifest, тесты, обе попытки и Maps preflight.
+Никаких ключей, реальных координат владельца или production-логов.
+Метаданные архива/ссылки фиксируются отдельным коммитом, не меняющим код.
+
+После итогового кода Dev перезапущен один раз: порт5000/schemaOK,
+без стартовой ошибки. Landing/скриншот PASS; приватный signed-in чат
+в браузере/на iPhone не проверялся, авторизация не отключалась.

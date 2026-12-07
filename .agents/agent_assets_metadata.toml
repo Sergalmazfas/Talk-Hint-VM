@@ -6459,3 +6459,17 @@ mtime_ms = 1796637533941
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6bfd2066-0245-4c48-829b-a14938ddb492/d6fad0d0-2ae3-4788-a895-4f2f2cbaf85d"
 storage_version_token = "1796637542568396"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Hbtc746D7uqS0NlRE5Jlq"
+uri = "file://generated-artifacts/assistants-step5-14a758cd.zip"
+type = "unspecified"
+title = "Шаг5: Maps и расчёт$/mi — ZIP изменений"
+description = "Код14a758cd, diff,442PASS/49SKIP, реальный Google Places/Routes и native context ACK. Все попытки$0.120890/$3. iOS026 ждёт Mac; без Publish."
+logical_id = "42073948-2512-4939-a7b1-857b7bdf5858"
+content_hash = "sha256:1858a027884e21d790bb811c70887b4369d6b856427851801fcad65644861abc"
+size = 288817
+mtime_ms = 1796639329629
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/42073948-2512-4939-a7b1-857b7bdf5858/5354965b-608d-4b44-afdb-3f191a0bd01d"
+storage_version_token = "1796639368490477"
+content_type = "application/octet-stream"
