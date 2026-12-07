@@ -78,10 +78,56 @@ final class SessionStore {
     /// 025: the saved Hint plan the owner chose, held in RAM until the ordinary call tap.
     /// Valid only while the live goal is still that plan's goal; never persisted, never dials.
     private var chosenHintPlan: SelectedHintPlan?
+    /// 027: true when the live goal was set ONLY by the chosen plan (not an independent goal).
+    private var chosenPlanOwnsGoal = false
+    /// 027: the explicit "Use for the next call" asked the dialer to show the plan's own
+    /// structured targetPhone. `serial` grows per pick so each call screen applies it once.
+    struct HintDialRequest: Equatable { let serial: Int; let phone: String }
+    private var hintDialRequest: HintDialRequest?
+    private var hintDialSerial = 0
+    /// 027: posted after an explicit pick; observers only refresh UI, never dial.
+    static let chosenHintPlanDidChange = Notification.Name("talkhint.chosenHintPlanDidChange")
 
     func chooseHintPlan(_ plan: SelectedHintPlan?) {
         chosenHintPlan = plan
-        if let plan { callGoal = plan.goal }
+        hintDialRequest = nil
+        chosenPlanOwnsGoal = false
+        if let plan {
+            chosenPlanOwnsGoal = callGoal != plan.goal
+            callGoal = plan.goal
+        }
+    }
+
+    /// 027: the owner's explicit "Use for the next call" from the saved-plans list. Holds the
+    /// exact plan, sets its goal and asks the dialer to show ITS targetPhone (only the
+    /// structured E.164 field; nothing from chat text, facts or the profile). Not a call.
+    func useHintPlanForNextCall(_ plan: SelectedHintPlan) {
+        chooseHintPlan(plan)
+        if let phone = plan.targetPhone, PrepareHintPlanRef.isE164(phone) {
+            hintDialSerial += 1
+            hintDialRequest = HintDialRequest(serial: hintDialSerial, phone: phone)
+        }
+        NotificationCenter.default.post(name: Self.chosenHintPlanDidChange, object: self)
+    }
+
+    /// 027: the pending dialer number newer than `serial`, while that plan is still held.
+    func pendingHintDial(after serial: Int) -> HintDialRequest? {
+        guard let request = hintDialRequest, request.serial > serial,
+              let plan = peekChosenHintPlan(), plan.targetPhone == request.phone else { return nil }
+        return request
+    }
+
+    /// 027: the call's To is (now) `number` (E.164, nil while incomplete). A plan bound to
+    /// another number is released, and a goal that came only from it goes with it — it never
+    /// moves to a foreign number. An independent goal and an unbound (no targetPhone) plan stay.
+    func releaseChosenHintPlan(unlessBoundTo number: String?) {
+        guard let plan = chosenHintPlan, let phone = plan.targetPhone, phone != number else { return }
+        let ownsGoal = chosenPlanOwnsGoal
+        chosenHintPlan = nil
+        hintDialRequest = nil
+        chosenPlanOwnsGoal = false
+        if ownsGoal && callGoal == plan.goal { callGoal = "" }
+        HintCallLaunch.logPlan("plan.targetMismatch")
     }
 
     func peekChosenHintPlan() -> SelectedHintPlan? {

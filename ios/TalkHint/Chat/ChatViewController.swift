@@ -1770,8 +1770,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         let button = UIButton(type: .system)
         let isHint = action.plan.executor == "hint"
         let savedHint = isHint && action.status == "confirmed"
-        // 025: a HintFox plan the server already stored opens the saved plan (navigation only).
-        let storedHint = action.isSavedHintFoxPlan
+        // 025/027: a Hint plan the server already stored (HintFox proposed+pending or an
+        // owner-confirmed Agata/text card) opens the saved plan — navigation only, no 2nd save.
+        let storedHint = action.isSavedHintPlan
         button.setTitle(NSLocalizedString(storedHint ? "chat.plan.openSavedHint" : savedHint ? "chat.plan.saved" :
                                             (isHint ? "chat.plan.saveHint" : "chat.plan.reviewSecretary"), comment: ""),
                         for: .normal)
@@ -1803,7 +1804,7 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private func openSavedHintPlan(message: ChatMessage) {
         guard isCurrentOwner, currentConversation?.id == message.conversationId,
               let current = messages.first(where: { $0.id == message.id }),
-              let action = current.action, action.isSavedHintFoxPlan else { return }
+              let action = current.action, action.isSavedHintPlan else { return }
         let focus = action.savedHintPlanFocus
         if focus == nil { HintCallLaunch.logPlan("chat.savedPlan.focus") }
         let prepare = PrepareViewController(mode: .hint, targetPhone: action.plan.targetPhone, focusPlan: focus)

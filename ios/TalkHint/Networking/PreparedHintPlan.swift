@@ -143,22 +143,32 @@ struct HintCallPreparation {
         clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let reference = now ?? clock.date(from: response.serverTime) ?? Date()
         // 025: the plan the owner chose is used only with its own number and exact hash while
-        // the server still lists it as usable. Otherwise the ordinary selection below applies
-        // (and the call still goes ahead — this is never a block).
+        // the server still lists it as usable. Otherwise the call goes ahead without a saved
+        // plan (027: no other plan is substituted) — this is never a block.
         var preferred: PreparedHintPlan?
+        var goal = goal
+        var localOpening = localOpening
         if let chosen {
             if let phone = chosen.targetPhone, phone != number {
-                chosenPlanSkipped = "chosen.targetPhone"
+                chosenPlanSkipped = "plan.targetMismatch"
             } else if let plan = response.plans.first(where: { $0.id.lowercased() == chosen.id }) {
-                if plan.planHash.lowercased() != chosen.planHash { chosenPlanSkipped = "chosen.planHash" }
-                else if !plan.isUsable(at: reference) { chosenPlanSkipped = "chosen.expired" }
-                else if plan.plan.targetPhone != chosen.targetPhone { chosenPlanSkipped = "chosen.targetPhone" }
+                if plan.planHash.lowercased() != chosen.planHash { chosenPlanSkipped = "plan.hashMismatch" }
+                else if !plan.isUsable(at: reference) { chosenPlanSkipped = "plan.expired" }
+                else if plan.plan.targetPhone != chosen.targetPhone { chosenPlanSkipped = "plan.targetMismatch" }
                 else { preferred = plan }
             } else {
-                chosenPlanSkipped = "chosen.notFound"
+                // Consumed/cancelled/expired plans are not listed by the server.
+                chosenPlanSkipped = "plan.notFound"
+            }
+            // 027: the goal of a plan bound to another number never goes to this one.
+            if chosenPlanSkipped == "plan.targetMismatch", chosen.goal == goal {
+                goal = ""
+                localOpening = nil
             }
         }
-        let selected = preferred ?? response.plans.first {
+        // 027: the owner's exact choice outranks any other pending plan; when it cannot be
+        // used, no other ("newest") plan is substituted — the call goes ahead without a plan.
+        let selected = chosen != nil ? preferred : response.plans.first {
             $0.isUsable(at: reference) &&
             ($0.plan.targetPhone == number || ($0.plan.targetPhone == nil && !goal.isEmpty)) &&
             (goal.isEmpty || $0.plan.goal == goal)
@@ -176,7 +186,21 @@ struct HintCallPreparation {
             params["HintOpening"] = self.opening.phraseEn
             params["HintOpeningTranslation"] = self.opening.translation
         }
-        self.parameters = Self.bounded(params, number: number)
+        var bounded = Self.bounded(params, number: number)
+        // 027: the owner's chosen plan also carries ITS goal as HintGoal in the same request.
+        // The server matches HintGoal exactly against the plan's goal, so it is sent only
+        // when it fits untruncated; otherwise it is omitted (the server reads the plan's goal).
+        if let preferred {
+            let planGoal = preferred.plan.goal
+            var withGoal = params
+            withGoal["HintGoal"] = planGoal
+            let candidate = Self.bounded(withGoal, number: number)
+            if !planGoal.isEmpty, planGoal == planGoal.trimmingCharacters(in: .whitespacesAndNewlines),
+               candidate["HintGoal"] == planGoal, candidate["HintPlanId"] == preferred.id {
+                bounded = candidate
+            }
+        }
+        self.parameters = bounded
     }
 
     /// Twilio documents 800 bytes for JS params (31103); iOS documents no

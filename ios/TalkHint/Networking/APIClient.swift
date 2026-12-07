@@ -108,8 +108,10 @@ final class APIClient {
         do { response = try await preparedHintPlans() } catch { listFailed = true; response = .init() }
         let preparation = HintCallPreparation(number: number, goal: goal, response: response,
                                               localOpening: localOpening, chosen: chosen)
-        if chosen != nil, let skipped = preparation.chosenPlanSkipped {
-            HintCallLaunch.logPlan(listFailed ? "chosen.listUnavailable" : skipped)
+        if listFailed {
+            HintCallLaunch.logPlan("plan.listUnavailable")
+        } else if chosen != nil, let skipped = preparation.chosenPlanSkipped {
+            HintCallLaunch.logPlan(skipped)
         }
         return preparation
     }

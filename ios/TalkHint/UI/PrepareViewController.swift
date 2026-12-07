@@ -83,11 +83,12 @@ final class PrepareViewController: UIViewController {
     }
 
     /// 025: owner picked a saved plan. Held for the next ordinary call tap; nothing is sent,
-    /// confirmed, saved again or dialed here.
+    /// confirmed, saved again or dialed here. 027: the call screen shows ITS targetPhone
+    /// (structured field only) — still no call until the owner taps Call.
     private func useSavedPlan(_ plan: PreparedHintPlan) {
         guard mode == .hint else { return }
-        SessionStore.shared.chooseHintPlan(SelectedHintPlan(id: plan.id.lowercased(), planHash: plan.planHash.lowercased(),
-                                                            targetPhone: plan.plan.targetPhone, goal: plan.plan.goal))
+        SessionStore.shared.useHintPlanForNextCall(SelectedHintPlan(id: plan.id.lowercased(),
+            planHash: plan.planHash.lowercased(), targetPhone: plan.plan.targetPhone, goal: plan.plan.goal))
         savedPlansView.rerender()
         addAIMessage(String(format: NSLocalizedString("prepare.saved.chosen_message", comment: ""), plan.plan.goal))
         onGoalConfirmed?(plan.plan.goal)
