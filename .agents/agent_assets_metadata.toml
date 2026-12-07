@@ -6557,3 +6557,31 @@ mtime_ms = 1796659588075
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/24e55887-988b-4d96-9315-afd122e13e8c/e754044b-25ed-4f11-9d58-63f91e1c9c77"
 storage_version_token = "1796659710778465"
 content_type = "text/html"
+
+[[outputs]]
+id = "nVWCj-R_G65WZOSUraLi5"
+uri = "file://generated-artifacts/mint-step2/mint-step2-DONE-518638ce.zip"
+type = "unspecified"
+title = "Mint — шаг2: ZIP изменений и проверок"
+description = "518638ce: diff, исходники,027,172 PASS, бюджет и44 реплики было/стало. Без raw/личных номеров."
+logical_id = "8cb9cb96-95ba-4e8b-8b02-d2b76f8334eb"
+content_hash = "sha256:ea336ce9d0c9ad0353898e8ccb6222c92357bccee33404b05561d55497531181"
+size = 204211
+mtime_ms = 1796662088458
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/8cb9cb96-95ba-4e8b-8b02-d2b76f8334eb/852695c9-6eb4-40fd-a47f-f2e3910ab516"
+storage_version_token = "1796662121835903"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "IFwigKR1izs4KK0tzADiA"
+uri = "file://generated-artifacts/mint-step2/review-44.html"
+type = "html"
+title = "Mint — все44 реплики: было → стало"
+description = "Серверный replay. Goal+номер в контексте44/44, номер владельца2/2 final; iPhone/Retell не проверены."
+logical_id = "481b52f8-7986-4379-85b1-9c3da416e035"
+content_hash = "sha256:bd3dec736bceca4e7a5945ce32ec1e8b41b99cecbbc2b8931f119268314090bf"
+size = 16539
+mtime_ms = 1796661784718
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/481b52f8-7986-4379-85b1-9c3da416e035/d46c9396-e59a-4b30-a74c-559d68c2fb56"
+storage_version_token = "1796662122403030"
+content_type = "text/html"
