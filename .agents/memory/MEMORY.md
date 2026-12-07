@@ -131,3 +131,4 @@
 - [Время в PG-фикстурах](postgres-fixture-time.md) — now() заморожен на транзакцию, JS Date теряет микросекунды; временной порядок задавать явно.
 - [Размер файла OpenAI](openai-container-file-size.md) — native generated files могут иметь bytes:null вопреки SDK; нужен ограниченный поток и фактический замер.
 - [Фрагменты речи Live](live-owner-fragments.md) — input/output перемежаются; delegation может опередить хвост input; последний user-кусок и старый снимок не весь вопрос.
+- [Retell: фоновые уведомления](retell-background-notices.md) — agent_interrupt перебивает владельца; говорить «готово» только по запрошенному turn/reminder, отправка не равна playback.
