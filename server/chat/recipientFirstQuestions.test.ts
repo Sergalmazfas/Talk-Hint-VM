@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { taskFrameSchema, TASK_FRAME_OPENAPI } from "../../shared/taskFrame";
 import { shortTaskCases } from "./taskIntake.fixtures";
-import { taskGap, taskGapQuestion } from "./taskIntake";
+import { taskGap, taskGapQuestion, reviewIntakeAtLimit } from "./taskIntake";
 import { proposedPlan } from "./plans";
 import { assessSyntheticIntake } from "../../script/katya-intake-quality";
 
@@ -80,8 +80,8 @@ describe("Three recipient-first questions, new chat proposals only", () => {
     const p = fixture(), q = prep(p).recipientFirstQuestions![0];
     q.status = "asked"; q.ownerQuestion = "Ещё одно уточнение?"; q.evidence = "";
     const history = [...turns(), ...["Первый?", "Второй?", "Третий?"].map(text => ({ role: "assistant", text }))];
-    expect(taskGap(p, history, "", true)).toBe("essentials");
+    expect(taskGap(p, history, "", true)).toBeUndefined();
     expect(taskGapQuestion("essentials", "ru", p, history)).not.toContain("?");
-    expect(taskGapQuestion("essentials", "ru", p, history)).toContain("опрос остановлен");
+    expect(taskGapQuestion("essentials", "ru", p, history)).toContain("Неизвестное укажу в карточке");
   });
 });

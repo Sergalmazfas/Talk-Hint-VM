@@ -17,7 +17,7 @@ const preparationSchema = z.object({
   }).strict()).max(12),
   // Optional on historical/signed plans; mandatory for new chat readiness.
   recipientFirstQuestions: z.array(z.object({
-    question: line, status: z.enum(["known", "asked", "ownerSkip"]),
+    question: line, status: z.enum(["known", "asked", "ownerSkip", "notNeeded"]),
     evidence: z.string().max(700), ownerQuestion: z.string().max(500),
   }).strict()).length(3).optional(),
   proceedWithout: z.string().min(1).max(500).nullable(),
@@ -25,7 +25,7 @@ const preparationSchema = z.object({
 /** Optional, signed task DATA; never grants payments, identity access or tool authority. */
 export const taskFrameSchema = z.object({
   openingApproval: z.object({
-    kind: z.enum(["owner_phrase", "accepted_suggestion", "long_explicit"]),
+    kind: z.enum(["owner_phrase", "accepted_suggestion", "long_explicit", "card_review"]),
     evidence: line,
   }).strict(),
   visit: z.object({
@@ -52,7 +52,7 @@ const object = (properties: Record<string, unknown>) => ({
   type: "object", additionalProperties: false, required: Object.keys(properties), properties,
 });
 export const TASK_FRAME_OPENAPI = object({
-  openingApproval: object({ kind: { type: "string", enum: ["owner_phrase", "accepted_suggestion", "long_explicit"] }, evidence: str }),
+  openingApproval: object({ kind: { type: "string", enum: ["owner_phrase", "accepted_suggestion", "long_explicit", "card_review"] }, evidence: str }),
   visit: object({ kind: { type: "string", enum: ["none", "information_only", "visit"] },
     dates: { type: "array", maxItems: 14, items: { type: "string", format: "date" } },
     localTime: { type: ["string", "null"], pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" },
@@ -69,7 +69,7 @@ export const TASK_FRAME_OPENAPI = object({
       evidence: { type: "string", maxLength: 700 }, question: { type: "string", maxLength: 500 },
     }) },
     recipientFirstQuestions: { type: "array", minItems: 3, maxItems: 3, items: object({
-      question: str, status: { type: "string", enum: ["known", "asked", "ownerSkip"] },
+      question: str, status: { type: "string", enum: ["known", "asked", "ownerSkip", "notNeeded"] },
       evidence: { type: "string", maxLength: 700 }, ownerQuestion: { type: "string", maxLength: 500 },
     }) },
     proceedWithout: { type: ["string", "null"], minLength: 1, maxLength: 500 },

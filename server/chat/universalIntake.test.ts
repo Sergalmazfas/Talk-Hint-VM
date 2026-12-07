@@ -83,7 +83,7 @@ describe("Approved universal task intake, offline", () => {
     expect(taskGapQuestion("essentials", "ru", p)).not.toContain("?");
     const history = [...turns(), ...["Первый?", "Второй?", "Третий?"].map(text => ({ role: "assistant", text }))];
     expect(taskGapQuestion("opening", "ru", p, history)).not.toContain("?");
-    expect(taskGapQuestion("opening", "ru", p, history)).toContain("опрос остановлен");
+    expect(taskGapQuestion("opening", "ru", p, history)).toContain("Неизвестное укажу в карточке");
   });
   it("waits after the single shortening offer instead of offering another one", () => {
     const p = fixture();

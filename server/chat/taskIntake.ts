@@ -1,6 +1,7 @@
 import type { CallPlan } from "../../shared/callPlan";
 import { taskFrameFacts } from "../../shared/taskFrame";
 import { secretarySpeechWords } from "../../shared/secretarySpeech";
+import { intakeQuestionBudget, intakeTaskStart } from "./intakeQuestions";
 
 export const conciseTaskIntakeEnabled = () => process.env.CHAT_CONCISE_TASK_INTAKE_ENABLED !== "false";
 type Turn = { role: string; text: string; status?: string };
@@ -47,6 +48,55 @@ const explicitWaiver = (s: string) =>
   !/не\s+звони|не\s+надо|don't call|do not call|no llames/i.test(s) &&
   /звони\s+так|звоните\s+так|всё равно.*звон|все равно.*звон|call (?:anyway|as is)|go ahead.{0,30}call|llama (?:así|igual)/i.test(s);
 
+/** At the question cap uncertainty becomes visible DATA, not fabricated knowledge/permission. */
+export function reviewIntakeAtLimit(plan: CallPlan, turns: Turn[], knownEvidence = ""): CallPlan {
+  if (intakeQuestionBudget(turns)?.remaining !== 0 || !plan.taskFrame?.preparation) return plan;
+  const copy = structuredClone(plan), prep = copy.taskFrame!.preparation!;
+  if (!turns.some(t => t.role === "user" && norm(t.text).includes(norm(prep.taskEvidence)))) {
+    // Repair the provenance pointer from the actual assignment, not a model paraphrase.
+    const task = turns[intakeTaskStart(turns)];
+    if (task) prep.taskEvidence = task.text.slice(0, 500);
+  }
+  const known = norm(turns.filter(t => t.role === "user").map(t => t.text).join("\n") + "\n" + knownEvidence);
+  const at = turns.findLastIndex(t => t.role === "user" && norm(t.text).includes(norm(prep.taskEvidence)));
+  const rejected: string[] = [];
+  const supported = (s: string) => !!s.trim() && known.includes(norm(s));
+  for (const fact of prep.essentialFacts) {
+    if (fact.state === "known" && !supported(fact.evidence)) {
+      rejected.push(fact.evidence); fact.state = "ambiguous"; fact.evidence = "";
+    }
+  }
+  for (const q of prep.recipientFirstQuestions ?? []) {
+    if ((q.status === "known" && !supported(q.evidence)) ||
+        (q.status === "notNeeded" && !q.evidence.trim()) ||
+        (q.status === "ownerSkip" && (at < 0 || !backed(q.evidence, turns.slice(at)) || !explicitWaiver(q.evidence)))) {
+      rejected.push(q.evidence); q.status = "asked"; q.evidence = "";
+    }
+  }
+  if (prep.proceedWithout && (at < 0 || !backed(prep.proceedWithout, turns.slice(at)) || !explicitWaiver(prep.proceedWithout))) {
+    rejected.push(prep.proceedWithout); prep.proceedWithout = null;
+  }
+  // proposedPlan may already have presented an unsupported quote. Do not carry it as a fact.
+  copy.ownerFacts = copy.ownerFacts.filter(f => !rejected.some(q => q.trim() && norm(f).includes(norm(q))));
+  const f = copy.taskFrame!;
+  if (["opening", "long"].includes(taskGap(copy, turns, knownEvidence, true) ?? "")) {
+    // Not approval: the unchanged proposed opening still needs the normal card confirmation.
+    f.openingApproval = { kind: "card_review", evidence: "Pending owner review of this card; no spoken approval inferred." };
+    copy.unknowns.push("Первая фраза: подтвердить при проверке карточки.");
+  }
+  if (f.ownerBoundary.mode === "within_limits" &&
+      (!f.ownerBoundary.allowed.length || !backed(f.ownerBoundary.evidence, turns))) {
+    f.ownerBoundary = { mode: "report_only", allowed: [], reportOnly: f.ownerBoundary.reportOnly,
+      evidence: prep.taskEvidence, timeWindows: [] };
+    copy.unknowns.push("Рамка решений не подтверждена: только узнать и доложить.");
+  }
+  if (f.visit.kind === "visit" && (!f.visit.dates.length || !f.visit.localTime || !f.visit.timeZone)) {
+    copy.unknowns.push("Дата/время/пояс визита не подтверждены; не обещать приезд.");
+    copy.disclosurePolicy.forbidden.push("Do not promise or agree to an unconfirmed visit or time; inquire and report only.");
+  }
+  return copy;
+}
+
 /** A semantic assessment is required from NEW chat proposals, not old/external cards. */
 function missingEssentials(plan: CallPlan, turns: Turn[], knownEvidence: string, required: boolean) {
   const p = plan.taskFrame?.preparation;
@@ -55,11 +105,13 @@ function missingEssentials(plan: CallPlan, turns: Turn[], knownEvidence: string,
   if (taskAt < 0) return true;
   const known = norm(turns.filter(t => t.role === "user").map(t => t.text).join("\n") + "\n" + knownEvidence);
   const first = p.recipientFirstQuestions;
+  const exhausted = intakeQuestionBudget(turns)?.remaining === 0;
   if (required && (!first || first.length !== 3)) return true;
   if (first) {
     const distinct = new Set(first.map(q => norm(q.question).replace(/[?!.]+$/, "")));
-    if (distinct.size !== 3) return true;
-    if (first.some(q => q.status === "asked" ||
+    if (distinct.size !== 3 && !exhausted) return true;
+    if (first.some(q => (q.status === "asked" && !exhausted) ||
+      (q.status === "notNeeded" && !q.evidence.trim()) ||
       (q.status === "known" && (!q.evidence.trim() || !known.includes(norm(q.evidence)))) ||
       (q.status === "ownerSkip" && (!q.evidence.trim() ||
         !backed(q.evidence, turns.slice(taskAt)) || !explicitWaiver(q.evidence))))) return true;
@@ -68,6 +120,7 @@ function missingEssentials(plan: CallPlan, turns: Turn[], knownEvidence: string,
     (!f.evidence.trim() || !known.includes(norm(f.evidence))))) return true;
   const missing = p.essentialFacts.filter(f => f.state !== "known");
   if (!missing.length) return false;
+  if (exhausted) return false; // A review card is not approval; unknowns stay explicit.
   return !p.proceedWithout || !backed(p.proceedWithout, turns.slice(taskAt)) || !explicitWaiver(p.proceedWithout);
 }
 
@@ -76,7 +129,10 @@ export function taskGap(plan: CallPlan, turns: Turn[], knownEvidence = "", requi
   if (plan.executor !== "secretary") return;
   const f = plan.taskFrame, phrase = plan.secretaryOpening?.firstPhrase;
   if (!f) return "frame";
-  if (!phrase || !backed(f.openingApproval.evidence, turns)) return "opening";
+  const exhausted = intakeQuestionBudget(turns)?.remaining === 0;
+  const cardReview = exhausted && f.openingApproval.kind === "card_review";
+  if (!phrase || (!cardReview && !backed(f.openingApproval.evidence, turns)) ||
+      (!exhausted && f.openingApproval.kind === "card_review")) return "opening";
   if (f.openingApproval.kind === "owner_phrase" &&
       /^(?:да|yes|ok|okay|sí|si|хорошо)[.! ]*$/i.test(f.openingApproval.evidence)) return "opening";
   if (f.openingApproval.kind === "accepted_suggestion") {
@@ -88,9 +144,10 @@ export function taskGap(plan: CallPlan, turns: Turn[], knownEvidence = "", requi
       .test(f.openingApproval.evidence.trim())) return "opening";
   }
   // A long opening gets ONE shortening proposal, not a permanent eight-word refusal.
-  if ((secretarySpeechWords(phrase, plan.ownerFacts.join(" ")) > 8 && !longOpeningKept(plan, turns)) ||
-      bundledTaskQuestion({ ...plan, sayAsk: [phrase] }) === 0) return "long";
+  if (!cardReview && ((secretarySpeechWords(phrase, plan.ownerFacts.join(" ")) > 8 && !longOpeningKept(plan, turns)) ||
+      bundledTaskQuestion({ ...plan, sayAsk: [phrase] }) === 0)) return "long";
   if (missingEssentials(plan, turns, knownEvidence, requirePreparation)) return "essentials";
+  if (exhausted) return; // Review only: outstanding details are visible, not permission to invent them.
   const v = f.visit, b = f.ownerBoundary;
   if (v.kind === "visit" && (!v.dates.length || !v.localTime)) return "date";
   if ((v.kind === "visit" || b.timeWindows.length) && !v.timeZone) return "zone";
@@ -145,18 +202,18 @@ export function taskGapQuestion(gap: TaskGap, lang = "en", plan?: CallPlan, turn
   const at = prep ? turns.findLastIndex(t => t.role === "user" && norm(t.text).includes(norm(prep.taskEvidence))) : -1;
   if (at >= 0 && turns.slice(at).filter(t => t.role === "assistant")
       .reduce((n, t) => n + (t.text.match(/\?/g)?.length ?? 0), 0) >= 3) {
-    return lang === "ru" ? "Остались существенные пробелы. Задача пока не готова; после трёх уточнений опрос остановлен."
-      : lang === "es" ? "Quedan datos esenciales. La tarea aún no está lista; no habrá una cuarta pregunta."
-      : "Essential details remain unknown. The task is not ready; no fourth clarification will be asked.";
+    return lang === "ru" ? "Уточнения закончены. Неизвестное укажу в карточке для проверки."
+      : lang === "es" ? "No habrá más aclaraciones. Los datos desconocidos aparecerán en la tarjeta para revisar."
+      : "No more clarifications. Unknown details will be listed in the review card.";
   }
   if (gap === "essentials") {
     const pending = prep?.recipientFirstQuestions?.find(q => q.status === "asked");
     if (pending?.ownerQuestion.trim()) return pending.ownerQuestion;
     const fact = plan?.taskFrame?.preparation?.essentialFacts.find(f => f.state !== "known");
     if (fact?.question) return fact.question;
-    if (prep) return lang === "ru" ? "Не удалось сверить известные сведения с источником. Карточка пока не готова; звонок не создан."
+    if (prep) return lang === "ru" ? "Сведения не удалось сверить с источником; не буду выдавать их за известные."
       : lang === "es" ? "No se pudieron verificar los datos conocidos. No se creó ninguna llamada."
-      : "Known facts could not be matched to their source. No ready card or call was created.";
+      : "These details could not be verified against their source; I will not present them as known.";
   }
   return (questions[lang] ?? questions.en)[gap];
 }

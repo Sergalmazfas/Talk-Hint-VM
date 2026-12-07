@@ -16,7 +16,7 @@ describe("Per-assignment clarification budget", () => {
   it("suppresses a fourth question without truncating speech or hiding a ready card", () => {
     for (const lang of ["ru", "en", "es"]) {
       expect(boundedIntakeText("A fourth question?", 0, lang)).not.toContain("?");
-      expect(boundedIntakeText("A fourth question?", 0, lang, true)).not.toContain("?");
+      expect(boundedIntakeText("A fourth question?", 0, lang, true)).toContain("?");
     }
     expect(boundedIntakeText("One question?", 1, "en")).toBe("One question?");
     expect(boundedIntakeText("A supported statement.", 0, "en")).toBe("A supported statement.");

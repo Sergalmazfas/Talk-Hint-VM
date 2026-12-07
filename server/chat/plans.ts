@@ -35,14 +35,15 @@ export function proposedPlan(raw: unknown): ChatPlanAction {
   }
   if (plan.executor === "secretary" && plan.taskFrame) {
     const p = plan.taskFrame.preparation;
-    const waived = p?.proceedWithout ? p.essentialFacts.filter(f => f.state !== "known").map(f => `${f.label}: ${f.state}`) : [];
+    const waived = p?.essentialFacts.filter(f => f.state !== "known").map(f => `${f.label}: ${f.state}`) ?? [];
     const first = p?.recipientFirstQuestions ?? [];
     const presented = callPlanSchema.safeParse({ ...plan,
       unknowns: Array.from(new Set([...plan.unknowns, ...waived,
-        ...first.filter(q => q.status === "ownerSkip").map(q => `${q.question}: ownerSkip`)])),
+        ...first.filter(q => q.status !== "known").map(q => `${q.question}: ${q.status}`)])),
       ownerFacts: [...plan.ownerFacts,
       ...first.filter(q => q.status === "known").map(q => `${q.question}: ${q.evidence}`),
       ...first.filter(q => q.status === "ownerSkip").map(q => `Владелец пропустил уточнение «${q.question}»: ${q.evidence}`),
+      ...first.filter(q => q.status === "notNeeded").map(q => `Не требуется для цели: ${q.question}; ${q.evidence}`),
       ...(p?.proceedWithout ? [`Владелец разрешил уточнить без данных: ${p.proceedWithout}`] : []),
       ...taskFrameFacts(plan.taskFrame)].filter((s, i, all) => all.indexOf(s) === i) });
     if (!presented.success) throw new PlanValidationError(planValidation("schema", presented.error.issues));

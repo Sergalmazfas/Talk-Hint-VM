@@ -21,11 +21,11 @@ import { readableAnswersEnabled } from "./answerPresentation";
 import { AGATA_CHAT_INSTRUCTIONS } from "./agata/instructions";
 import { HINT_INTAKE_GROUNDING_RULES } from "../../shared/prompts";
 import { CONCISE_CHAT_INSTRUCTIONS } from "./taskInstructions";
-import { taskQuestionIssue, overlongTaskAnswer, conciseTaskIntakeEnabled, taskGap, taskGapQuestion, type TaskGap } from "./taskIntake";
+import { taskQuestionIssue, overlongTaskAnswer, conciseTaskIntakeEnabled, taskGap, taskGapQuestion, reviewIntakeAtLimit, type TaskGap } from "./taskIntake";
 import { TASK_FRAME_OPENAPI } from "../../shared/taskFrame";
 import { mapsHoursConflict, PlacesEvidenceCache } from "./placeHours";
 import { VEHICLE_TOOL } from "./vehicles";
-import { boundedIntakeText, intakeQuestionBudget } from "./intakeQuestions";
+import { boundedIntakeText, intakeQuestionBudget, reviewCardText } from "./intakeQuestions";
 
 const MEMORY_PROPOSAL_TOOL = MEMORY_TOOLS.find(t => t.name === "propose_memory_change")!;
 const SAVED_READ_TOOLS = [...PERSONAL_HISTORY_TOOLS, ...MEMORY_TOOLS.filter(t => t.name !== MEMORY_PROPOSAL_TOOL.name),
@@ -209,11 +209,13 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
         (personalHistory ? PERSONAL_HISTORY_INSTRUCTIONS + MEMORY_INSTRUCTIONS + DOCUMENT_INSTRUCTIONS : "") +
         (personalHistory && intakeContext?.tableTools ? TABLE_INSTRUCTIONS : "") +
         chatIntakeInstructions(voice, intakeContext?.professionCard) +
-        (questionBudget ? `\nThis assignment already has ${questionBudget.asked} clarification questions. Remaining: ${questionBudget.remaining}. Do not ask a fourth. Once enough facts are known, propose the card; do not ask for confirmation of already accepted alternatives.` : "") +
+        (questionBudget ? `\nThis assignment already has ${questionBudget.asked} clarification questions. Remaining: ${questionBudget.remaining}. Do not ask a fourth. At zero remaining, propose_call_plan NOW for owner review, with missing facts in unknowns, never invent known evidence or ownerSkip; ask only "Call as shown?". Unknown details do not forbid a review card. No call starts here.` : "") +
         `\nApp UI language: ${["en", "ru", "es", "kk", "uk"].includes(intakeContext?.language ?? "") ? intakeContext!.language : "en"}.`, input,
       reasoning: { effort: "low" as const },
       max_output_tokens: 6000, stream: true as const, store: false,
       ...(meter?{service_tier:"default" as const}:{}),
+      ...(questionBudget?.remaining === 0 && !intakeContext?.answerOnly
+        ? { tool_choice: { type: "function" as const, name: "propose_call_plan" } } : {}),
       tools: intakeContext?.answerOnly ? [] : [PLAN_PROPOSAL_TOOL, ...(personalHistory && intakeContext?.tableTools && tableCalls < 8 && !correctionUsed ? TABLE_TOOLS : []),
         ...(!voice && intakeContext?.vehicleSearch && vehicleCalls === 0 ? [VEHICLE_TOOL] : []),
         ...(this.places.available() && searches < 2 && !searchFailed && !correctionUsed ? [PLACES_TOOL] : []),
@@ -295,6 +297,9 @@ Do not restart the interview: ask only one missing essential if needed.`;
           protectCorrection(correctionSource, proposal.plan);
           if (sayAskRepair) protectSayAskRepair(sayAskRepair, proposal.plan, intake);
         }
+        if (questionBudget?.remaining === 0)
+          proposal = proposedPlan(reviewIntakeAtLimit(proposal.plan, limitedHistory(history),
+            JSON.stringify(input.filter(m => m.role === "user" || m.type === "function_call_output"))));
         if (conciseTaskIntakeEnabled()) {
           missingTaskFact = taskGap(proposal.plan, limitedHistory(history),
             JSON.stringify(input.filter(m => m.role === "user" || m.type === "function_call_output")), true);
@@ -424,7 +429,11 @@ Do not restart the interview: ask only one missing essential if needed.`;
           continueRound = true;
           continue;
         }
-        if (bufferedIntakeText) yield { text: boundedIntakeText(bufferedIntakeText,
+        if (proposal && questionBudget?.remaining === 0) {
+          yield { text: reviewCardText(proposal.plan.unknowns, intakeContext?.language ?? "en") };
+          hasText = true; // Do not append the goal after the single confirmation line.
+        }
+        else if (bufferedIntakeText) yield { text: boundedIntakeText(bufferedIntakeText,
           questionBudget!.remaining, intakeContext?.language ?? "en", !!proposal) };
         if (proposal) {
           if (hoursWarning) yield { text: intakeContext?.language === "ru"
