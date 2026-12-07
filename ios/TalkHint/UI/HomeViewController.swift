@@ -10,7 +10,26 @@ final class HomeViewController: UIViewController {
     // MARK: - State
 
     /// The number being dialed, kept in E.164-friendly raw form ("+1800…").
-    private var dialed = "" { didSet { renderNumber() } }
+    private var dialed = "" {
+        didSet {
+            renderNumber()
+            // 027: a chosen plan stays bound to its own number only. Changing To releases it
+            // (and a goal that came only from it); an independent goal is kept.
+            if isHintDialer, dialed != oldValue {
+                let hadGoal = !SessionStore.shared.callGoal.isEmpty
+                SessionStore.shared.releaseChosenHintPlan(unlessBoundTo: PrepareHintPlanRef.e164(dialed))
+                if hadGoal && SessionStore.shared.callGoal.isEmpty && isViewLoaded { renderGoalState() }
+            }
+        }
+    }
+    /// 027: the ordinary Hint dialer (not Translator/Copilot/Secretary).
+    private var isHintDialer: Bool { callMode == .hint && !secretaryMode }
+    /// 027: last explicit plan pick whose number this dialer already shows.
+    private var appliedHintDialSerial = 0
+    /// Offline XCTest only: the number currently in the dialer.
+    var dialedForTests: String { dialed }
+    /// Offline XCTest only: the owner edits the number (same as keypad/paste).
+    func setDialedForTests(_ value: String) { dialed = value }
     private var recents: [APIClient.CallRecord] = []
     private let callMode: CallManager.CallMode
     private let secretaryMode: Bool
@@ -65,11 +84,31 @@ final class HomeViewController: UIViewController {
             name: CallManager.outgoingCallStateDidChange,
             object: CallManager.shared)
         #endif
+        if isHintDialer {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(chosenHintPlanChanged),
+                name: SessionStore.chosenHintPlanDidChange,
+                object: SessionStore.shared)
+        }
+    }
+
+    /// 027: the owner explicitly chose a saved plan ("Use for the next call"): show ITS
+    /// structured targetPhone in the dialer and its goal. Never dials — the owner taps Call.
+    @objc private func chosenHintPlanChanged() { applyChosenHintPlanNumber() }
+
+    func applyChosenHintPlanNumber() {
+        guard isHintDialer, outgoingCallUUID == nil, !isStartingHintProvider,
+              let request = SessionStore.shared.pendingHintDial(after: appliedHintDialSerial) else { return }
+        appliedHintDialSerial = request.serial
+        if dialed != request.phone { dialed = request.phone }
+        if isViewLoaded { renderGoalState() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
+        applyChosenHintPlanNumber()
         if callMode == .hint || secretaryMode { renderGoalState() }
         if !secretaryMode { loadRecents() }
         if secretaryMode {

@@ -10,10 +10,21 @@ extension ChatMessageAction {
             ChatHintFoxContract.isUUID(result?.id)
     }
 
+    /// 027: the same stored Hint plan on an ordinary Agata / text-chat card after the owner
+    /// confirmed it: executor hint, status confirmed, result {id: UUID, status: pending}.
+    /// Before confirmation (no stored result) the card keeps its ordinary confirm button.
+    var isConfirmedSavedHintPlan: Bool {
+        plan.executor == "hint" && status == "confirmed" && result?.status == "pending" &&
+            ChatHintFoxContract.isUUID(result?.id)
+    }
+
+    /// 025/027: the card opens the stored plan (navigation only) instead of saving it again.
+    var isSavedHintPlan: Bool { isSavedHintFoxPlan || isConfirmedSavedHintPlan }
+
     /// 025: what the saved-plans list must match: the stored id, this plan's hash and the
     /// card's own targetPhone (never a number from free text or the profile).
     var savedHintPlanFocus: PrepareHintPlanRef? {
-        guard isSavedHintFoxPlan, let id = result?.id, PrepareHintPlanRef.isPlanHash(planHash) else { return nil }
+        guard isSavedHintPlan, let id = result?.id, PrepareHintPlanRef.isPlanHash(planHash) else { return nil }
         if let phone = plan.targetPhone, !PrepareHintPlanRef.isE164(phone) { return nil }
         return PrepareHintPlanRef(id: id.lowercased(), planHash: planHash.lowercased(), targetPhone: plan.targetPhone)
     }

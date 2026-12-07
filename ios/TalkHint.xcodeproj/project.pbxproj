@@ -17,6 +17,7 @@
 		05C12855C8D41652C93710F7 /* ChatNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3B34B0630BD258CBDF712C /* ChatNavigationTests.swift */; };
 		06AAE443763A14A02C7D8B08 /* HintDtmf.swift in Sources */ = {isa = PBXBuildFile; fileRef = A003A751054B4062D099133D /* HintDtmf.swift */; };
 		0774F4C2C78B3882FD30D6A1 /* ChatMenuButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC5D9E14E441E6F289E1FAB0 /* ChatMenuButton.swift */; };
+		084C7439A859DE382581B80B /* AgataSavedHintPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18FC9E4A3900E9F76E3815EA /* AgataSavedHintPlanTests.swift */; };
 		09EED99E81002FF7EDEF5543 /* ChatHintFoxSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = F94F69C9D259ABBCA188F8D6 /* ChatHintFoxSocket.swift */; };
 		0DA1843FDD81C9489EBFA3C6 /* SecretaryVoicePreferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05F842689F19DE2A97522448 /* SecretaryVoicePreferenceTests.swift */; };
 		0DF0EE97D4E42723D4F85912 /* CallProfilesModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA3FF180E3455979626D755F /* CallProfilesModels.swift */; };
@@ -246,6 +247,7 @@
 		15BA83D005EDE07B03D2D0CE /* ChatAppShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAppShellTests.swift; sourceTree = "<group>"; };
 		17202E8F1546D638E322A660 /* CallAudioDeviceRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudioDeviceRouterTests.swift; sourceTree = "<group>"; };
 		176FFB74C8B5D03F17A35D8D /* TranslatorModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslatorModeTests.swift; sourceTree = "<group>"; };
+		18FC9E4A3900E9F76E3815EA /* AgataSavedHintPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgataSavedHintPlanTests.swift; sourceTree = "<group>"; };
 		19AFE2231E3680679BBFF408 /* ChatConversationTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatConversationTitle.swift; sourceTree = "<group>"; };
 		1A29C6F12A4AE227EDB54C30 /* ChatFeatureErrors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFeatureErrors.swift; sourceTree = "<group>"; };
 		1C02DF79A1D07743E5376003 /* uk */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = uk; path = uk.lproj/Agata.strings; sourceTree = "<group>"; };
@@ -499,6 +501,7 @@
 		56454E1959DA2C784824B138 /* TalkHintTests */ = {
 			isa = PBXGroup;
 			children = (
+				18FC9E4A3900E9F76E3815EA /* AgataSavedHintPlanTests.swift */,
 				17202E8F1546D638E322A660 /* CallAudioDeviceRouterTests.swift */,
 				56A2773901574799C67ED78E /* CallHintStreamAuthRejectionTests.swift */,
 				6204B63DEBA1128AE178CFFC /* CallHintStreamDecodeTests.swift */,
@@ -1013,6 +1016,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				084C7439A859DE382581B80B /* AgataSavedHintPlanTests.swift in Sources */,
 				A6D3B8F4B91E46A22D7676CE /* CallAudioDeviceRouterTests.swift in Sources */,
 				4153126E29C565D03749830C /* CallHintStreamAuthRejectionTests.swift in Sources */,
 				02CA799BEA38AC164EE0D8E6 /* CallHintStreamDecodeTests.swift in Sources */,

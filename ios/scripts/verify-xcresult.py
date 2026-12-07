@@ -357,6 +357,16 @@ REQUIRED_TESTS = {
         "testRefreshCadenceExplicitUpdateAndStopOrBackgroundCancelTheTimer",
         "testLiveWiringNeverPromptsOrTracksAndLogsNoCoordinates",
     ),
+    # 027: confirmed Agata/text Hint card → same saved plan → explicit pick → ordinary Call.
+    "AgataSavedHintPlanTests": (
+        "testConfirmedAgataCardOpensSameSavedPlanAlsoAfterHistoryReload",
+        "testUnconfirmedCardKeepsConfirmButtonAndHintFoxPathUnchanged",
+        "testExplicitUseHoldsExactPlanGoalAndPutsItsTargetPhoneInDialer",
+        "testOrdinaryCallSendsSameToGoalIdHashInOneRequest",
+        "testChosenPlanIsNeverReplacedAndMismatchesFallBackToAPlainCall",
+        "testNumberChangeReleasesPlanAndPlanOnlyGoalButKeepsIndependentGoal",
+        "testListOrStartFailureNeverBlocksOrRetriesAndLogsRuleNamesOnly",
+    ),
     # 014: tap and talk — no spend dialog, shared monthly admission, money never stops a call.
     "ChatHintFoxDirectStartTests": (
         "testCapabilityAnnouncesDirectStartAndKeepsOwnerPilotGuard",

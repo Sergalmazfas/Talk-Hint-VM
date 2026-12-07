@@ -273,11 +273,11 @@ final class HintFoxSavedPlanTests: XCTestCase {
         XCTAssertEqual(ready.parameters["HintPlanHash"], Self.planHash)
         XCTAssertEqual(ready.goal, Self.goal)
         XCTAssertNil(ready.chosenPlanSkipped)
-        XCTAssertNil(ready.parameters["HintGoal"], "saved plan: the server reads the goal from the plan")
+        XCTAssertEqual(ready.parameters["HintGoal"], Self.goal, "027: the chosen plan's own goal in the same request")
         // Another number at tap time: the chosen plan is never used for it.
         let elsewhere = HintCallPreparation(number: "+12025550199", goal: Self.goal, response: response, now: now, chosen: chosen)
         XCTAssertNotEqual(elsewhere.parameters["HintPlanId"], Self.planId)
-        XCTAssertEqual(elsewhere.chosenPlanSkipped, "chosen.targetPhone")
+        XCTAssertEqual(elsewhere.chosenPlanSkipped, "plan.targetMismatch")
         // Held in RAM only while it is the live goal; holding never dials.
         SessionStore.shared.chooseHintPlan(chosen)
         XCTAssertEqual(SessionStore.shared.peekChosenHintPlan(), chosen)
@@ -302,15 +302,16 @@ final class HintFoxSavedPlanTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         let chosen = SelectedHintPlan(id: Self.planId, planHash: Self.planHash, targetPhone: Self.phone, goal: Self.goal)
         for (name, response, rule) in [
-            ("expired", try plans([stored(expires: "2020-01-01T00:00:00Z")]), "chosen.expired"),
-            ("absent", try plans([other()]), "chosen.notFound"),
-            ("changed", try plans([stored(hash: String(repeating: "cd", count: 32))]), "chosen.planHash"),
+            ("expired", try plans([stored(expires: "2020-01-01T00:00:00Z")]), "plan.expired"),
+            ("absent", try plans([other()]), "plan.notFound"),
+            ("changed", try plans([stored(hash: String(repeating: "cd", count: 32))]), "plan.hashMismatch"),
         ] {
             let fallback = HintCallPreparation(number: Self.phone, goal: Self.goal, response: response, now: now, chosen: chosen)
             XCTAssertEqual(fallback.chosenPlanSkipped, rule, name)
-            // The held id/hash are never sent unchanged; the ordinary 012 selection decides
-            // (it may pick the server's current version of the same plan).
+            // The held id/hash are never sent unchanged; 027: no other (changed/newer) plan is
+            // substituted for the owner's choice either.
             XCTAssertNotEqual(fallback.parameters["HintPlanHash"], Self.planHash, name)
+            XCTAssertNil(fallback.parameters["HintPlanId"], name)
             XCTAssertEqual(fallback.parameters["HintPrepared"], "1", "\(name): the ordinary call still goes ahead")
         }
         // The saved-plans list cannot be read: the call is prepared anyway (legacy goal path).

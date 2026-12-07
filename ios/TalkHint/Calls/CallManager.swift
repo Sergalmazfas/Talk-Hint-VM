@@ -215,6 +215,9 @@ final class CallManager: NSObject {
                                       translatorVoice: translatorVoice,
                                       translatorPlayback: translatorPlayback,
                                       voiceProvider: voiceProvider)
+        // 027: a chosen plan bound to another number (and a goal that came only from it)
+        // never travels with this To; an independent goal stays.
+        if mode == .hint { SessionStore.shared.releaseChosenHintPlan(unlessBoundTo: number) }
         sessions[uuid]?.hintGoal = mode == .hint ? SessionStore.shared.callGoal : ""
         goalLifetime.begin(uuid, isOutgoing: true)
 
