@@ -60,6 +60,9 @@ enum ChatHintFoxSessionEvent {
     /// Final server state after stop/reconcile; nil = could not be confirmed.
     case settled(String?)
     case latency(ChatVoiceLatencyReport)
+    /// 024: a background assistant case changed — re-read the chat history. Not a voice line:
+    /// never a transcript partial/saved, never spoken by the client.
+    case caseUpdated(ChatHintFoxCaseUpdate)
 }
 
 /// One single-use HintFox voice session. Never retries, never reconnects, never falls back to Agata.
@@ -231,6 +234,7 @@ final class ChatHintFoxSession {
             }
         case "transcript.partial": handlePartial(object)
         case "message.saved": handleSaved(object)
+        case "assistant.case.updated": handleCaseUpdated(object)
         case "error":
             let code = (object["code"] as? String).flatMap { ChatHintFoxHTTP.validCode($0) ? $0 : nil } ?? "LIVE_PROTOCOL_ERROR"
             log.record("server.error", "code=\(code) fatal=\(object["fatal"] as? Bool ?? true)")
@@ -414,6 +418,19 @@ final class ChatHintFoxSession {
             sequence: sequence, role: role, text: text,
             completeness: ["uncertain", "complete"].contains(completeness) ? completeness : "uncertain",
             playback: ["unverified", "interrupted"].contains(playback) ? playback : "unverified")))
+    }
+
+    /// 024: validated, then passed on as a re-read signal for THIS session's conversation.
+    /// A broken frame is logged and skipped; it never touches ready/epoch/audio or the socket.
+    private func handleCaseUpdated(_ object: [String: Any]) {
+        if let check = ChatHintFoxFrameCheck.caseUpdated(object) {
+            anomaly(check, type: "assistant.case.updated"); return
+        }
+        guard let update = ChatHintFoxFrameCheck.caseUpdate(object, conversationId: request.conversationId) else {
+            anomaly("case.conversation", type: "assistant.case.updated"); return
+        }
+        log.record("case.updated", "state=\(update.state) generation=\(update.generation)")
+        onEvent?(.caseUpdated(update))
     }
 
     private func socketClosed(_ end: ChatHintFoxSocketEnd) {

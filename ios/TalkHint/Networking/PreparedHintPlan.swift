@@ -55,18 +55,110 @@ struct PreparedHintPlan: Decodable {
     }
 }
 
+/// 025: `hintPlan` of a `prepare_opening` — the questionnaire plan the server already saved
+/// (id, SHA-256 planHash, optional E.164 targetPhone). Optional: absent = legacy opening.
+struct PrepareHintPlanRef: Equatable {
+    let id: String
+    let planHash: String
+    let targetPhone: String?
+
+    enum Field: Equatable {
+        /// Old server / nothing saved: legacy path, never a block.
+        case absent
+        /// Present but broken: named rule, logged and ignored (legacy path).
+        case invalid(String)
+        case valid(PrepareHintPlanRef)
+    }
+
+    static func field(_ raw: Any?) -> Field {
+        guard let raw, !(raw is NSNull) else { return .absent }
+        guard let object = raw as? [String: Any] else { return .invalid("hintPlan.object") }
+        guard let id = object["id"] as? String, id.count == 36, UUID(uuidString: id) != nil else {
+            return .invalid("hintPlan.id")
+        }
+        guard let hash = object["planHash"] as? String, isPlanHash(hash) else { return .invalid("hintPlan.planHash") }
+        let phone: String?
+        switch object["targetPhone"] {
+        case nil, is NSNull: phone = nil
+        case let value as String where isE164(value): phone = value
+        default: return .invalid("hintPlan.targetPhone")
+        }
+        return .valid(PrepareHintPlanRef(id: id.lowercased(), planHash: hash.lowercased(), targetPhone: phone))
+    }
+
+    struct HoldSkip: Error, Equatable {
+        /// nil for the legacy opening (nothing to log).
+        let check: String?
+    }
+
+    /// 025: which plan to hold after an applied opening. Bound to the number this very
+    /// confirmation sent: a plan for another (or no) number is not used.
+    static func hold(_ field: Field, goal: String, sentPhone: String?) -> Result<SelectedHintPlan, HoldSkip> {
+        switch field {
+        case .absent: return .failure(HoldSkip(check: nil))
+        case .invalid(let check): return .failure(HoldSkip(check: check))
+        case .valid(let ref):
+            guard ref.targetPhone == sentPhone else { return .failure(HoldSkip(check: "hintPlan.targetPhoneMismatch")) }
+            guard !goal.isEmpty else { return .failure(HoldSkip(check: "hintPlan.goal")) }
+            return .success(SelectedHintPlan(id: ref.id, planHash: ref.planHash, targetPhone: ref.targetPhone, goal: goal))
+        }
+    }
+
+    static func isPlanHash(_ value: String) -> Bool {
+        value.count == 64 && value.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "0123456789abcdefABCDEF").contains($0) }
+    }
+    /// Same rule as the dialer (HomeViewController.startCall): the backend only dials E.164.
+    static func isE164(_ value: String) -> Bool {
+        value.range(of: "^\\+[1-9]\\d{6,14}$", options: .regularExpression) != nil
+    }
+    /// The owner's chosen number on the call screen as E.164, nil when it is not one.
+    static func e164(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let cleaned = raw.components(separatedBy: CharacterSet(charactersIn: " -()")).joined()
+        return isE164(cleaned) ? cleaned : nil
+    }
+}
+
+/// 025: the saved Hint plan the owner chose (questionnaire answer or the saved-plans list).
+/// Memory only; it is used by the next ordinary call tap — never starts a call by itself.
+struct SelectedHintPlan: Equatable {
+    let id: String
+    let planHash: String
+    let targetPhone: String?
+    let goal: String
+}
+
 /// PREP intent takes precedence over an unrelated pending chat plan.
 struct HintCallPreparation {
     let goal: String
     let opening: PreparedHintPlan.Opening
     let parameters: [String: String]
+    /// 025: why the owner's chosen plan was not used (nil when used or none was chosen).
+    private(set) var chosenPlanSkipped: String?
 
     init(number: String, goal: String, response: PreparedHintPlansResponse,
-         localOpening: PreparedHintPlan.Opening? = nil, now: Date? = nil) {
+         localOpening: PreparedHintPlan.Opening? = nil, now: Date? = nil,
+         chosen: SelectedHintPlan? = nil) {
         let clock = ISO8601DateFormatter()
         clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let reference = now ?? clock.date(from: response.serverTime) ?? Date()
-        let selected = response.plans.first {
+        // 025: the plan the owner chose is used only with its own number and exact hash while
+        // the server still lists it as usable. Otherwise the ordinary selection below applies
+        // (and the call still goes ahead — this is never a block).
+        var preferred: PreparedHintPlan?
+        if let chosen {
+            if let phone = chosen.targetPhone, phone != number {
+                chosenPlanSkipped = "chosen.targetPhone"
+            } else if let plan = response.plans.first(where: { $0.id.lowercased() == chosen.id }) {
+                if plan.planHash.lowercased() != chosen.planHash { chosenPlanSkipped = "chosen.planHash" }
+                else if !plan.isUsable(at: reference) { chosenPlanSkipped = "chosen.expired" }
+                else if plan.plan.targetPhone != chosen.targetPhone { chosenPlanSkipped = "chosen.targetPhone" }
+                else { preferred = plan }
+            } else {
+                chosenPlanSkipped = "chosen.notFound"
+            }
+        }
+        let selected = preferred ?? response.plans.first {
             $0.isUsable(at: reference) &&
             ($0.plan.targetPhone == number || ($0.plan.targetPhone == nil && !goal.isEmpty)) &&
             (goal.isEmpty || $0.plan.goal == goal)

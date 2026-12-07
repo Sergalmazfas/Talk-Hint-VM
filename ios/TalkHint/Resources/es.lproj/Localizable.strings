@@ -55,6 +55,11 @@
 "prepare.saved.allowed" = "Se puede comunicar";
 "prepare.saved.forbidden" = "No se puede comunicar";
 "prepare.saved.automatic" = "Solo lectura. Se usa automáticamente en una llamada Hint compatible. Abrir o actualizar no inicia llamadas ni consume el plan. Reiniciar el diálogo manual no elimina los planes guardados.";
+"prepare.saved.use" = "Usar en la próxima llamada";
+"prepare.saved.chosen" = "Elegido para la próxima llamada";
+"prepare.saved.chosen_message" = "Plan elegido: %@. Pulsa Llamar tú mismo cuando quieras; no se marca nada automáticamente.";
+"prepare.saved.focused" = "Plan del chat";
+"prepare.saved.focus_missing" = "El plan del chat ya no está disponible (caducado, cancelado o modificado). La lista se ha actualizado; no se inició ninguna llamada.";
 "chat.copy.all" = "Copiar texto";
 "chat.copy.done" = "Copiado";
 "chat.copy.code" = "Copiar código";
@@ -791,6 +796,7 @@
 "chat.plan.notProvided" = "No indicado";
 "chat.plan.none" = "Ninguno";
 "chat.plan.saveHint" = "Guardar para Hint";
+"chat.plan.openSavedHint" = "Abrir el plan Hint guardado";
 "chat.plan.reviewSecretary" = "Revisar con Katya";
 "chat.plan.saved" = "Guardado para Hint";
 "chat.plan.confirm.title" = "Revisa este plan exacto";

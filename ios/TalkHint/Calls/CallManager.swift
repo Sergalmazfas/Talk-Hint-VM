@@ -482,9 +482,12 @@ extension CallManager: CXProviderDelegate {
                 if session.mode == .hint {
                     let goal = session.hintGoal
                     let cached = SessionStore.shared.peekHintOpening().flatMap { $0.goal == goal ? $0 : nil }
+                    // 025: the plan the owner chose is held until exactly this ordinary tap.
+                    let chosen = SessionStore.shared.peekChosenHintPlan().flatMap { $0.goal == goal ? $0 : nil }
                     // Optional preflight must never enter the call-failed path.
                     hintPreparation = await APIClient.shared.prepareHintCall(number: number, goal: goal,
-                        localOpening: cached.map { .init(phraseEn: $0.english, translation: $0.translation) })
+                        localOpening: cached.map { .init(phraseEn: $0.english, translation: $0.translation) },
+                        chosen: chosen)
                 }
                 let accessToken = try await APIClient.shared.fetchTwilioAccessToken()
 

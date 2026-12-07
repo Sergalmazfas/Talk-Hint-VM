@@ -55,6 +55,11 @@
 "prepare.saved.allowed" = "May disclose";
 "prepare.saved.forbidden" = "Must not disclose";
 "prepare.saved.automatic" = "Read-only preview. Used automatically for one matching Hint call. Opening or refreshing this screen does not start a call or consume a plan. Manual dialog reset does not delete saved plans.";
+"prepare.saved.use" = "Use for the next call";
+"prepare.saved.chosen" = "Chosen for the next call";
+"prepare.saved.chosen_message" = "Plan chosen: %@. Tap Call yourself when ready — nothing is dialed automatically.";
+"prepare.saved.focused" = "Plan from the chat";
+"prepare.saved.focus_missing" = "The plan from the chat is no longer available (expired, cancelled or changed). The list has been refreshed; no call was started.";
 "chat.copy.all" = "Copy text";
 "chat.copy.done" = "Copied";
 "chat.copy.code" = "Copy code";
@@ -791,6 +796,7 @@
 "chat.plan.notProvided" = "Not provided";
 "chat.plan.none" = "None";
 "chat.plan.saveHint" = "Save for Hint";
+"chat.plan.openSavedHint" = "Open the saved Hint plan";
 "chat.plan.reviewSecretary" = "Review with Katya";
 "chat.plan.saved" = "Saved for Hint";
 "chat.plan.confirm.title" = "Review this exact plan";

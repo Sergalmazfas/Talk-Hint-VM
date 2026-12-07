@@ -55,6 +55,11 @@
 "prepare.saved.allowed" = "Айтуға болады";
 "prepare.saved.forbidden" = "Айтуға болмайды";
 "prepare.saved.automatic" = "Тек қарау. Бір сәйкес Hint қоңырауында автоматты қолданылады. Экранды ашу не жаңарту қоңырауды бастамайды және жоспарды жұмсамайды. Қолмен диалогты қалпына келтіру сақталған жоспарларды жоймайды.";
+"prepare.saved.use" = "Келесі қоңырауға қолдану";
+"prepare.saved.chosen" = "Келесі қоңырауға таңдалды";
+"prepare.saved.chosen_message" = "Жоспар таңдалды: %@. Дайын болғанда Қоңырау түймесін өзіңіз басыңыз — автоматты түрде ештеңе терілмейді.";
+"prepare.saved.focused" = "Чаттағы жоспар";
+"prepare.saved.focus_missing" = "Чаттағы жоспар енді қолжетімсіз (мерзімі өтті, бас тартылды немесе өзгерді). Тізім жаңартылды; қоңырау басталмады.";
 "chat.copy.all" = "Мәтінді көшіру";
 "chat.copy.done" = "Көшірілді";
 "chat.copy.code" = "Кодты көшіру";
@@ -791,6 +796,7 @@
 "chat.plan.notProvided" = "Көрсетілмеген";
 "chat.plan.none" = "Жоқ";
 "chat.plan.saveHint" = "Hint үшін сақтау";
+"chat.plan.openSavedHint" = "Сақталған Hint жоспарын ашу";
 "chat.plan.reviewSecretary" = "Катямен бірге тексеру";
 "chat.plan.saved" = "Hint үшін сақталды";
 "chat.plan.confirm.title" = "Осы жоспарды қарап шығыңыз";

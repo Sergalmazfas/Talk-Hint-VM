@@ -1074,7 +1074,8 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         let source = try String(contentsOfFile: sourcePath("TalkHint/Chat/ChatHintFoxAPI.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("URLSessionConfiguration.ephemeral"))
         XCTAssertTrue(source.contains("delegate: ChatNoRedirect()"))
-        for file in ["ChatHintFoxAPI", "ChatHintFoxSession", "ChatHintFoxSocket", "ChatHintFoxAudio", "ChatHintFoxInline"] {
+        for file in ["ChatHintFoxAPI", "ChatHintFoxSession", "ChatHintFoxSocket", "ChatHintFoxAudio", "ChatHintFoxInline",
+                     "ChatHintFoxCase"] {
             let text = try String(contentsOfFile: sourcePath("TalkHint/Chat/\(file).swift"), encoding: .utf8)
             for forbidden in ["print(", "NSLog(", "Logger(", "os_log(", "UserDefaults", "Keychain", "write(to:",
                               "FileManager", "sendChatMessage", "createChatAgata", "ChatAgataSession("] {

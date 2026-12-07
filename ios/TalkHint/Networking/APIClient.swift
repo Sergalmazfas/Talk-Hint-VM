@@ -97,11 +97,21 @@ final class APIClient {
         return try JSONDecoder().decode(PreparedHintPlansResponse.self, from: data)
     }
 
+    /// 025: `chosen` is the saved plan the owner picked (questionnaire / saved-plans list).
+    /// A failed list read, an expired/cancelled/unknown plan or another number only falls
+    /// back to the ordinary selection: the owner's call is never blocked here.
     func prepareHintCall(number: String, goal: String,
-                         localOpening: PreparedHintPlan.Opening? = nil) async -> HintCallPreparation {
-        let response = (try? await preparedHintPlans()) ?? .init()
-        return HintCallPreparation(number: number, goal: goal, response: response,
-                                   localOpening: localOpening)
+                         localOpening: PreparedHintPlan.Opening? = nil,
+                         chosen: SelectedHintPlan? = nil) async -> HintCallPreparation {
+        var listFailed = false
+        let response: PreparedHintPlansResponse
+        do { response = try await preparedHintPlans() } catch { listFailed = true; response = .init() }
+        let preparation = HintCallPreparation(number: number, goal: goal, response: response,
+                                              localOpening: localOpening, chosen: chosen)
+        if chosen != nil, let skipped = preparation.chosenPlanSkipped {
+            HintCallLaunch.logPlan(listFailed ? "chosen.listUnavailable" : skipped)
+        }
+        return preparation
     }
 
     /// Private binary routes only: prohibit redirects (including same-origin

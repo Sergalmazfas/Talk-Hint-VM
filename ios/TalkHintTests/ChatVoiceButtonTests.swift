@@ -27,6 +27,20 @@ final class ChatVoiceButtonTests: XCTestCase {
         try await super.tearDown()
     }
 
+    /// Upper bound only: returns as soon as the condition holds; a timeout is a real failure.
+    private func waitUntil(_ what: String, timeout: TimeInterval = 5,
+                           file: StaticString = #filePath, line: UInt = #line,
+                           _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else {
+                XCTFail("Timed out waiting for \(what)", file: file, line: line)
+                throw URLError(.timedOut)
+            }
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
     private var agataKey: String { "POST /api/chat-v1/conversations/\(HintFoxFixture.conversation)/agata" }
 
     private func capabilities(voiceMode: Bool, hintFox: [String: Any]?) -> [String: Any] {
@@ -87,6 +101,9 @@ final class ChatVoiceButtonTests: XCTestCase {
         let button = try rightButton(chat)
         XCTAssertTrue(button.isEnabled)
         button.sendActions(for: .touchUpInside)
+        // 025: wait for the socket by condition (upper bound only). A fixed settle() window
+        // failed on a loaded simulator (024 watcher run) while prepare had already been POSTed.
+        try await waitUntil("HintFox socket after prepare") { !harness.sockets.isEmpty }
         await HintFoxHarness.settle()
         let socket = try XCTUnwrap(harness.sockets.first, "\(harness.server.keys)")
         // 014: one tap → straight to prepare; no budget read, no consent dialog.
@@ -101,6 +118,7 @@ final class ChatVoiceButtonTests: XCTestCase {
         XCTAssertFalse(chat.isAgataVoiceRunning)
         // One voice at a time: the same button stops it; nothing else starts.
         button.sendActions(for: .touchUpInside)
+        try await waitUntil("HintFox stopped by the same button") { !chat.isHintFoxVoiceRunning }
         await HintFoxHarness.settle()
         XCTAssertFalse(chat.isHintFoxVoiceRunning)
         XCTAssertEqual(harness.sockets.count, 1)

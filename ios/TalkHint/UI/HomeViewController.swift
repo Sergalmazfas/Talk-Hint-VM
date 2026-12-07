@@ -763,7 +763,8 @@ final class HomeViewController: UIViewController {
             present(nav, animated: true)
             return
         }
-        let prepare = PrepareViewController()
+        // 025: the questionnaire plan is bound to the number the owner chose on this screen.
+        let prepare = PrepareViewController(targetPhone: PrepareHintPlanRef.e164(dialed))
         prepare.onGoalConfirmed = { [weak self] _ in
             self?.renderGoalState()
         }

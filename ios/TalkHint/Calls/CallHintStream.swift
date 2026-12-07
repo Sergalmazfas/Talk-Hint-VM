@@ -42,7 +42,10 @@ enum CallHintEvent: Equatable {
     case prepareReply(text: String, proposedGoal: String?)
     /// PREPARE stage: the goal was confirmed and Sol produced the opening phrase
     /// (American English + translation into the user's language).
-    case prepareOpening(phraseEn: String, translation: String?)
+    /// 025: `clientMessageId` echoes the confirmation it answers; `hintPlan` is the optional
+    /// saved questionnaire plan (absent = legacy, broken = ignored and logged).
+    case prepareOpening(phraseEn: String, translation: String?, clientMessageId: String? = nil,
+                        hintPlan: PrepareHintPlanRef.Field = .absent)
     /// Secretary's task confirmation acknowledgement. The opaque token is
     /// required by the task-creation endpoint and is never used by Hint mode.
     case prepareSecretaryConfirmation(confirmationToken: String?)
@@ -394,8 +397,9 @@ final class CallHintStream: NSObject {
     /// Returns `false` when there is no open socket.
     @discardableResult
     func confirmPrepareGoal(_ goal: String, clientMessageId: String? = nil,
-                            mode: PrepareMode = .hint) -> Bool {
-        send(CallHintStream.prepareConfirmGoalPayload(goal: goal, clientMessageId: clientMessageId, mode: mode))
+                            mode: PrepareMode = .hint, targetPhone: String? = nil) -> Bool {
+        send(CallHintStream.prepareConfirmGoalPayload(goal: goal, clientMessageId: clientMessageId, mode: mode,
+                                                      targetPhone: targetPhone))
     }
 
     /// Resets the server-side PREPARE conversation so the next preparation
@@ -479,11 +483,15 @@ final class CallHintStream: NSObject {
 
     /// Builds the `prepare_confirm_goal` control message. The optional
     /// `clientMessageId` is the idempotency key for reconnect resends.
+    /// 025: Hint mode adds `targetPhone` — the owner's chosen number on the call screen, E.164
+    /// only (never the UI locale, a user id or a number from free text). Secretary never sends it.
     static func prepareConfirmGoalPayload(goal: String, clientMessageId: String? = nil,
-                                          mode: PrepareMode = .hint) -> [String: Any] {
+                                          mode: PrepareMode = .hint,
+                                          targetPhone: String? = nil) -> [String: Any] {
         var payload: [String: Any] = ["type": "prepare_confirm_goal", "goal": goal]
         if let id = clientMessageId, !id.isEmpty { payload["clientMessageId"] = id }
         if mode == .secretary { payload["mode"] = mode.rawValue }
+        if mode == .hint, let phone = targetPhone, PrepareHintPlanRef.isE164(phone) { payload["targetPhone"] = phone }
         return payload
     }
 
@@ -917,7 +925,9 @@ final class CallHintStream: NSObject {
             if phrase.isEmpty || confirmationToken != nil {
                 return .prepareSecretaryConfirmation(confirmationToken: confirmationToken)
             }
-            return .prepareOpening(phraseEn: phrase, translation: nonEmpty(obj["translation"]))
+            return .prepareOpening(phraseEn: phrase, translation: nonEmpty(obj["translation"]),
+                                   clientMessageId: nonEmpty(obj["clientMessageId"]),
+                                   hintPlan: PrepareHintPlanRef.field(obj["hintPlan"]))
         case "prepare_confirmed":
             guard let goal = nonEmpty(obj["goal"]) else { return nil }
             return .prepareConfirmed(goal: goal)

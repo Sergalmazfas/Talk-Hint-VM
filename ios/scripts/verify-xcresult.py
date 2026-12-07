@@ -328,6 +328,25 @@ REQUIRED_TESTS = {
         "testTenConversationsWithInterruptsAndAnomaliesSaveBothRoles",
         "testRealFailuresStillEndWithClearCode",
     ),
+    # 024: assistant.case.updated re-reads the open chat; existing card, no auto-Start, no TTS.
+    "ChatHintFoxCaseTests": (
+        "testCaseFrameValidationNamesRuleAndNeverReadsPayloadOwner",
+        "testTrackerSkipsDuplicateAndOlderGenerationAndRetriesAfterFailure",
+        "testReadyCaseRefreshesExistingMessageAndShowsCardWithoutAutoStart",
+        "testBrokenFramesAreLoggedSkippedAndVoiceContinues",
+        "testForeignMessageAndRefreshErrorsAreSkippedAndRepeatRetries",
+        "testLostEventStillFoundByOpeningChatAndVoiceEndRefresh",
+    ),
+    # 025: HintFox saved Hint plan opens the plan (never dials); questionnaire targetPhone/hintPlan.
+    "HintFoxSavedPlanTests": (
+        "testHintFoxEventRefreshesHintCardAndOpensSavedPlanWithoutDial",
+        "testKatyaCardStaysOrdinaryWithoutAutoStart",
+        "testQuestionnaireAnswersVisibleInSavedPlanAndFocusedPick",
+        "testPrepareOpeningNewLegacyBrokenDuplicateStaleAndNumberChange",
+        "testConfirmPayloadAndOpeningDecodeContract",
+        "testOrdinaryCallUsesChosenPlanIdHashAndNumberOnlyOnTap",
+        "testWrongOrExpiredPlanAndListFailureNeverBlockTheCall",
+    ),
     # 014: tap and talk — no spend dialog, shared monthly admission, money never stops a call.
     "ChatHintFoxDirectStartTests": (
         "testCapabilityAnnouncesDirectStartAndKeepsOwnerPilotGuard",

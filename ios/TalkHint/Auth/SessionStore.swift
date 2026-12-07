@@ -75,6 +75,20 @@ final class SessionStore {
         return opening
     }
 
+    /// 025: the saved Hint plan the owner chose, held in RAM until the ordinary call tap.
+    /// Valid only while the live goal is still that plan's goal; never persisted, never dials.
+    private var chosenHintPlan: SelectedHintPlan?
+
+    func chooseHintPlan(_ plan: SelectedHintPlan?) {
+        chosenHintPlan = plan
+        if let plan { callGoal = plan.goal }
+    }
+
+    func peekChosenHintPlan() -> SelectedHintPlan? {
+        guard let plan = chosenHintPlan, plan.goal == callGoal else { return nil }
+        return plan
+    }
+
     private let tokenKey = "talkhint.session.token"
     private let legacyPendingSecretaryCallKey = "talkhint.secretary.pending.call"
     private let userIdKey = "talkhint.user.id"

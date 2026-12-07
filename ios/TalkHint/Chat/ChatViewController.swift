@@ -43,9 +43,11 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             if hintFoxStarted, let voiceId = hintFoxVoice.conversationId, currentConversation?.id != voiceId {
                 hintFoxVoice.stop(reason: "user")
             }
-            if oldValue?.id != currentConversation?.id { hintFoxTranscript.clear() }
+            if oldValue?.id != currentConversation?.id { hintFoxTranscript.clear(); hintFoxCases.reset() }
         }
     }
+    /// 024: (caseId, generation) of background assistant cases announced by HintFox.
+    private var hintFoxCases = ChatHintFoxCaseTracker()
     private lazy var agataVoice = makeAgataVoice()
     private let agataHeader = ChatAgataHeaderControl()
     var isAgataVoiceRunning: Bool { agataVoice.isRunning }
@@ -594,6 +596,60 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             }
         }
     }
+    /// 024: `assistant.case.updated` only asks to re-read the open conversation through the
+    /// normal authenticated history API. The existing assistant row (same messageId) is
+    /// replaced in place and its action card is drawn by the usual renderer — no new screen,
+    /// no auto-Start, no voice caption, no client speech. Failures are logged and skipped:
+    /// no alert, no status text over the running voice, the conversation keeps going.
+    private func refreshAssistantCase(_ update: ChatHintFoxCaseUpdate) async {
+        let log = hintFoxVoice.deps.stageLog
+        guard isCurrentOwner, let conversation = currentConversation,
+              conversation.id.lowercased() == update.conversationId else {
+            log.record("case.skipped", "check=case.otherConversation"); return
+        }
+        let token: Int
+        switch hintFoxCases.accept(update) {
+        case .refresh(let value): token = value
+        case .duplicate: log.record("case.skipped", "check=case.duplicate generation=\(update.generation)"); return
+        case .stale: log.record("case.skipped", "check=case.staleGeneration generation=\(update.generation)"); return
+        }
+        var incoming: [ChatMessage]
+        do {
+            incoming = try await api.chatMessages(conversationId: conversation.id).messages
+            if !incoming.contains(where: { $0.id.lowercased() == update.messageId }) {
+                // Older than the first page: read just that message of this conversation.
+                let single = try await api.chatMessage(conversationId: conversation.id, messageId: update.messageId)
+                guard single.id.lowercased() == update.messageId, single.role == "assistant",
+                      single.conversationId.lowercased() == update.conversationId else {
+                    log.record("case.skipped", "check=case.foreignMessage")
+                    hintFoxCases.finished(update, success: false)
+                    return
+                }
+                incoming.append(single)
+            }
+        } catch {
+            log.record("case.refresh.failed", "generation=\(update.generation)")
+            hintFoxCases.finished(update, success: false)
+            return
+        }
+        guard !Task.isCancelled, isCurrentOwner, currentConversation?.id == conversation.id,
+              hintFoxCases.isLatest(token) else {
+            // A newer refresh (or another conversation) owns the screen; this result is not applied.
+            hintFoxCases.finished(update, success: true)
+            log.record("case.skipped", "check=case.superseded generation=\(update.generation)")
+            return
+        }
+        // Only rows of this conversation; nothing from the payload is shown.
+        incoming = incoming.filter { $0.conversationId.lowercased() == update.conversationId }
+        captureReadingPosition()
+        messages = ChatOutbox.merge(messages, incoming)
+        hintFoxCases.finished(update, success: true)
+        log.record("case.refreshed", "state=\(update.state) generation=\(update.generation)")
+        renderMessages()
+        view.setNeedsLayout()
+        scheduleReadingRestore()
+        updatePolling()
+    }
     private func restoreScrollPosition(_ position: CGPoint) {
         let minY = -scroll.adjustedContentInset.top
         let maxY = max(minY, scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height)
@@ -895,6 +951,10 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             let message = self.hintFoxTranscript.saved(line, conversationId: conversation.id, sessionId: sessionId)
             self.messages = ChatOutbox.merge(self.messages, [message])
             self.renderMessages()
+        }
+        voice.onCaseUpdated = { [weak self] update in
+            guard let self else { return }
+            Task { await self.refreshAssistantCase(update) }
         }
         voice.onEnded = { [weak self] error in
             guard let self else { return }
@@ -1710,7 +1770,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         let button = UIButton(type: .system)
         let isHint = action.plan.executor == "hint"
         let savedHint = isHint && action.status == "confirmed"
-        button.setTitle(NSLocalizedString(savedHint ? "chat.plan.saved" :
+        // 025: a HintFox plan the server already stored opens the saved plan (navigation only).
+        let storedHint = action.isSavedHintFoxPlan
+        button.setTitle(NSLocalizedString(storedHint ? "chat.plan.openSavedHint" : savedHint ? "chat.plan.saved" :
                                             (isHint ? "chat.plan.saveHint" : "chat.plan.reviewSecretary"), comment: ""),
                         for: .normal)
         button.contentHorizontalAlignment = .leading
@@ -1718,13 +1780,41 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         button.titleLabel?.numberOfLines = 0
         button.titleLabel?.lineBreakMode = .byWordWrapping
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        button.accessibilityIdentifier = "chat-plan-action-\(message.id)"
-        button.isEnabled = current && !savedHint && !confirmingPlanMessageIDs.contains(message.id)
-        if !current { state.text = NSLocalizedString("chat.plan.stale", comment: "") }
+        button.accessibilityIdentifier = storedHint ? "chat-plan-open-saved-\(message.id)" : "chat-plan-action-\(message.id)"
+        button.isEnabled = storedHint || (current && !savedHint && !confirmingPlanMessageIDs.contains(message.id))
+        if !current && !storedHint { state.text = NSLocalizedString("chat.plan.stale", comment: "") }
         button.alpha = button.isEnabled ? 1 : 0.65
-        button.addAction(UIAction { [weak self] _ in self?.reviewPlan(message: message) }, for: .touchUpInside)
+        if storedHint {
+            button.addAction(UIAction { [weak self] _ in self?.openSavedHintPlan(message: message) }, for: .touchUpInside)
+        } else {
+            button.addAction(UIAction { [weak self] _ in self?.reviewPlan(message: message) }, for: .touchUpInside)
+        }
         content.addArrangedSubview(button)
         return card
+    }
+
+    /// 025: offline XCTest hook — receives the navigation instead of presenting Prepare.
+    var openSavedHintPlanFixture: ((PrepareViewController) -> Void)?
+
+    /// 025: opens the ordinary Prepare screen with its saved-plans list (GET
+    /// /api/prepare/hint-plans) showing this stored plan first. Navigation only: no confirm,
+    /// no second save, no Start, no dial. The owner picks the plan there and places the call
+    /// with the ordinary call button; the number is the card's own targetPhone.
+    private func openSavedHintPlan(message: ChatMessage) {
+        guard isCurrentOwner, currentConversation?.id == message.conversationId,
+              let current = messages.first(where: { $0.id == message.id }),
+              let action = current.action, action.isSavedHintFoxPlan else { return }
+        let focus = action.savedHintPlanFocus
+        if focus == nil { HintCallLaunch.logPlan("chat.savedPlan.focus") }
+        let prepare = PrepareViewController(mode: .hint, targetPhone: action.plan.targetPhone, focusPlan: focus)
+        if let openSavedHintPlanFixture { openSavedHintPlanFixture(prepare); return }
+        guard presentedViewController == nil else { return }
+        let nav = UINavigationController(rootViewController: prepare)
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(nav, animated: true)
     }
 
     private func addPlanSection(_ heading: String, values: [String], to stack: UIStackView) {

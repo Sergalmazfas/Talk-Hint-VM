@@ -22,6 +22,8 @@ final class ChatHintFoxInlineVoice {
     /// Session over: captions not yet saved must be marked, history refreshed.
     var onEnded: ((ChatHintFoxError?) -> Void)?
     var onLatency: ((ChatVoiceLatencyReport) -> Void)?
+    /// 024: background assistant case changed in the conversation of the running session.
+    var onCaseUpdated: ((ChatHintFoxCaseUpdate) -> Void)?
 
     var isRunning: Bool { session != nil }
 
@@ -114,6 +116,13 @@ final class ChatHintFoxInlineVoice {
             onPartial?(segment, role, text)
         case .saved(let line):
             onSaved?(line, voice.sessionId)
+        case .caseUpdated(let update):
+            // Only the current session's socket context names the conversation.
+            guard update.conversationId == conversationId?.lowercased() else {
+                deps.stageLog.record("case.skipped", "check=case.otherConversation")
+                return
+            }
+            onCaseUpdated?(update)
         case .ended(let error):
             session = nil
             conversationId = nil

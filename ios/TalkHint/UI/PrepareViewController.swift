@@ -56,19 +56,63 @@ final class PrepareViewController: UIViewController {
     private let mode: CallHintStream.PrepareMode
     private var initialMessage: String?
     private var acknowledgedGoal: String?
+    /// 025: E.164 number the owner chose on the call screen (Hint only); nil = not chosen.
+    let targetPhone: String?
+    /// 025: saved plan to show first (opened from a HintFox chat card). Navigation only.
+    let focusPlan: PrepareHintPlanRef?
+    /// 025: clientMessageIds whose opening was already applied (a replay is not shown twice).
+    private var appliedOpeningIds: Set<String> = []
 
-    init(mode: CallHintStream.PrepareMode = .hint, initialMessage: String? = nil) {
+    /// `stream` / `loadPlans` are injectable for offline XCTest fixtures only.
+    init(mode: CallHintStream.PrepareMode = .hint, initialMessage: String? = nil,
+         targetPhone: String? = nil, focusPlan: PrepareHintPlanRef? = nil,
+         stream: CallHintStream = CallHintStream(),
+         loadPlans: (() async throws -> PreparedHintPlansResponse)? = nil) {
         self.mode = mode
+        self.stream = stream
         let initial = initialMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.initialMessage = (initial?.isEmpty == false) ? initial : nil
+        self.targetPhone = mode == .hint ? PrepareHintPlanRef.e164(targetPhone) : nil
+        self.focusPlan = mode == .hint ? focusPlan : nil
         super.init(nibName: nil, bundle: nil)
+        if let loadPlans { savedPlansView.loadPlans = loadPlans }
+        // 025: the owner may pick a saved plan for the next ordinary call (no dial here).
+        savedPlansView.focus = self.focusPlan
+        savedPlansView.chosenId = { SessionStore.shared.peekChosenHintPlan()?.id }
+        savedPlansView.onUse = { [weak self] plan in self?.useSavedPlan(plan) }
+    }
+
+    /// 025: owner picked a saved plan. Held for the next ordinary call tap; nothing is sent,
+    /// confirmed, saved again or dialed here.
+    private func useSavedPlan(_ plan: PreparedHintPlan) {
+        guard mode == .hint else { return }
+        SessionStore.shared.chooseHintPlan(SelectedHintPlan(id: plan.id.lowercased(), planHash: plan.planHash.lowercased(),
+                                                            targetPhone: plan.plan.targetPhone, goal: plan.plan.goal))
+        savedPlansView.rerender()
+        addAIMessage(String(format: NSLocalizedString("prepare.saved.chosen_message", comment: ""), plan.plan.goal))
+        onGoalConfirmed?(plan.plan.goal)
+    }
+
+    /// 025: the optional `hintPlan` of the applied opening. Kept only when it is bound to the
+    /// very number this confirmation sent; absent → legacy path, broken/mismatch → logged
+    /// in the private os.Logger and ignored. Never an alert, never a block of the call.
+    private func holdQuestionnairePlan(_ field: PrepareHintPlanRef.Field, goal: String, sentPhone: String?) {
+        switch PrepareHintPlanRef.hold(field, goal: goal, sentPhone: sentPhone) {
+        case .success(let plan):
+            SessionStore.shared.chooseHintPlan(plan)
+            if isViewLoaded { savedPlansView.refresh() }
+        case .failure(let skip):
+            SessionStore.shared.chooseHintPlan(nil)
+            if let check = skip.check { HintCallLaunch.logPlan(check) }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     // MARK: - Stream
 
-    private let stream = CallHintStream()
+    private let stream: CallHintStream
+    var streamForTests: CallHintStream { stream }
 
     // MARK: - UI
 
@@ -79,7 +123,8 @@ final class PrepareViewController: UIViewController {
     private let sendButton = UIButton(type: .system)
     private let micButton = UIButton(type: .system)
     private let statusLabel = UILabel()
-    private let savedPlansView = PreparedHintPlansView()
+    /// Internal (not private) for offline XCTest fixtures.
+    let savedPlansView = PreparedHintPlansView()
 
     /// The transient "…" thinking bubble shown while Sol is working.
     private var thinkingBubble: UIView?
@@ -108,7 +153,8 @@ final class PrepareViewController: UIViewController {
     /// socket drops before that acknowledgement arrives, the confirmation is
     /// resent with the SAME id — the server replays the original response
     /// instead of re-firing goal side effects or generating a second one.
-    private var pendingConfirm: (goal: String, id: String)?
+    /// 025: `phone` is the targetPhone sent with this id; a resend repeats both unchanged.
+    private var pendingConfirm: (goal: String, id: String, phone: String?)?
 
     // MARK: - Recording
 
@@ -476,9 +522,11 @@ final class PrepareViewController: UIViewController {
     /// until the server acknowledges it. If the socket drops before the ack,
     /// the confirmation is resent with the same id or the proposal is re-shown.
     private func confirmGoal(_ goal: String) {
-        pendingConfirm = (goal: goal, id: UUID().uuidString)
+        // 025: every confirmation (new goal or number) gets a NEW clientMessageId.
+        let confirm = (goal: goal, id: UUID().uuidString, phone: mode == .hint ? targetPhone : nil)
+        pendingConfirm = confirm
         showThinking()
-        if !stream.confirmPrepareGoal(goal, clientMessageId: pendingConfirm!.id, mode: mode) {
+        if !stream.confirmPrepareGoal(goal, clientMessageId: confirm.id, mode: mode, targetPhone: confirm.phone) {
             hideThinking()
             pendingConfirm = nil
             addAIMessage(NSLocalizedString(
@@ -735,7 +783,7 @@ extension PrepareViewController: CallHintStreamDelegate {
             hideThinking()
             addAIMessage(text)
             if let goal = proposedGoal { addGoalProposal(goal) }
-        case .prepareOpening(let phraseEn, let translation):
+        case .prepareOpening(let phraseEn, let translation, let ackId, let hintPlan):
             if mode == .secretary {
                 // A prepare_opening without the Secretary token is only a
                 // harmless acknowledgement unless we are awaiting an explicit
@@ -747,12 +795,23 @@ extension PrepareViewController: CallHintStreamDelegate {
                 break
             }
             guard !phraseEn.isEmpty else { break }
+            // 025: an opening names the confirmation it answers. A replay of an applied one
+            // (lost ack + resend) is not shown twice; one for an older/unknown confirmation is
+            // stale. Without an id: the legacy behaviour.
+            if let ackId {
+                if appliedOpeningIds.contains(ackId) { HintCallLaunch.logPlan("opening.duplicate"); break }
+                guard pendingConfirm?.id == ackId else { HintCallLaunch.logPlan("opening.stale"); break }
+                appliedOpeningIds.insert(ackId)
+            }
             let confirmedGoal = acknowledgedGoal ?? pendingConfirm?.goal ?? ""
+            let sentPhone = pendingConfirm?.phone
             pendingMessage = nil
             pendingConfirm = nil
             hideThinking()
             addOpeningPhrase(en: phraseEn, translation: translation)
             addAIMessage(NSLocalizedString("prepare.goal_confirmed", comment: ""))
+            // Held until the owner's ordinary call tap — never a call by itself.
+            holdQuestionnairePlan(hintPlan, goal: confirmedGoal, sentPhone: sentPhone)
             onGoalConfirmed?(confirmedGoal)
             SessionStore.shared.stageHintOpening(english: phraseEn, translation: translation,
                                                  goal: confirmedGoal)
@@ -820,7 +879,8 @@ extension PrepareViewController: CallHintStreamDelegate {
         }
         if let confirm = pendingConfirm {
             showThinking()
-            if !stream.confirmPrepareGoal(confirm.goal, clientMessageId: confirm.id, mode: mode) {
+            if !stream.confirmPrepareGoal(confirm.goal, clientMessageId: confirm.id, mode: mode,
+                                          targetPhone: confirm.phone) {
                 hideThinking()
                 pendingConfirm = nil
                 addGoalProposal(confirm.goal)

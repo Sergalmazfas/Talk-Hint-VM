@@ -55,6 +55,11 @@
 "prepare.saved.allowed" = "Можна повідомляти";
 "prepare.saved.forbidden" = "Не можна повідомляти";
 "prepare.saved.automatic" = "Лише перегляд. План автоматично використовується для одного відповідного дзвінка Hint. Відкриття й оновлення екрана не починає дзвінок і не витрачає план. Скидання ручного діалогу не видаляє збережених планів.";
+"prepare.saved.use" = "Використати для наступного дзвінка";
+"prepare.saved.chosen" = "Вибрано для наступного дзвінка";
+"prepare.saved.chosen_message" = "План вибрано: %@. Натисніть «Подзвонити» самі, коли будете готові — автоматично нічого не набирається.";
+"prepare.saved.focused" = "План із чату";
+"prepare.saved.focus_missing" = "План із чату більше недоступний (сплив, скасований або змінений). Список оновлено, дзвінок не починався.";
 "chat.copy.all" = "Скопіювати текст";
 "chat.copy.done" = "Скопійовано";
 "chat.copy.code" = "Скопіювати код";
@@ -791,6 +796,7 @@
 "chat.plan.notProvided" = "Не вказано";
 "chat.plan.none" = "Немає";
 "chat.plan.saveHint" = "Зберегти для Hint";
+"chat.plan.openSavedHint" = "Відкрити збережений план Hint";
 "chat.plan.reviewSecretary" = "Переглянути з Катею";
 "chat.plan.saved" = "Збережено для Hint";
 "chat.plan.confirm.title" = "Перевірте саме цей план";

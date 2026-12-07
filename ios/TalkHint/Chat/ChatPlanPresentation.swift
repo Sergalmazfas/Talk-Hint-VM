@@ -1,5 +1,24 @@
 import Foundation
 
+extension ChatMessageAction {
+    /// 025: HintFox (assistant.case.updated → refresh) delivered a Hint plan the server has
+    /// ALREADY saved: executor hint, status proposed, result {id: UUID, status: pending}.
+    /// No call was started. The card only navigates to the saved plan — it never confirms,
+    /// saves a second copy, starts or dials.
+    var isSavedHintFoxPlan: Bool {
+        plan.executor == "hint" && status == "proposed" && result?.status == "pending" &&
+            ChatHintFoxContract.isUUID(result?.id)
+    }
+
+    /// 025: what the saved-plans list must match: the stored id, this plan's hash and the
+    /// card's own targetPhone (never a number from free text or the profile).
+    var savedHintPlanFocus: PrepareHintPlanRef? {
+        guard isSavedHintFoxPlan, let id = result?.id, PrepareHintPlanRef.isPlanHash(planHash) else { return nil }
+        if let phone = plan.targetPhone, !PrepareHintPlanRef.isE164(phone) { return nil }
+        return PrepareHintPlanRef(id: id.lowercased(), planHash: planHash.lowercased(), targetPhone: plan.targetPhone)
+    }
+}
+
 /// Presentation only. Never changes the signed instruction, plan hash, call language or authorization.
 enum ChatPlanPresentation {
     static func missing(_ warnings: [ChatMessageAction.Warning]?, language: String? = nil) -> String? {

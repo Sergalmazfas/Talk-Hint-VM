@@ -341,6 +341,13 @@ enum HintCallLaunch {
         logger.error("hint start failed, call continues: provider=\(provider.rawValue, privacy: .public) contract=\(contractVersion ?? 0, privacy: .public) code=\(error.code, privacy: .public)")
     }
 
+    /// 025: a saved Hint plan rule (chosen plan skipped, broken `hintPlan`, …). Rule name
+    /// only — never the plan id/hash, phone number, goal text or tokens.
+    static func logPlan(_ check: String) {
+        let safe = String(check.prefix(48)).filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" }
+        logger.error("hint plan skipped, call continues: check=\(safe, privacy: .public)")
+    }
+
     /// 018 entry point (kept for the existing call sites/tests).
     static func decide(selected: HintProvider,
                        start: (HintProvider, UUID) async throws -> HintProviderStart,

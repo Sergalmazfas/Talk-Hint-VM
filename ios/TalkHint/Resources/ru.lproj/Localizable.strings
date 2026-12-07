@@ -55,6 +55,11 @@
 "prepare.saved.allowed" = "Можно сообщать";
 "prepare.saved.forbidden" = "Нельзя сообщать";
 "prepare.saved.automatic" = "Только просмотр. План автоматически используется для одного подходящего звонка Hint. Открытие и обновление экрана не запускает звонок и не расходует план. Сброс ручного диалога не удаляет сохранённые планы.";
+"prepare.saved.use" = "Использовать для следующего звонка";
+"prepare.saved.chosen" = "Выбран для следующего звонка";
+"prepare.saved.chosen_message" = "План выбран: %@. Нажмите «Позвонить» сами, когда будете готовы — автоматически ничего не набирается.";
+"prepare.saved.focused" = "План из чата";
+"prepare.saved.focus_missing" = "План из чата больше недоступен (истёк, отменён или изменён). Список обновлён, звонок не запускался.";
 "chat.copy.all" = "Скопировать текст";
 "chat.copy.done" = "Скопировано";
 "chat.copy.code" = "Скопировать код";
@@ -791,6 +796,7 @@
 "chat.plan.notProvided" = "Не указано";
 "chat.plan.none" = "Нет";
 "chat.plan.saveHint" = "Сохранить для Hint";
+"chat.plan.openSavedHint" = "Открыть сохранённый план Hint";
 "chat.plan.reviewSecretary" = "Проверить с Катей";
 "chat.plan.saved" = "Сохранено для Hint";
 "chat.plan.confirm.title" = "Проверьте этот план";
