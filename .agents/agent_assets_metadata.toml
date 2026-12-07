@@ -6389,3 +6389,17 @@ mtime_ms = 1796600679321
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/3ddbbd45-b938-4721-925a-d9ae8bde6ad5/1957a9aa-d2ee-4e5f-914f-1ab78c580878"
 storage_version_token = "1796600680025513"
 content_type = "text/plain"
+
+[[outputs]]
+id = "OOpbLDtQX6ehGTDNIK_su"
+uri = "file://generated-artifacts/assistants-step1-02d17068.zip"
+type = "unspecified"
+title = "ZIP изменений — HintFox, фоновая карточка Кати"
+description = "21 изменённый файл, diff, SHA и результаты проверок. Dev-сервер; iPhone ещё не принят."
+logical_id = "c56a650a-b720-4a49-bd31-17f836015e3e"
+content_hash = "sha256:bb2f09d9902da9d424e85a0157998b66316078860b1a86d8d509be592e534a10"
+size = 162451
+mtime_ms = 1796625880603
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c56a650a-b720-4a49-bd31-17f836015e3e/8c611a51-6bb5-41cd-9315-f3d2687bcd53"
+storage_version_token = "1796625902095293"
+content_type = "application/octet-stream"
