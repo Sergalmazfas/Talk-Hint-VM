@@ -17,6 +17,17 @@
 
 ## Склад помощников — решение владельца07.12.2026
 
+Шаг6 DONE сервера в Dev: memory за HintFox читает сохранённые свои профиль/
+карточки и предлагает before/after через прежний memoryAction DTO.
+Только кнопка Save применяет; voice yes/ready/Cancel не меняют профиль.
+Template field edit — только текущий template/id, без смены профессии/
+scope и потери прочих полей. Short front обязан делегировать proposal:
+подготовка карточки НЕ сохранение. Большой промпт сбора в голос не добавлять.
+484 PASS/66 SKIP+tsc, native2/2+context ACK, все3 попытки$0.102780/$3,
+unknown/held0. DTO/кнопки iOS уже есть, нового задания не нужно; iPhone
+не проверен. Паспортv30, docs/assistants-step6.md, без DDL/новой таблицы.
+Агату/текст не переносили. Следующий шаг7 не начат, Publish владельца.
+
 Шаг5 DONE сервера в Dev: maps — свежая opt-in геопозиция только текущей
 owner/conversation/session либо явный адрес; не профиль/старая GPS.
 Геоконтекст временный в памяти, без новой таблицы/истории GPS; после
@@ -24,8 +35,8 @@ owner/conversation/session либо явный адрес; не профиль/�
 DRIVE не проверяет ограничения трака. Places не подтверждает цену/наличие.
 MapRequests отдельно в существующем JSONB/voiceMonthly,$60 только письма.
 442 PASS/49 SKIP+tsc; реальный Places/Routes/native context ACK;
-$0.120890/$3 вся серия, unknown/held0. iOS026 ожидает Mac, не блокирует
-сервер; не приёмка iPhone. Паспортv29, docs/assistants-step5.md.
+$0.120890/$3 вся серия, unknown/held0. Mac026 готов(35e3d434/606 тестов),
+не приёмка физического iPhone. Паспортv29, docs/assistants-step5.md.
 Следующий шаг6 не начинать в рамках завершённого шага5; Publish владельца.
 
 Шаг4 DONE в Dev: documents читает отправленные attachmentIds только

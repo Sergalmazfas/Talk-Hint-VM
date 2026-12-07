@@ -1,5 +1,15 @@
 # Состояние команды и проекта
 
+## 07.12.2026 — Шаг6 DONE сервера в Dev: память за HintFox
+
+Read профиль/карточки → источник; remember/correct → before/after proposal.
+Применяет только прежняя кнопка Save. До неё/после Cancel профиль прежний.
+Снимок речи освежается после классификации: delegation не конец input.
+484 PASS/66 SKIP+tsc, native2/2+context ACK; все3 попытки$0.102780/$3,
+unknown/held0. Existing DTO/кнопки iOS подходят; физический iPhone не проверен.
+Без DDL/новых таблиц/DELETE/Publish/production/Secrets; Агата/текст не перенесены.
+[Отчёт](../docs/assistants-step6.md). Следующий шаг7 не начат.
+
 ## 07.12.2026 — Шаг5 DONE сервера в Dev: Maps и$/mi кодом
 
 Свежая opt-in GPS только текущего голоса либо явная точка; без профиля/старой
@@ -7,7 +17,7 @@ GPS. Google Routes даёт дорожные метры, код считает$/
 Реальный Places поиск зелёный; native голос→maps→case ready/context ACK PASS.
 442 PASS/49 SKIP+tsc; вся серия$0.120890/$3, unknown/held0.
 Расстояния DRIVE не проверяют ограничения трака. Источники/цифры в [отчёте](../docs/assistants-step5.md).
-iOS026 ожидает Mac, физический iPhone не принят; сервер его не ждёт.
+Mac завершил iOS026(35e3d434,606 тестов/0 падений); физический iPhone не принят.
 Без DDL/новых таблиц/DELETE/Publish/production/Secrets; следующий шаг6 не начат.
 
 ## 07.12.2026 — Шаг4 DONE в Dev: документы за HintFox

@@ -22,6 +22,28 @@ function setup(operation = "dispatch_case") {
   return { runtime, provider, repo, task };
 }
 describe("dispatcher and common Katya helper", () => {
+  it("routes memory to proposal-only helper and attaches its Save card, not Katya", async () => {
+    const f = setup(), memoryAction = { id: "p", status: "proposed" };
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "memory" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    (f.runtime as any).memory = { run: vi.fn(async () => ({ text: "Save only", memoryAction })) };
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "remember", thinking() {} }); await drain();
+    expect(f.provider.generate).not.toHaveBeenCalled();
+    expect(f.runtime.store.finish).toHaveBeenCalledWith(expect.anything(), "Save only", undefined, false, true, memoryAction);
+  });
+  it("refreshes same-session owner fragments after classification, excluding other voice sessions", async () => {
+    const f = setup(), first: any = { id: "a", role: "user", text: "remember unit", sequence: 1 };
+    const last: any = { id: "b", role: "user", text: "802", sequence: 3, voiceSource: { sessionId: "s" } };
+    f.repo.messages.mockResolvedValueOnce({ messages: [first] } as any).mockResolvedValue({ messages: [first, last,
+      { ...last, id: "other", text: "999", voiceSource: { sessionId: "other" } }] } as any);
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "memory" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    const run = vi.fn(async (..._args: any[]) => ({ text: "card", question: false }));
+    (f.runtime as any).memory = { run };
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "remember", thinking() {} }); await drain();
+    expect(run.mock.calls[0][0].text).toContain("802");
+    expect(run.mock.calls[0][0].text).not.toContain("999");
+  });
   it("routes trip math to maps and its own fee meter, without Katya or text-chat execution", async () => {
     const f = setup(), run = vi.fn(async (_task: any, _meter: any, charge: any) => {
       await charge("case:1:1", 5000, "attempt"); return { text: "Road miles computed", question: false };

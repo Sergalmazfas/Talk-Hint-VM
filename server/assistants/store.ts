@@ -10,6 +10,7 @@ import { stableCaseText } from "./catalog";
 import { CallPlanStore } from "../callPlans/store";
 import { isChatVoiceOwner } from "../chat/voiceAccess";
 import type { TableWork } from "./tables";
+import type { MemoryAction } from "../chat/memory/contracts";
 
 export type CaseState = "accepted" | "running" | "waiting_jobs" | "needs_input" | "ready" | "failed" | "cancelled";
 export type CaseRecord = {
@@ -17,7 +18,7 @@ export type CaseRecord = {
   generation: number; state: CaseState; text: string; updatedAt: number; deliveries: Record<string, string>;
   requests?: string[];
   questionsAsked?: number;
-  assistant?: "katya_card" | "hint_prep" | "tables" | "documents" | "maps";
+  assistant?: "katya_card" | "hint_prep" | "tables" | "documents" | "maps" | "memory";
   tableWork?: TableWork;
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
@@ -130,7 +131,8 @@ export class AssistantStore {
       AND (usage->'assistantCase'->>'generation')::int=$3 RETURNING *`, [task.id, task.user, task.generation]);
     return !!r.rowCount;
   }
-  async finish(task: CaseRecord, text: string, action?: ChatPlanAction, failed = false, terminal = false) {
+  async finish(task: CaseRecord, text: string, action?: ChatPlanAction, failed = false, terminal = false, memoryAction?: MemoryAction) {
+    if (memoryAction && (task.assistant !== "memory" || action)) throw Error("ASSISTANT_SCOPE_REJECTED");
     if (task.assistant === "tables" && action) throw Error("ASSISTANT_SCOPE_REJECTED");
     const executor = task.assistant === "hint_prep" ? "hint" : "secretary";
     if (action && action.plan.executor !== executor) throw Error("ASSISTANT_SCOPE_REJECTED");
@@ -150,10 +152,11 @@ export class AssistantStore {
       usage=jsonb_set(jsonb_set(jsonb_set(usage,'{assistantCase,state}',to_jsonb($6::text)),
         '{assistantCase,deliveries}','{}'),'{assistantCase,questionsAsked}',
         to_jsonb(COALESCE((usage->'assistantCase'->>'questionsAsked')::int,0)+$7::int))
+        || CASE WHEN $8::jsonb IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('memoryAction',$8::jsonb) END
       WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
       AND usage->'assistantCase'->>'state'='running' RETURNING id`,
     [task.id, task.user, task.generation, text, action ? JSON.stringify(action) : null, failed ? "failed" : action || terminal ? "ready" : "needs_input",
-      action || failed ? 0 : Math.min(3, (text.match(/\?/g) ?? []).length)]);
+       action || failed ? 0 : Math.min(3, (text.match(/\?/g) ?? []).length), memoryAction ? JSON.stringify(memoryAction) : null]);
     return !!r.rowCount;
     });
   }

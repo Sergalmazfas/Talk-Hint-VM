@@ -1,5 +1,15 @@
 # Голоса + склад помощников
 
+**07.12.2026, шаг6 DONE сервера в Dev:** `memory` за HintFox использует
+прежние PersonalHistory/UserMemory, общий outbox, DTO и Save/Cancel кнопки.
+Только proposal, не decide/save; источник — свежие owner-фрагменты своего
+voice session, не замороженный до классификации снимок. Same-template
+field edits через старый API не меняют профессию/тип/scope; остальные поля
+сохраняются. Новый lease/generation допуск только для memory case,
+queued/generating путь чата/Агаты прежний. Без DDL/новой таблицы.
+484 PASS/66 SKIP, native2/2; [отчёт](../../docs/assistants-step6.md).
+Физический iPhone не принят; новый iOS-контракт не нужен. Шаг7 не начат.
+
 **07.12.2026, шаг5 DONE сервера в Dev:** `maps` использует текущий opt-in
 VoicePhoneContext либо явный адрес, прежние Google Places/mapsAuth и новые
 computeRoutes расстояния. Денежная арифметика кодом, не моделью.
@@ -7,7 +17,7 @@ PhoneContext временный в памяти/TTL, не профиль/ист�
 owner HTTP endpoint, без смены WS/модели. Ready общим outbox.
 Maps fees отдельно в existing JSONB/voiceMonthly;$60 только письма.
 442 PASS/49 SKIP, реальный Places/Routes+native context ACK;
-[отчёт](../../docs/assistants-step5.md). iOS026 ожидает Mac; шаг6 не начат.
+[отчёт](../../docs/assistants-step5.md). Mac026 готов(35e3d434/606 тестов); шаг6 принят отдельно выше.
 
 **07.12.2026, шаг4 DONE в Dev:** `documents` читает канонические
 вложения текущего разговора, не client-provided чужие IDs.

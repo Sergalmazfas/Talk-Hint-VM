@@ -129,13 +129,19 @@ export class UserMemory {
         note: "Own saved DATA, all scopes. Profile is account-wide. Deleted/inactive records are NOT current facts. Null provenance means unknown. No execution permission." };
     });
   }
-  async propose(user: string, conversation: string, message: string, sourceMessage: string, args: unknown): Promise<MemoryAction> {
+  async propose(user: string, conversation: string, message: string, sourceMessage: string, args: unknown,
+    assistantGeneration?: number): Promise<MemoryAction> {
     if (!memoryWritesEnabled()) throw new ChatError("MEMORY_READ_ONLY", 409);
     const input = memoryInput.parse(args);
     return this.transaction(user, async db => {
       await this.ownConversation(db, user, conversation);
       if (!(await db.query(`SELECT id FROM chat_messages WHERE user_id=$1 AND conversation_id=$2 AND id=$3
-        AND role='assistant' AND status IN ('queued','generating') AND lease_until>now()`, [user, conversation, message])).rowCount)
+        AND role='assistant' AND lease_until>now()
+        AND (($4::int IS NULL AND status IN ('queued','generating')) OR
+          ($4::int IS NOT NULL AND status='complete' AND usage->'assistantCase'->>'assistant'='memory'
+           AND usage->'assistantCase'->>'state'='running'
+           AND (usage->'assistantCase'->>'generation')::int=$4))
+        FOR UPDATE`, [user, conversation, message, assistantGeneration ?? null])).rowCount)
         throw new ChatError("MEMORY_REPLY_NOT_READY", 409);
       const previous = (await db.query(`SELECT * FROM user_memory_proposals WHERE user_id=$1 AND conversation_id=$2 AND message_id=$3`,
         [user, conversation, message])).rows[0];

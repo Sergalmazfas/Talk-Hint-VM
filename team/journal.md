@@ -1,5 +1,17 @@
 # Журнал изменений: 30 календарных дней
 
+## 07.12.2026 — Подключена память за HintFox, серверный шаг6
+
+Внутренний memory читает UserMemory/PersonalHistory и предлагает прежнюю
+карточку Save/Cancel. Только свежие owner-фрагменты текущей voice session,
+без голосового Save, прямых записей или переноса Агаты/текста.
+Shared UserMemory допускает proposal для точного живого memory case,
+обычный queued/generating путь сохранён. Без новой таблицы/DDL/DELETE.
+484 PASS/66 SKIP+tsc; native2/2, все3 попытки$0.102780/$3, unknown/held0.
+Исправлены отказ голоса делегировать proposal и ранний снимок до числа.
+Паспортv30, [отчёт](../docs/assistants-step6.md); iPhone не проверен,
+Publish/production не менялись, шаг7 не запускался.
+
 ## 07.12.2026 — Завершён серверный шаг5 Maps
 
 Фоновый maps за HintFox: свежий owner/session геоконтекст в памяти,
