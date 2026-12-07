@@ -10,7 +10,7 @@ class Socket extends EventEmitter {
   event(e: object) { this.emit("message", Buffer.from(JSON.stringify(e)), false); }
 }
 const drain = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
-function setup(options: { pending?: boolean; known?: boolean; writeFails?: boolean } = {}) {
+function setup(options: { pending?: boolean; known?: boolean; writeFails?: boolean; assistants?: any } = {}) {
   const ws = new Socket(), row: any = { id: randomUUID(), user_id: "owner", conversation_id: randomUUID(),
     state: "admitting", evidence: { language: "ru", phase: "attached", providerAttempted: false } };
   const store = {
@@ -30,7 +30,7 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
     send: vi.fn(), close: vi.fn(async () => { if (options.known !== false) event({ type: "session.closed", usage: { seconds: 10 } });
       return options.known !== false; }) };
   const factory = vi.fn((_c, cb) => { event = cb; return peer; });
-  const session = new HintFoxSession(row, ws as any, store as any, factory);
+  const session = new HintFoxSession(row, ws as any, store as any, factory, undefined, options.assistants);
   session.attach();
   return { ws, row, store, peer, factory, session, event: (e: any) => event(e),
     resolve: () => connected(), start: async (ack = true) => {
@@ -39,8 +39,24 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
     } };
 }
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 describe("HintFox full duplex server, synthetic sockets only", () => {
+  it("native client delegation dispatches in Dev without stopping audio or importing intake into the voice", async () => {
+    vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "");
+    const assistants = { dispatch: vi.fn(async () => "case"), store: { delivery: vi.fn(async () => undefined) } };
+    const f = setup({ assistants }); await f.start();
+    expect(f.factory.mock.calls[0][0].instructions).toContain("delegate to the client application");
+    expect(f.factory.mock.calls[0][0].instructions).not.toContain("Do not delegate.");
+    expect(f.factory.mock.calls[0][0].instructions).not.toContain("recipientFirstQuestions");
+    f.event({ type: "session.input_transcript.delta", delta: "Подготовь карточку Кате." });
+    f.event({ type: "session.delegation.created", delegation: { id: "delegation1", target: "client" } });
+    await vi.advanceTimersByTimeAsync(500); await drain();
+    expect(assistants.dispatch).toHaveBeenCalledOnce();
+    expect(f.ws.readyState).toBe(1);
+    f.ws.event({ type: "audio.append", seq: 0, audio: Buffer.alloc(960).toString("base64") });
+    await drain(); expect(f.peer.send).toHaveBeenCalledWith(expect.objectContaining({ type: "session.input_audio.append" }));
+    await f.session.stop("user");
+  });
   it("ignores all persisted language hints when opening Live and keeps sanitized upstream error details", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
     const f = setup(); f.row.evidence.language = "en"; f.row.evidence.voiceLanguage = "ru"; await f.start();

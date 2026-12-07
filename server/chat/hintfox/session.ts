@@ -4,6 +4,9 @@ import { z } from "zod";
 import { LiveTransport, type LiveConfig } from "../../voice/liveTransport";
 import { ChatError } from "../contracts";
 import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced } from "./policy";
+import { assistantsDev, FRONT_INSTRUCTIONS } from "../../assistants/catalog";
+import type { AssistantsRuntime } from "../../assistants/runtime";
+import type { CaseRecord } from "../../assistants/store";
 import type { HintFoxStore } from "./store";
 import { hintFoxDiagnostic } from "./diagnostics";
 
@@ -47,9 +50,14 @@ export class HintFoxSession {
   private stageTimes: Record<string, number> = {};
   private historyFailed = false;
   private settledWithoutUsage = false;
+  private assistantTurns: Array<{ role: string; text: string }> = [];
+  private lastInputTranscript = Date.now();
+  private assistantBusy = false;
+  private assistantAcks = new Map<string, CaseRecord>();
   constructor(readonly row: any, private ws: WebSocket, private store: HintFoxStore,
     private factory: LiveFactory = (c, receive) => new LiveTransport(c, receive),
-    private authorize: () => Promise<void> = async () => {}) {}
+    private authorize: () => Promise<void> = async () => {},
+    private assistants?: AssistantsRuntime) {}
   private send(e: { type?: string; seq?: number; epoch?: number; [key: string]: unknown }) {
     if (this.ws.readyState !== 1) return;
     const order = this.wireSeq++;
@@ -169,7 +177,14 @@ export class HintFoxSession {
     if (this.closing) return;
     await this.store.markAttempt(this.row.user_id, this.row.id);
     if (this.closing) return;
-    this.ai = this.factory(liveConfig(context), e => this.provider(e));
+    const config = liveConfig(context);
+    if (this.assistants && assistantsDev()) {
+      config.instructions = config.instructions.replace(
+        "You have NO tools for calls, bookings, calendar writes, messages,\npayments or memory changes. Say so when asked to act. A spoken yes does not authorize any action.\nDo not delegate.",
+        "You never perform calls, bookings, writes or payments yourself. A spoken yes does not authorize any action.");
+      config.instructions += FRONT_INSTRUCTIONS;
+    }
+    this.ai = this.factory(config, e => this.provider(e));
     this.stage("connect_start");
     const watchdog = setTimeout(() => void this.stop("duration_limit"), (MAX_SECONDS - 5) * 1000);
     this.timers.push(watchdog); watchdog.unref?.();
@@ -195,6 +210,27 @@ export class HintFoxSession {
       catch { await this.fail("HINTFOX_ACCESS_REVOKED"); return; }
       if (this.closing) return;
       if (Date.now() - this.lastVoice >= IDLE_MS) { void this.stop("silence_limit"); return; }
+      if (this.assistants && this.clientReady && !this.assistantBusy &&
+          Date.now() - this.lastVoice > 700 && Date.now() - this.lastProviderVoice > 450) {
+        this.assistantBusy = true;
+        void this.assistants.store.delivery(this.row.user_id, this.row.conversation_id, this.row.id).then(result => {
+          if (!result || this.closing) return;
+          return this.assistants!.store.get(this.row.user_id, this.row.conversation_id, result.task.id).then(current => {
+          if (this.closing || !current || current.generation !== result.task.generation ||
+              Date.now() - this.lastVoice <= 700 || Date.now() - this.lastProviderVoice <= 450) return;
+          const event = `case-ready-${result.task.id}-${result.task.generation}`;
+          this.assistantAcks.set(event, result.task);
+          this.ai!.send({ type: "session.commentary.append", event_id: event,
+            delegation_id: result.task.session === this.row.id
+              ? result.task.requests?.at(-1) ?? result.task.request : null,
+            content: result.action ? "Карточка Кате готова в чате для проверки. Звонок не запускался; Start нажимает только владелец."
+              : result.text.slice(0, 700) });
+          this.send({ type: "assistant.case.updated", caseId: result.task.id, messageId: result.task.id,
+            state: result.task.state, generation: result.task.generation });
+          });
+        }).catch(() => console.warn("[Assistants] voice delivery unavailable"))
+          .finally(() => { this.assistantBusy = false; });
+      }
       const t = setTimeout(() => void check(), 1000); this.timers.push(t); t.unref?.();
     };
     void check();
@@ -228,6 +264,33 @@ export class HintFoxSession {
     }
     if (this.closing) return;
     try {
+      if (e.type === "session.commentary.appended" && this.assistants) {
+        const task = this.assistantAcks.get(e.client_event_id);
+        if (task) {
+          this.assistantAcks.delete(e.client_event_id);
+          void this.assistants.store.delivered(task, this.row.id).catch(() =>
+            console.warn("[Assistants] delivery receipt unavailable"));
+        }
+      }
+      if (e.type === "session.delegation.created" && this.assistants && assistantsDev()) {
+        if (typeof e.delegation?.id !== "string" || e.delegation.target !== "client") return;
+        const id = e.delegation.id;
+        const admit = async () => {
+          const until = Date.now() + 2500;
+          while (!this.closing && Date.now() - this.lastInputTranscript < 450 && Date.now() < until)
+            await new Promise(r => setTimeout(r, 50));
+          if (this.closing) return;
+          await this.assistants!.dispatch(this.row.user_id, this.row.conversation_id, this.row.id, id, {
+            context: () => JSON.stringify(this.assistantTurns).slice(-12000),
+            thinking: (delegation, content, event) => {
+              if (!this.closing) this.ai!.send({ type: "session.thinking.append", event_id: event,
+                delegation_id: delegation, content });
+            },
+          });
+        };
+        void admit().catch(() => console.warn("[Assistants] delegation unavailable"));
+        return;
+      }
       if (e.type === "session.output_audio.delta") {
         const bytes = pcm(e.delta, 65536);
         if (voiced(bytes)) {
@@ -238,6 +301,14 @@ export class HintFoxSession {
         this.output(bytes, this.tailEpoch ?? this.epoch);
       } else if (e.type === "session.input_transcript.delta" || e.type === "session.output_transcript.delta") {
         if (typeof e.delta !== "string") throw new ChatError("LIVE_INVALID_TRANSCRIPT", 502);
+        if (this.assistants) {
+          const role = e.type === "session.input_transcript.delta" ? "user" : "assistant";
+          const last = this.assistantTurns.at(-1);
+          if (last?.role === role) last.text = (last.text + e.delta).slice(-10000);
+          else this.assistantTurns.push({ role, text: e.delta });
+          this.assistantTurns = this.assistantTurns.slice(-20);
+          if (e.type === "session.input_transcript.delta") this.lastInputTranscript = Date.now();
+        }
         this.caption(e.type === "session.input_transcript.delta" ? "user" : "assistant", e);
       } else if (["delegation.requested", "session.delegation.requested"].includes(e.type)) {
         void this.fail("LIVE_TOOLS_DISABLED");

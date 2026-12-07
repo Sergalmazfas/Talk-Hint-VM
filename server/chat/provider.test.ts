@@ -14,6 +14,25 @@ const planFixture = { goal: "Ask price", ownerFacts: [], sayAsk: ["Ask price"],
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 beforeEach(() => { vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_JSON", ""); vi.stubEnv("GOOGLE_MAPS_API_KEY", ""); });
 describe("Chat 1A real transport contract (network mocked)", () => {
+  it("assistant preparer offers only plan and safe existing history/profile reads", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");
+    mocks.create.mockImplementation(() => ({ withResponse: async () => ({
+      data: (async function* () {
+        yield { type: "response.output_text.delta", delta: "Какой телефон?" };
+        yield { type: "response.completed", response: {} };
+      })(),
+    }) }));
+    const p = new ResponsesChatProvider({ available: () => false } as any);
+    for await (const _ of p.generate([], [], new AbortController().signal, undefined, undefined, false,
+      { language: "ru", assistantCardOnly: true, assistantQuestionsAsked: 1,
+        personalHistory: { read: vi.fn() }, tableTools: true, documentTools: true })) { /* consume */ }
+    const names = mocks.create.mock.calls[0][0].tools.map((t: any) => t.name);
+    expect(names).toContain("propose_call_plan");
+    expect(names).toContain("read_user_profile");
+    expect(names).not.toContain("propose_memory_change");
+    expect(names).not.toContain("create_user_table");
+    expect(names).not.toContain("recognize_user_documents");
+  });
   it.each(["table_append_rows", "recognize_user_documents", "propose_memory_change", "propose_call_plan"])(
     "answer-only retry offers no tools and rejects an unsolicited %s before any action", async name => {
       vi.stubEnv("OPENAI_API_KEY", "unit-test-not-a-credential");

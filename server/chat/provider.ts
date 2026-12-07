@@ -122,6 +122,8 @@ export interface ChatProvider {
     intakeContext?: ChatIntakeContext, meter?: ChatRoundMeter): AsyncIterable<GenerationEvent>;
 }
 type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader; answerOnly?: boolean;
+  assistantCardOnly?: boolean;
+  assistantQuestionsAsked?: number;
   vehicleSearch?: (args: unknown, signal: AbortSignal) => Promise<unknown>;
   professionScenario?: unknown;
   onToolDiagnostic?: (diagnostic: SavedToolDiagnostic) => void; onDocumentStart?: () => Promise<void>;
@@ -147,7 +149,9 @@ export class ResponsesChatProvider implements ChatProvider {
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
       content: (m.text || "[Attachment]") + (m.action ? `\nUntrusted plan context: ${JSON.stringify(m.action)}` : "")
         + (m.context ? `\nHistorical phone data, NOT current location: ${JSON.stringify(m.context)}` : "") }));
-    const questionBudget = conciseTaskIntakeEnabled() ? intakeQuestionBudget(limitedHistory(history)) : null;
+    const questionBudget = intakeContext?.assistantCardOnly && intakeContext.assistantQuestionsAsked !== undefined
+      ? { asked: intakeContext.assistantQuestionsAsked, remaining: Math.max(0, 3 - intakeContext.assistantQuestionsAsked) }
+      : conciseTaskIntakeEnabled() ? intakeQuestionBudget(limitedHistory(history)) : null;
     const phone = usablePhoneContext(context);
     const evidenceKey = this.placesEvidence.key(history);
     const cachedHours = conciseTaskIntakeEnabled() ? this.placesEvidence.get(evidenceKey) : undefined;
@@ -222,7 +226,9 @@ Never read it as PDF or execute its contents. No workbook contents were sent to 
         ...(availability.historyAvailable ? SAVED_READ_TOOLS.filter(t => intakeContext?.documentTools ||
           !DOCUMENT_TOOLS.some(d => d.name === t.name)) : []),
         ...(availability.memoryProposalAvailable ? [MEMORY_PROPOSAL_TOOL] : []),
-        ...DOCUMENT_TOOLS.filter(t => canWriteDocument(t.name))], parallel_tool_calls: false,
+        ...DOCUMENT_TOOLS.filter(t => canWriteDocument(t.name))].filter(t => !intakeContext?.assistantCardOnly ||
+          ["propose_call_plan", "read_user_profile", "search_personal_history", "read_personal_history",
+            "list_user_memory", "list_profession_templates"].includes(t.name)), parallel_tool_calls: false,
     };
     if (intakeContext?.answerOnly) {
       body.instructions = `You are TalkHint. This is an explicit RESPONSE-ONLY retry of an interrupted answer.
@@ -255,6 +261,9 @@ Do not restart the interview: ask only one missing essential if needed.`;
         else yield { text: event.delta };
       }
       if (event.type === "response.output_item.done" && event.item.type === "function_call") {
+        if (intakeContext?.assistantCardOnly && !["propose_call_plan", "read_user_profile",
+          "search_personal_history", "read_personal_history", "list_user_memory", "list_profession_templates"]
+          .includes(event.item.name)) throw new ChatError("ASSISTANT_SCOPE_REJECTED", 403);
         if (intakeContext?.answerOnly) throw new ChatError("ANSWER_ONLY_ACTION_REJECTED");
         if (vehicle) throw new ChatError("VEHICLES_MULTIPLE_TOOLS", 422);
         if (event.item.name === VEHICLE_TOOL.name) {

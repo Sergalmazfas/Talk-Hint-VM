@@ -1,7 +1,7 @@
 {
   "format": "talkhint.team.canonical",
   "version": 2,
-  "updatedOn": "2026-12-06",
+  "updatedOn": "2026-12-07",
   "governance": {
     "decision": "team/decisions-log.md#d-2026-12-06-team-primary",
     "canonicalFiles": [
@@ -35,9 +35,9 @@
     "team/product/passport.md": "9c2bee1b6cd9a0ac75e68bd6553b6f1254cff605160b377370e12583b3337caa",
     "team/product/README.md": "25f569d2d31d49b5fda7088f65b9ff6589f85938899a00adcd579408aa0c6ec8",
     "team/structure.md": "db29beb079e016b9b60a731afe43437892c1f40f43352f19a8643f8f3352878b",
-    "team/status.md": "cfee082f7f1c4e1cf8ff12c87b5637dbe72ba9ec9eef46787efc054d5dc703d7",
-    "team/journal.md": "b95840346452a5b50e4603f8e7b4e259db69b436acbc1cab438854d3447036b2",
-    "team/decisions-log.md": "275fb8930e2ffd5401906e5c48cc16323e5dfa544796d6cecc881fb21fa7e75e",
+    "team/status.md": "52508810b246a41d8c73862330d73a6c703a4f0cbb9c02a9bd8ba72ec794529c",
+    "team/journal.md": "fddcfc08ead50221690af487dd0bccb86125619bea1d2d3d9c95a8d014eea2a9",
+    "team/decisions-log.md": "325458d135671a1e929cb03269b0e07d4d2dfa178175f1583af3c873e07c4264",
     "team/sync-plan.md": "eacc8ed4eaa1c30b044f543dfb396b09e28e38ef66c215ecccff78b57f2d6446",
     "team/tasks.md": "e76617c87b2d3ba7de4dad647ee995decec2b786ee83ffb36ddadf20dbfad84f",
     "replit.md": "585dffdc3e8a758adcf534bdac88334f3bf94dfcab3e49eba2bdb7c6a558ef95",

@@ -1,0 +1,152 @@
+import { randomUUID, createHash } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import type { ChatPlanAction } from "../chat/plans";
+import type { ChatRoundMeter } from "../chat/roundMeter";
+import { validRoundQuote, meteredUsageMicro } from "../chat/roundMeter";
+import { modelEstimate } from "../chat/voiceMonthly";
+import { ChatError } from "../chat/contracts";
+import { stableCaseText } from "./catalog";
+
+export type CaseState = "accepted" | "running" | "needs_input" | "ready" | "failed" | "cancelled";
+export type CaseRecord = {
+  id: string; user: string; conversation: string; session: string; request: string;
+  generation: number; state: CaseState; text: string; updatedAt: number; deliveries: Record<string, string>;
+  requests?: string[];
+  questionsAsked?: number;
+};
+const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
+/** Durable chat-scoped work/outbox in existing JSONB, NOT workbook jobs or new DDL.
+ * Row status stays complete so ordinary ChatRepository leases cannot steal it.
+ */
+export class AssistantStore {
+  constructor(readonly pool: Pool) {}
+  private async tx<T>(fn: (db: PoolClient) => Promise<T>) {
+    const db = await this.pool.connect();
+    try { await db.query("BEGIN"); const r = await fn(db); await db.query("COMMIT"); return r; }
+    catch (e) { await db.query("ROLLBACK"); throw e; } finally { db.release(); }
+  }
+  async accept(user: string, conversation: string, session: string, request: string, text: string) {
+    stableCaseText(text);
+    return this.tx(async db => {
+      const conv = (await db.query("SELECT next_sequence FROM chat_conversations WHERE id=$1 AND user_id=$2 FOR UPDATE",
+        [conversation, user])).rows[0];
+      if (!conv) throw new ChatError("NOT_FOUND", 404);
+      const old = (await db.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+        AND role='assistant' AND (client_request_id=$3 OR usage->'assistantCase'->'requests' ? $4)`,
+      [user, conversation, `assistant-case:${request}`, request])).rows[0];
+      if (old) {
+        return decode(old);
+      }
+      const prior = (await db.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+        AND usage->'assistantCase'->>'state'='needs_input' ORDER BY sequence DESC LIMIT 1 FOR UPDATE`,
+      [user, conversation])).rows[0];
+      if (prior) {
+        const task = decode(prior);
+        if ((task.requests?.length ?? 0) >= 32) throw Error("CASE_TOO_MANY_UPDATES");
+        task.requests = [...(task.requests ?? [task.request]), request];
+        task.generation++; task.state = "accepted"; task.text = text;
+        task.updatedAt = Date.now(); task.deliveries = {}; task.session = session;
+        await db.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase}',$2::jsonb),
+          action=NULL,text='Продолжаю подготовку карточки Кате.',updated_at=now() WHERE id=$1`,
+        [task.id, JSON.stringify(task)]);
+        return task;
+      }
+      const id = randomUUID(), task: CaseRecord = { id, user, conversation, session, request,
+        generation: 1, state: "accepted", text, updatedAt: Date.now(), deliveries: {}, requests: [request] };
+      await db.query(`INSERT INTO chat_messages
+        (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,usage)
+        VALUES($1,$2,$3,$4,$5,$6,'assistant',$7,'complete','[]',$8)`,
+      [id, user, conversation, conv.next_sequence, `assistant-case:${request}`,
+        createHash("sha256").update(text).digest("hex"), "Занимаюсь подготовкой карточки Кате.",
+        JSON.stringify({ assistantCase: task })]);
+      await db.query("UPDATE chat_conversations SET next_sequence=next_sequence+1,updated_at=now() WHERE id=$1 AND user_id=$2", [conversation, user]);
+      return task;
+    });
+  }
+  async get(user: string, conversation: string, id?: string): Promise<CaseRecord | undefined> {
+    const r = await this.pool.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+      AND usage ? 'assistantCase' AND ($3::text IS NULL OR id=$3) ORDER BY sequence DESC LIMIT 1`, [user, conversation, id ?? null]);
+    return r.rows[0] ? decode(r.rows[0]) : undefined;
+  }
+  async claim(task: CaseRecord) {
+    const r = await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase,state}','"running"'),
+      lease_until=now()+interval '100 seconds',updated_at=now()
+      WHERE id=$1 AND user_id=$2 AND usage->'assistantCase'->>'state'='accepted'
+      AND (usage->'assistantCase'->>'generation')::int=$3 RETURNING *`, [task.id, task.user, task.generation]);
+    return !!r.rowCount;
+  }
+  async finish(task: CaseRecord, text: string, action?: ChatPlanAction, failed = false, terminal = false) {
+    if (action && action.plan.executor !== "secretary") throw Error("ASSISTANT_SCOPE_REJECTED");
+    const r = await this.pool.query(`UPDATE chat_messages SET text=$4,action=$5,lease_until=NULL,updated_at=now(),
+      usage=jsonb_set(jsonb_set(jsonb_set(usage,'{assistantCase,state}',to_jsonb($6::text)),
+        '{assistantCase,deliveries}','{}'),'{assistantCase,questionsAsked}',
+        to_jsonb(COALESCE((usage->'assistantCase'->>'questionsAsked')::int,0)+$7::int))
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
+      AND usage->'assistantCase'->>'state'='running' RETURNING id`,
+    [task.id, task.user, task.generation, text, action ? JSON.stringify(action) : null, failed ? "failed" : action || terminal ? "ready" : "needs_input",
+      action || failed ? 0 : Math.min(3, (text.match(/\?/g) ?? []).length)]);
+    return !!r.rowCount;
+  }
+  async cancel(task: CaseRecord) {
+    await this.pool.query(`UPDATE chat_messages SET action=NULL,
+      text='Подготовка отменена. Уже запущенные звонки не изменены.',lease_until=NULL,updated_at=now(),
+      usage=jsonb_set(jsonb_set(jsonb_set(usage,'{assistantCase,state}','"cancelled"'),
+        '{assistantCase,generation}',to_jsonb($3::int+1)),'{assistantCase,deliveries}','{}')
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3`,
+    [task.id, task.user, task.generation]);
+  }
+  async recover() {
+    // Queued work is safe to claim. An expired in-flight model is NOT recharged:
+    // receipt/action outcome could be unknown. Surface failure, no blind retry.
+    await this.pool.query(`UPDATE chat_messages SET text='Подготовка прервалась. Результат не подтверждён; повтор не запускался.',
+      action=NULL,lease_until=NULL,updated_at=now(),
+      usage=jsonb_set(usage,'{assistantCase,state}','"failed"')
+      WHERE usage->'assistantCase'->>'state'='running' AND lease_until<now()`);
+    return (await this.pool.query(`SELECT * FROM chat_messages
+      WHERE usage->'assistantCase'->>'state'='accepted' ORDER BY created_at LIMIT 10`)).rows.map(decode);
+  }
+  async delivery(user: string, conversation: string, session: string) {
+    // Claim before send: an ambiguous voice delivery is never replayed blindly.
+    return this.tx(async db => {
+      const row = (await db.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+        AND usage->'assistantCase'->>'state' IN ('ready','needs_input','failed','cancelled')
+        AND COALESCE(usage->'assistantCase'->'deliveries','{}')='{}'::jsonb
+        ORDER BY sequence LIMIT 1 FOR UPDATE SKIP LOCKED`, [user, conversation])).rows[0];
+      if (!row) return;
+      await db.query(`UPDATE chat_messages SET usage=jsonb_set(usage,ARRAY['assistantCase','deliveries',$2],'"attempted"')
+        WHERE id=$1`, [row.id, session]);
+      return { task: decode(row), text: row.text as string, action: row.action as ChatPlanAction | undefined };
+    });
+  }
+  async delivered(task: CaseRecord, session: string) {
+    await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,ARRAY['assistantCase','deliveries',$2],'"context_acked"')
+      WHERE id=$1 AND user_id=$3`, [task.id, session, task.user]);
+  }
+  meter(task: CaseRecord): ChatRoundMeter {
+    return {
+      reserve: async quote => {
+        if (!validRoundQuote(quote)) throw Error("ASSISTANT_UNPRICED_ROUND");
+        const id = randomUUID();
+        const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{modelRounds}',
+          COALESCE(evidence->'modelRounds','{}')||jsonb_build_object($3::text,$4::jsonb))
+          WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1' RETURNING id`,
+        [task.session, task.user, id, JSON.stringify({ ...quote, state: "pending", caseId: task.id })]);
+        if (!r.rowCount) throw Error("ASSISTANT_LEDGER_UNAVAILABLE");
+        return id;
+      },
+      settle: async (id, receipt) => {
+        await this.tx(async db => {
+          const row = (await db.query("SELECT evidence FROM chat_agata_sessions WHERE id=$1 AND user_id=$2 FOR UPDATE",
+            [task.session, task.user])).rows[0];
+          const old = row?.evidence?.modelRounds?.[id];
+          if (!old) throw Error("ASSISTANT_LEDGER_UNAVAILABLE");
+          if (old.state === "reported") return;
+          const micro = meteredUsageMicro(receipt?.usage);
+          await db.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,ARRAY['modelRounds',$2],$3::jsonb)
+            WHERE id=$1`, [task.session, id, JSON.stringify({ ...old, state: micro === null ? "usage_unavailable" : "reported",
+              committedMicro: micro ?? modelEstimate(old), usage: receipt?.usage })]);
+        });
+      },
+    };
+  }
+}

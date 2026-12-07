@@ -29,6 +29,10 @@ export function voiceCost(row: any, now = Date.now()) {
     if (evidence.providerAttempted !== true) return { actual, estimated, inProgress: false };
     if (finite(evidence.providerSeconds)) actual = Math.ceil(evidence.providerSeconds * rate / 60);
     else estimated = Math.ceil(elapsed * rate / 60);
+    for (const round of Object.values(evidence.modelRounds ?? {}) as any[]) {
+      if (round.state === "reported" && finite(round.committedMicro)) actual += round.committedMicro;
+      else estimated += modelEstimate(round);
+    }
   } else {
     const cents = row.provider_cost?.combined_cost;
     if (finite(cents)) actual = Math.ceil(cents * 10_000);

@@ -9,12 +9,16 @@ import { HintFoxStore } from "./store";
 import { HintFoxSession, type LiveFactory } from "./session";
 import type WebSocket from "ws";
 import { voiceLifecycle } from "../voiceLifecycle";
+import { assistantsDev } from "../../assistants/catalog";
+import { AssistantsRuntime } from "../../assistants/runtime";
 
 export class HintFoxRuntime {
   readonly store: HintFoxStore;
   private sessions = new Map<string, HintFoxSession>();
+  private assistants?: AssistantsRuntime;
   constructor(pool: Pool, private released = releaseReady, private factory?: LiveFactory) {
     this.store = new HintFoxStore(pool);
+    if (assistantsDev()) { this.assistants = new AssistantsRuntime(pool); this.assistants.start(); }
     voiceLifecycle(pool).register("hintfox", (user, id) => this.stop(user, id));
   }
   async capability(owner: boolean, user?: string) {
@@ -78,7 +82,7 @@ export class HintFoxRuntime {
   attach(ws: WebSocket, row: any) {
     const session = new HintFoxSession(row, ws, this.store,
       this.factory ?? ((c, receive) => new HintFoxLiveTransport(c, receive, true)),
-      () => this.authorizeSession(row));
+      () => this.authorizeSession(row), this.assistants);
     this.sessions.set(row.id, session);
     ws.once("close", () => { void session.stop("transport_closed").finally(() => this.sessions.delete(row.id)); });
     session.attach();
