@@ -6473,3 +6473,17 @@ mtime_ms = 1796639329629
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/42073948-2512-4939-a7b1-857b7bdf5858/5354965b-608d-4b44-afdb-3f191a0bd01d"
 storage_version_token = "1796639368490477"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "WKN5VdABvUpEPO1OO9Vsa"
+uri = "file://generated-artifacts/assistants-step6-6af40b35.zip"
+type = "unspecified"
+title = "Шаг6: память HintFox — ZIP изменений"
+description = "Код6af40b35, diff только сервера,484PASS/66SKIP, native2/2. Все три попытки$0.102780/$3, unknown/held0. Изменение только кнопкой Save; без Publish."
+logical_id = "fb376b43-58f3-4039-a824-d29956bf0de7"
+content_hash = "sha256:e496a44e71919aa34c1e91f09dbe246f77b7af974f58f5735e7f44cf843b7ec4"
+size = 286935
+mtime_ms = 1796641275233
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/fb376b43-58f3-4039-a824-d29956bf0de7/dd843000-6a65-483e-a97b-2396b65e18f9"
+storage_version_token = "1796641300561915"
+content_type = "application/octet-stream"
