@@ -1,12 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInput, dayKey, latencyInput, limit, liveConfig, measuredDelay,
-  pcm, requireDev, revision, voiced } from "./policy";
+  pcm, requireDev, revision, voiced, conversationLanguage, PROMPT } from "./policy";
 import { releaseReady } from "./release";
 import { digest } from "../agata/policy";
 import { randomUUID } from "node:crypto";
 
 afterEach(() => vi.unstubAllEnvs());
 describe("HintFox policy, no provider or database", () => {
+  it("uses conversational choice, never UI language; defaults to Russian for old clients", () => {
+    expect(conversationLanguage({ language: "en" } as any)).toBe("ru");
+    expect(conversationLanguage({ voiceLanguage: "en" })).toBe("en");
+    expect(conversationLanguage({ voiceLanguage: "xx" })).toBe("ru");
+    const c = liveConfig("ru", {});
+    expect(c.instructions).toContain("Initial language: ru");
+    expect(PROMPT).toContain("Не расслышал, повтори");
+    expect(PROMPT).toContain("Your name is only HintFox");
+    expect(PROMPT).toContain("thinking pauses");
+    // These are Realtime-only controls, not supported by the native Live contract.
+    expect(c.audio).not.toHaveProperty("input");
+    expect(c).not.toHaveProperty("turn_detection");
+  });
   it.each(["production", "test", undefined])("denies %s", env => {
     expect(() => requireDev({ NODE_ENV: env } as any)).toThrow("DEV_ONLY");
   });

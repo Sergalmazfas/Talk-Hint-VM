@@ -3,7 +3,7 @@ import type WebSocket from "ws";
 import { z } from "zod";
 import { LiveTransport, type LiveConfig } from "../../voice/liveTransport";
 import { ChatError } from "../contracts";
-import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced } from "./policy";
+import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced, conversationLanguage } from "./policy";
 import type { HintFoxStore } from "./store";
 import { hintFoxDiagnostic } from "./diagnostics";
 
@@ -46,7 +46,8 @@ export class HintFoxSession {
     if (this.ws.readyState === 1) this.ws.send(JSON.stringify(e));
   }
   private stage(name: string) { this.stageTimes[name] ??= Math.round(performance.now()); }
-  private diagnostic(event: string, detail: { code?: string; closeCode?: number; reason?: string } = {}) {
+  private diagnostic(event: string, detail: { code?: string; closeCode?: number; reason?: string;
+    providerCode?: unknown; providerMessage?: unknown } = {}) {
     hintFoxDiagnostic({ event, sessionId: this.row.id, ...detail,
       readySeen: this.stageTimes.ready !== undefined, firstInputSeen: this.stageTimes.input_received !== undefined,
       closing: !!this.closing, wsOpen: this.ws.readyState === 1,
@@ -111,7 +112,7 @@ export class HintFoxSession {
     if (this.closing) return;
     await this.store.markAttempt(this.row.user_id, this.row.id);
     if (this.closing) return;
-    this.ai = this.factory(liveConfig(this.row.evidence.language, context), e => this.provider(e));
+    this.ai = this.factory(liveConfig(conversationLanguage(this.row.evidence), context), e => this.provider(e));
     this.stage("connect_start");
     const watchdog = setTimeout(() => void this.stop("duration_limit"), (MAX_SECONDS - 5) * 1000);
     this.timers.push(watchdog); watchdog.unref?.();
@@ -141,10 +142,16 @@ export class HintFoxSession {
     void check();
   }
   private provider(e: any) {
+    if (e.type === "error") {
+      this.writes = this.writes.then(() => this.store.recordProviderError(
+        this.row.user_id, this.row.id, e.error?.code ?? e.code, e.error?.message ?? e.message))
+        .catch(() => this.diagnostic("session_error", { code: "HISTORY_UNAVAILABLE" }));
+    }
     if (e.type === "transport_closed")
       this.diagnostic("provider_close", { closeCode: e.closeCode });
     else if (e.type === "error" || e.type === "transport_error")
-      this.diagnostic("provider_error", { code: e.type === "error" ? "PROVIDER_ERROR" : e.reason ?? "LIVE_TRANSPORT_CLOSED" });
+      this.diagnostic("provider_error", { code: e.type === "error" ? "PROVIDER_ERROR" : e.reason ?? "LIVE_TRANSPORT_CLOSED",
+        providerCode: e.error?.code ?? e.code, providerMessage: e.error?.message ?? e.message });
     if (e.type === "session.closed") {
       this.stage("usage");
       if (typeof e.usage?.seconds === "number" && Number.isFinite(e.usage.seconds) && e.usage.seconds >= 0 &&

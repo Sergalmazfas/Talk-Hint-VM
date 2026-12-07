@@ -14,6 +14,7 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
   const ws = new Socket(), row: any = { id: randomUUID(), user_id: "owner", conversation_id: randomUUID(),
     state: "admitting", evidence: { language: "ru", phase: "attached", providerAttempted: false } };
   const store = {
+    recordProviderError: vi.fn(async () => {}),
     context: vi.fn(async () => ({ history: [], historyMayBeTruncated: false })),
     markAttempt: vi.fn(async () => { row.evidence.providerAttempted = true; }),
     active: vi.fn(async () => { row.state = "active"; }),
@@ -37,6 +38,22 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("HintFox full duplex server, synthetic sockets only", () => {
+  it("ignores legacy UI=en when opening Live and keeps sanitized upstream error details", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const f = setup(); f.row.evidence.language = "en"; await f.start();
+    expect(f.factory.mock.calls[0][0].instructions).toContain("Initial language: ru");
+    f.event({ type: "error", error: { code: "invalid_request_error",
+      message: "Unsupported parameter 'audio.input'; token=private-secret" } });
+    await drain();
+    const entries = log.mock.calls.filter(x => x[0] === "[HintFox]").map(x => JSON.parse(x[1] as string));
+    expect(entries.find(x => x.event === "provider_error")).toMatchObject({
+      code: "PROVIDER_ERROR", providerCode: "invalid_request_error",
+      providerMessage: "Unsupported parameter [quoted]; [credential]" });
+    expect(JSON.stringify(entries)).not.toContain("private-secret");
+    expect(f.peer.close).toHaveBeenCalledOnce();
+    expect(f.store.recordProviderError).toHaveBeenCalledWith(f.row.user_id, f.row.id, "invalid_request_error",
+      "Unsupported parameter 'audio.input'; token=private-secret");
+  });
   it("reconciles a late closed receipt after an estimated finish, without reopening voice", async () => {
     const f = setup({ known: false }); await f.start();
     await f.session.stop("audio_interrupted"); await drain();

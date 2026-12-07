@@ -1,4 +1,15 @@
-/** Technical metadata ONLY. Never pass through raw frames, errors, close reasons or headers. */
+/** No raw frames/headers/audio. Provider diagnostics are bounded and redacted separately. */
+export function safeProviderText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return value.slice(0, 4096)
+    .replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi, "[credential]")
+    .replace(/(?:api[_-]?key|token|authorization|password)\s*[:=]\s*\S+/gi, "[credential]")
+    .replace(/https?:\/\/[^\s]+/gi, "[url]")
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email]")
+    .replace(/["'`“][^"'`”]*["'`”]/g, "[quoted]")
+    .replace(/\b\d[\d\s()+.-]{5,}\d\b/g, "[number]")
+    .replace(/[\r\n\t\x00-\x1f\x7f]/g, " ").slice(0, 1000);
+}
 const events = new Set(["ws_upgrade_accepted", "ws_upgrade_rejected", "ws_upgrade_failed",
   "ready", "first_input", "client_close", "client_error", "provider_close", "provider_error", "session_error", "ended"]);
 const codes = new Set(["INVALID_REQUEST", "INVALID_AUDIO", "UNAUTHORIZED", "OWNER_ONLY", "TOKEN_EXPIRED_OR_USED",
@@ -17,6 +28,7 @@ export type HintFoxDiagnostic = {
   closeCode?: number; httpStatus?: number; sinceReadyMs?: number; sinceConnectMs?: number;
   readySeen?: boolean; firstInputSeen?: boolean; closing?: boolean; wsOpen?: boolean;
   originPresent?: boolean; authorizationPresent?: boolean; voiceTokenPresent?: boolean;
+  providerCode?: unknown; providerMessage?: unknown;
 };
 export function hintFoxDiagnostic(input: HintFoxDiagnostic) {
   if (!events.has(input.event)) return;
@@ -35,6 +47,12 @@ export function hintFoxDiagnostic(input: HintFoxDiagnostic) {
   for (const key of ["readySeen", "firstInputSeen", "closing", "wsOpen",
     "originPresent", "authorizationPresent", "voiceTokenPresent"] as const)
     if (typeof input[key] === "boolean") out[key] = input[key]!;
+  if (input.event === "provider_error") {
+    if (typeof input.providerCode === "string" && /^[a-z0-9_.-]{1,100}$/i.test(input.providerCode))
+      out.providerCode = input.providerCode;
+    const message = safeProviderText(input.providerMessage);
+    if (message) out.providerMessage = message;
+  }
   // Observability must never terminate or prolong a paid session.
   try { console.info("[HintFox]", JSON.stringify(out)); } catch { /* logging is best effort */ }
 }

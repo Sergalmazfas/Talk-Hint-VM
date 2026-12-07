@@ -16,6 +16,15 @@ function fixture(handler: (sql: string, args: any[]) => any) {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe("Shared ledger admission and settlement", () => {
+  it("persists only the first sanitized provider error, scoped to this owner's HintFox", async () => {
+    const f = fixture(() => undefined);
+    await f.store.recordProviderError("owner", "session", "server_error", "Try again; Bearer private-key");
+    const [sql, args] = f.query.mock.calls[0];
+    expect(sql).toContain("NOT (evidence ? 'providerError')");
+    expect(args.slice(0, 3)).toEqual(["owner", "session", LEDGER_AGENT]);
+    expect(JSON.parse(args[3]).providerError).toMatchObject({ code: "server_error",
+      message: "Try again; [credential]", textRedacted: true });
+  });
   it("uses the approved $60 monthly threshold independently of the retired daily setting", () => {
     expect(VOICE_MONTHLY_LIMIT).toBe(60_000_000);
   });
@@ -51,14 +60,15 @@ describe("Shared ledger admission and settlement", () => {
     const f = fixture(sql => sql.startsWith("SELECT id FROM chat_conversations") ? { rowCount: 1, rows: [{ id: "c" }] }
       : sql.includes("SELECT id,agent_id") ? { rows: [] } : undefined);
     const result = await f.store.prepare("owner", randomUUID(), { clientRequestId: randomUUID(),
-      language: "ru", consent: { budgetRevision: revision() } });
+      language: "en", consent: { budgetRevision: revision() } });
     expect(f.query).toHaveBeenCalledWith("SELECT pg_advisory_xact_lock(hashtextextended($1,66218))", ["owner"]);
     const insert = f.query.mock.calls.find(([sql]) => sql.includes("INSERT INTO chat_agata_sessions"))!;
     expect(insert[1][4]).toBe(digest(result.token));
     expect(insert[1][4]).not.toBe(result.token); expect(insert[1][8]).toBe(0);
     expect(insert[1][6]).toBe(LEDGER_AGENT);
     expect(JSON.parse(insert[1][9])).toMatchObject({ persona: "hintfox", providerAttempted: false,
-      phase: "prepared", modelBudgetRevision: 2 });
+      phase: "prepared", modelBudgetRevision: 2, language: "ru", voiceLanguage: "ru",
+      languageSource: "russian_default_not_ui" });
     expect(result.budget.reservedSessionMicroUsd).toBe(0);
   });
   it("admits beyond the monthly notification threshold without a provider attempt", async () => {

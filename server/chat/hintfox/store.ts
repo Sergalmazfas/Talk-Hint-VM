@@ -2,10 +2,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { ChatError, hash } from "../contracts";
 import { digest } from "../agata/policy";
-import { LEDGER_AGENT, TOKEN_MS, MAX_SECONDS, measuredDelay,
+import { LEDGER_AGENT, TOKEN_MS, MAX_SECONDS, measuredDelay, conversationLanguage,
   latencyInput } from "./policy";
 import { UserMemory } from "../memory/store";
 import { MonthlyVoiceBudget } from "../voiceMonthly";
+import { safeProviderText } from "./diagnostics";
 
 /**
  * Reuse the existing voice ledger, its unique active-user index and advisory lock.
@@ -43,6 +44,7 @@ export class HintFoxStore {
     return this.transaction(user, async db => { await this.expire(db, user); return this.budget(user, db); });
   }
   async prepare(user: string, conversation: string, input: { clientRequestId: string; language: string; contractVersion?: 1 | 2;
+    voiceLanguage?: string;
     consent?: { budgetRevision: string } }) {
     return this.transaction(user, async db => {
       await this.expire(db, user);
@@ -57,7 +59,8 @@ export class HintFoxStore {
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
         VALUES($1,$2,$3,$4,$5,$6,'admitting',$7,$8,$9,$10::jsonb)`,
       [id, user, conversation, input.clientRequestId, digest(token), budget.day, LEDGER_AGENT,
-        MAX_SECONDS, 0, JSON.stringify({ persona: "hintfox", phase: "prepared", language: input.language,
+        MAX_SECONDS, 0, JSON.stringify({ persona: "hintfox", phase: "prepared", language: conversationLanguage(input),
+          voiceLanguage: conversationLanguage(input), languageSource: input.voiceLanguage ? "conversation_choice" : "russian_default_not_ui",
           contractVersion: input.contractVersion ?? 1,
           expiresAt, providerAttempted: false, modelBudgetRevision: 2, modelRounds: {},
           tariff: { rateMicroPerMinute: 50000, kind: "postpaid_usage_or_estimate_not_invoice" } })]);
@@ -90,6 +93,16 @@ export class HintFoxStore {
       '{"phase":"active"}'::jsonb WHERE user_id=$1 AND id=$2 AND agent_id=$3 AND state='admitting'
       AND evidence->>'phase'='connecting' RETURNING id`, [user, id, LEDGER_AGENT]);
     if (!r.rowCount) throw new ChatError("SESSION_NOT_ACTIVE", 409);
+  }
+  async recordProviderError(user: string, id: string, code: unknown, message: unknown) {
+    // Preserve the first upstream cause, not a subsequent cleanup close. Existing JSONB only.
+    const safeCode = typeof code === "string" && /^[a-z0-9_.-]{1,100}$/i.test(code) ? code : "unavailable";
+    await this.pool.query(`UPDATE chat_agata_sessions SET evidence=evidence||$4::jsonb
+      WHERE user_id=$1 AND id=$2 AND agent_id=$3 AND NOT (evidence ? 'providerError')`,
+    [user, id, LEDGER_AGENT, JSON.stringify({ providerError: {
+      code: safeCode, message: safeProviderText(message) ?? "unavailable", at: new Date().toISOString(),
+      textRedacted: true,
+    } })]);
   }
   async finish(user: string, id: string, reason: string, providerSeconds: number | null, stages: Record<string, number> = {}) {
     return this.transaction(user, async db => {
