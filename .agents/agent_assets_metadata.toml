@@ -6655,3 +6655,17 @@ mtime_ms = 1796674097700
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/0662197b-689c-4db1-bfbf-d1675e296146/cbab2214-1e88-4765-b73b-3780b75d2647"
 storage_version_token = "1796674164288695"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "uUxR2UHgEbBRQnVx1Wv_Z"
+uri = "file://generated-artifacts/mint-step6/mint-fix-step6-362bc5e1.zip"
+type = "unspecified"
+title = "Mint6 — Dev-изменения, проверки и diff"
+description = "Шаг6 STOP: десять проверок входа прошли, сквозная работа помощников не подтверждена. SHA362bc5e1."
+logical_id = "c635f554-3ac7-4448-b87a-b60e73266be3"
+content_hash = "sha256:a6403ca753c6da11917c48917c29b14f985a9a2f9ff11d526ccfa632fd67a208"
+size = 42453
+mtime_ms = 1796676819042
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c635f554-3ac7-4448-b87a-b60e73266be3/d74a0dc0-f335-418c-9418-d62cd270e4f0"
+storage_version_token = "1796676833435275"
+content_type = "application/octet-stream"
