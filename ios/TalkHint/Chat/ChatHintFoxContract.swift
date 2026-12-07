@@ -28,6 +28,9 @@ enum ChatHintFoxContract {
     /// faster than real time, so 500 ms overflowed on production; only a real leak beyond
     /// 60 s is PLAYBACK_OVERFLOW. Interrupt / playback.reset still flush it at once.
     static let playbackLimitBytes = 2_880_000
+    /// 023: audio.delta that arrives before a valid `ready` is held in RAM up to 0.5 s
+    /// (24 kHz / 16 bit / mono); beyond that the oldest is dropped, never a stop.
+    static let preReadyAudioLimitBytes = 24_000
     static let maxTranscriptCharacters = 6_000
     static let stopReasons: Set<String> = ["user", "background", "audio_interruption", "persona_changed"]
 

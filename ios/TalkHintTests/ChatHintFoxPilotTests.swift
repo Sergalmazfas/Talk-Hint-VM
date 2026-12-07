@@ -290,14 +290,22 @@ final class ChatHintFoxPilotTests: XCTestCase {
         ]
         for (name, contract, ready) in cases {
             let harness = HintFoxHarness()
+            harness.readyTimeout = 0.3
             if contract == .production {
                 harness.server.respond(HintFoxFixtureServer.prepareKey, 201, HintFoxFixture.productionPrepared())
             }
             let (box, socket) = try await tapToSocket(harness, contract: contract)
             socket.open()
             socket.server(ready)
+            // 023: the foreign ready is logged and skipped (no capture, no immediate stop);
+            // the bounded handshake watchdog then ends it with the rule named.
+            XCTAssertTrue(harness.audios.isEmpty, "\(name): microphone never opens")
+            XCTAssertTrue(box.ended.isEmpty, "\(name): a single anomaly is not a stop")
+            XCTAssertFalse(socket.closed, name)
+            await settle(until: { !box.ended.isEmpty })
             XCTAssertTrue(harness.audios.isEmpty, "\(name): microphone never opens")
             XCTAssertEqual(box.ended.count, 1, name)
+            XCTAssertNotNil(box.ended.first??.check, "\(name): the watchdog names the rejected ready rule")
             XCTAssertEqual(box.ended.first??.messageKey, "protocolError", name)
             XCTAssertTrue(socket.closed, name)
             XCTAssertEqual(socket.types, ["start", "stop"], name)
