@@ -31,6 +31,21 @@ background as a sales pitch. The owner required this separation.
 **How to apply:** Cover chat/PREP intake as well as every live suggestion source.
 Do not solve missing intent by guessing from stored cards.
 
+**Verification rule:** bracket syntax and strong anti-hallucination wording are
+not proof of grounding. Review the assertion *outside* every gap: `[Yes/no]`
+does not make an unconfirmed positive verb safe. Guest follow-up fragments
+without intervening Owner speech do not confirm the preceding suggested answer.
+
+**Why:** chronological replays still produced unconfirmed state/history claims
+after several prompt refinements, even though the requested phone answer worked.
+Schema success, a populated gap and one correct sensitive test case hid semantic
+failures elsewhere.
+
+**How to apply:** judge each emitted reply against evidence available before
+that turn, including streaming revisions; keep grammatical completeness,
+schema acceptance and factual grounding as separate acceptance results.
+Do not close an investigation because one headline metric passed.
+
 **Owner rule — presentation:** One current Hint stays at the bottom, including
 the prepared opening; translation is collapsible. A Guest greeting must not
 discard that opening.

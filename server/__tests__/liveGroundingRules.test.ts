@@ -25,8 +25,8 @@ describe("LIVE_GROUNDING_RULES content", () => {
     expect(LIVE_GROUNDING_RULES).toMatch(/"Yes, I'm using an iPhone" without a source/);
   });
 
-  it("directs the user to answer instead of answering for them (device example)", () => {
-    expect(LIVE_GROUNDING_RULES).toContain('Tell them whether you\'re using an iPhone or Android.');
+  it("leaves an explicit gap instead of inventing a device", () => {
+    expect(LIVE_GROUNDING_RULES).toContain("I'm using [my phone model].");
     expect(LIVE_GROUNDING_RULES).toMatch(/WRONG: "I'm using an Android\."/);
   });
 
@@ -34,7 +34,7 @@ describe("LIVE_GROUNDING_RULES content", () => {
     // Guest asks "Is it working now?" and the owner has NOT answered yet:
     // the rules must show the neutral phrasing as RIGHT and both asserted
     // outcomes as WRONG.
-    expect(LIVE_GROUNDING_RULES).toContain("Check whether calls are working now and answer based on the result.");
+    expect(LIVE_GROUNDING_RULES).toContain("Calls are [working / not working].");
     expect(LIVE_GROUNDING_RULES).toMatch(/WRONG: "No, it's still not working\." \/ "Yes, everything works now\."/);
   });
 

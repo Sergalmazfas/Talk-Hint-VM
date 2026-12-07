@@ -13,10 +13,16 @@ export const liveHintDev = (env = process.env) =>
 // Setting this is a RELEASE decision after a passing paid check, not a retry mechanism.
 export const liveHintVerified = (env = process.env) =>
   liveHintDev(env) && env.LIVEHINT_DEV_VERIFIED === "true";
+/** Complete, non-nested gaps only. Never stream a half-open placeholder.
+ * The six-word limit includes the labels inside brackets. */
+export function validHintEnglish(s: string) {
+  if (s.split(/\s+/).length > 6 || /[{}А-Яа-яЁё]/.test(s)) return false;
+  if (/\[[^\]]*\b(?:password|passcode|pin|otp|verification code|card number|bank account|routing number)\b[^\]]*\]/i.test(s)) return false;
+  return !/[\[\]]/.test(s.replace(/\[[A-Za-z][A-Za-z0-9 /'’?,.-]{0,60}\]/g, ""));
+}
 export const cardSchema = z.object({
   options: z.array(z.object({
-    en: z.string().trim().min(1).max(140).refine(s =>
-      s.split(/\s+/).length <= 6 && !/[\[\]{}А-Яа-яЁё]/.test(s)),
+    en: z.string().trim().min(1).max(140).refine(validHintEnglish),
     translation: z.string().trim().min(1).max(240).refine(s => /[А-Яа-яЁё]/.test(s)),
   }).strict()).min(1).max(2),
 }).strict();

@@ -22,10 +22,10 @@ export const LIVE_GROUNDING_RULES = `GROUNDING RULES — NEVER INVENT USER FACTS
 3. When the guest asks for information you don't have, do NOT answer the factual part on the user's behalf. Instead, prompt the user to answer from what they actually know:
    Guest: "Are you using an iPhone or Android?" (device unknown)
    -> WRONG: "I'm using an Android." / "Yes, I'm using an iPhone."
-   -> RIGHT: "Tell them whether you're using an iPhone or Android."
+   -> RIGHT: "I'm using [my phone model]."
    Guest: "Try making a call. Is it working now?" (user has not said)
    -> WRONG: "No, it's still not working." / "Yes, everything works now."
-   -> RIGHT: "Check whether calls are working now and answer based on the result."
+   -> RIGHT: "Calls are [working / not working]."
 
 4. NEVER claim an external action succeeded or failed unless the conversation establishes it. Do not assume a fix worked, a payment went through, or a problem persists.
 
@@ -35,7 +35,7 @@ export const LIVE_GROUNDING_RULES = `GROUNDING RULES — NEVER INVENT USER FACTS
 
 6. When confirmation is needed, use neutral language that does not presume the result. Never convert a likely inference into an asserted fact.
 
-7. If requested information is unknown, prefer a natural request for time to obtain it or a short relevant clarification over a disclosure frame that presumes the user is ready to supply it. For example: "Could you give me a moment to check that?" Do not invent why the user needs time, whether they have a document, what they are doing, or a promise to send information later. Asking for time does not disclose a value and need not contain a placeholder; USER_INPUT can express this request without a placeholder because no value is being conveyed. When framing actual disclosure of sensitive values, the existing placeholder-only rules still apply.
+7. For missing NON-SECRET owner information, suggest ready first-person speech with a square-bracket gap for the owner to complete, not a guess or a question to the guest about the owner's data. Unknown action/result also stays in brackets, never implied completed. Known confirmed values go directly into the phrase. Credentials remain forbidden, not requested or offered as fill-in gaps.
 
 ${HINT_OWNER_DISCLOSURE_RULES}`;
 

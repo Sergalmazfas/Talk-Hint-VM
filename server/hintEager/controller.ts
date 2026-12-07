@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseHintCard, type HintProvider } from "../liveHint/policy";
+import { parseHintCard, validHintEnglish, type HintProvider } from "../liveHint/policy";
 import { normalizeSuggestion } from "../hintShape";
 import { SuggestionDedupGuard } from "../hintDedup";
 import { brainFor, type Brain } from "./brains";
@@ -139,7 +139,7 @@ export class SharedHintSession {
     while ((match = rx.exec(raw)) && options.length < 2) {
       let en: string; try { en = JSON.parse(`"${match[1]}"`); } catch { continue; }
       if (!match[2]) en = en.replace(/\S+$/, "").trimEnd();
-      if (en.split(/\s+/).length < 2 || en.split(/\s+/).length > 6 || /[А-Яа-яЁё\[\]{}]/.test(en)) continue;
+      if (en.split(/\s+/).length < 2 || !validHintEnglish(en)) continue;
       options.push({ en, translation: "" });
     }
     return options;
@@ -158,9 +158,14 @@ export class SharedHintSession {
     if (ownerDataQuestion(job.text)) {
       const englishClosed = final || options.every(o => job.raw.includes(JSON.stringify(o.en)));
       if (!englishClosed) return; // don't expose a role-reversed prefix
-      if (options.some(o => /\b(address|location|name|number|city|phone|truck|status)\b/i.test(o.en) &&
-        (/^(please\s+)?(repeat|spell|share|provide|tell|confirm|give)\b/i.test(o.en) ||
-          /\b(can|could|would|will)\s+you\b/i.test(o.en) || /\?/.test(o.en)))) {
+      if (options.some(o => {
+        // A question mark INSIDE [when?]/[your ZIP?] is an owner fill-in,
+        // not a question to the guest. Apply role checks to spoken text only.
+        const spoken = o.en.replace(/\[[^\]]*\]/g, "");
+        return /\b(address|location|name|number|city|phone|truck|status|zip|postcode)\b/i.test(o.en) &&
+          (/^(please\s+)?(repeat|spell|share|provide|tell|confirm|give)\b/i.test(spoken) ||
+            /\b(can|could|would|will)\s+you\b/i.test(spoken) || /\?/.test(spoken));
+      })) {
         this.audit({ stage: "card_rejected", reason: "owner_data_role_reversed", attemptId: job.id });
         return;
       }

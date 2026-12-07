@@ -13,7 +13,8 @@ import type { Brain } from "../server/hintEager/brains";
 import { parseHintCard } from "../server/liveHint/policy";
 import { prepareOpeningPhrase, getPrepareHistory, clearPrepareState, PREPARE_MODEL } from "../server/prepare";
 import { questionnairePlan } from "../server/callPlans/questionnaire";
-import { callPlanContext, type CallPlan } from "../shared/callPlan";
+import { callPlanContext, callPlanSchema, type CallPlan } from "../shared/callPlan";
+import { confirmedHintOwnerFacts } from "../shared/hintOwnerFacts";
 
 const root = "generated-artifacts/mint-step1";
 const budget = new EagerTestBudget(`${root}/budget.json`, 3_000_000);
@@ -71,6 +72,18 @@ async function main() {
   await mkdir(root, { recursive: true });
   const checkpoint = async () => writeFile(`${root}/run-${runId}.json`,
     JSON.stringify({ ...result, budget: await budget.read() }, null, 2));
+  const preparedFrom = process.argv.find(a => a.startsWith("--prepared-from="));
+  let plan: CallPlan | undefined;
+  if (preparedFrom) {
+    const previous = JSON.parse(await readFile(preparedFrom.slice(16), "utf8"));
+    plan = callPlanSchema.parse(previous.preparation.plan);
+    const verified = confirmedHintOwnerFacts(plan.ownerAnswerFacts, [input.calls[1].plan.ownerFacts.join(" ")]);
+    if (JSON.stringify(verified) !== JSON.stringify(plan.ownerAnswerFacts) ||
+      plan.goal !== input.calls[1].plan.goal || plan.targetPhone !== input.calls[1].plan.targetPhone)
+      throw Error("CACHED_PREPARATION_EVIDENCE_MISMATCH");
+    result.preparation = { plan, reusedFrom: previous.runId, additionalCost: 0 };
+    await checkpoint();
+  } else {
   // Actual existing Sol opening request + fact extraction. No additional
   // extractor/model request. Its tariff isn't configured in the Hint ledger:
   // retain the ENTIRE $0.30 test envelope; never label unpriced usage $0.
@@ -79,7 +92,7 @@ async function main() {
   const user = "mint-private-replay-" + runId;
   getPrepareHistory(user).push({ role: "user",
     content: input.calls[1].plan.ownerFacts.join(" ") });
-  let plan: CallPlan | undefined, prepareUsage: unknown;
+  let prepareUsage: unknown;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (...args) => {
     const response = await originalFetch(...args);
@@ -99,6 +112,7 @@ async function main() {
     await budget.settle(prepareId, { microUsd: EAGER_HOLD, model: PREPARE_MODEL,
       cancelled: false, estimated: true, usage: prepareUsage, basis: "unpriced_usage_test_envelope_not_invoice" });
     result.preparation.plan = plan; await checkpoint();
+  }
   }
   if (!plan?.ownerAnswerFacts?.some(f => f.kind === "phone" &&
     f.value.replace(/\D/g, "") === input.knownBeforeReplay.phone)) throw Error("PREPARATION_OWNER_PHONE_MISSING");
@@ -163,7 +177,7 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
   const runId = result.runId;
   const charges = Object.values(state.attempts);
   return [
-    "Прочитал перед работой: паспорт v31, последние записи журнала решений 07.12.2026, hint-experiments.",
+    "Прочитал перед работой: паспорт v32, последние записи журнала решений 07.12.2026, hint-experiments.",
     "", "# Шаг1: Mint, по каждой реплике было → стало", "",
     "**Текстовый Dev-replay**, не аудиоперепроверка/STT/экран iPhone и не новый звонок.",
     "Было — сохранённый production-результат из c1a0e2a5, не повторный запуск старого кода.",
@@ -174,8 +188,9 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
     "первый звонок по-прежнему без плана; профиль не заменяет его цель.",
     "Исторические ответы владельца подаются только после соответствующей реплики:",
     "не симулируем, будто он произнёс новые карточки, и не подглядываем в будущие ответы.",
-    "Новая первая фраза/отдельные факты второго плана получены реальным прежним Sol",
-    "в одном запросе; sourceQuote проверены по исходным ответам. Полный raw приватный.",
+    result.preparation.reusedFrom
+      ? `План Sol повторно использован из ${result.preparation.reusedFrom}, sourceQuote сверены заново, дополнительных Sol-запросов нет.`
+      : "Первая фраза/факты получены одним прежним Sol-запросом, sourceQuote сверены.",
     "Личные номера в этом документе маскированы.", "",
     `Run: \`${runId}\`. Реплик ${result.rows.length}; ответы со своим номером: ${result.phoneAnswers.filter((r: any) => r.correct).length}/2.`,
     `Финальных новых карточек: ${result.rows.filter((r: any) => r.after?.hintPhase === "final").length}/44; отсутствие новой карточки и причины показаны отдельно, не выданы за успех.`,
