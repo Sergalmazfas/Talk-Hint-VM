@@ -94,6 +94,7 @@ export interface PrepareReply {
 export interface OpeningPhrase {
   phraseEn: string;
   translation: string;
+  hintPlan?: { id: string; planHash: string; targetPhone?: string };
 }
 
 // Honest, user-facing failure. The message is safe to show verbatim.
@@ -372,6 +373,7 @@ export function prepareOpeningPhrase(
   clientMessageId?: string,
   mode: "hint" | "secretary" = "hint",
   confirmationIsCurrent?: () => boolean,
+  persistHint?: (input: import("./callPlans/questionnaire").HintPreparation) => Promise<OpeningPhrase["hintPlan"]>,
 ): Promise<OpeningPhrase> {
   const key = normalizeDedupKey(clientMessageId);
   let recordedOpeningGoal = false;
@@ -394,6 +396,7 @@ export function prepareOpeningPhrase(
       return { phraseEn: "", translation: "" };
     }
     const history = getPrepareHistory(userId);
+    const epoch = prepareEpochs.get(userId) ?? 0;
     const request = [...history, { role: "user", content: `I confirm this call goal: "${confirmedGoal}"` } as PrepareTurn];
     const raw = await callSol(PREPARE_SYSTEM_PROMPT + OPENING_FORMAT_RULES, request);
     const parsed = parseJsonLoose(raw);
@@ -402,11 +405,18 @@ export function prepareOpeningPhrase(
       // History untouched — the user can retry the confirmation cleanly.
       throw new PrepareUnavailableError("Не удалось получить первую фразу. Попробуйте подтвердить цель ещё раз.");
     }
+    if ((prepareEpochs.get(userId) ?? 0) !== epoch)
+      throw new PrepareUnavailableError("Подготовка была сброшена. Начните заново.");
+    const opening = {
+      phraseEn: parsed.opening_phrase_en.trim(),
+      translation: typeof parsed.translation === "string" ? parsed.translation.trim() : "",
+    };
+    // Persist before clearing the only source of questionnaire facts. Failure keeps it retryable.
+    const hintPlan = persistHint ? await persistHint({ goal: confirmedGoal, history: [...history], opening }) : undefined;
     // Goal confirmed and opening delivered — preparation is done.
     clearPrepareState(userId);
     return {
-      phraseEn: parsed.opening_phrase_en.trim(),
-      translation: typeof parsed.translation === "string" ? parsed.translation.trim() : "",
+      ...opening, ...(hintPlan ? { hintPlan } : {}),
     };
   }));
   if (!key || !recordedOpeningGoal) return result;

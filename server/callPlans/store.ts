@@ -45,8 +45,14 @@ export class CallPlanStore {
   async save(owner: string, requestId: string, raw: unknown) {
     const plan = checklistCallPlan(callPlanSchema.parse(raw));
     if (plan.executor !== "hint") throw Object.assign(new Error("Hint executor required"), { status: 400 });
+    return this.transaction(owner, c => this.saveInTransaction(owner, requestId, plan, c));
+  }
+  /** Caller owns the transaction. Allows case result + saved plan to commit atomically. */
+  async saveInTransaction(owner: string, requestId: string, raw: unknown, c: Query) {
+    const plan = checklistCallPlan(callPlanSchema.parse(raw));
+    if (plan.executor !== "hint") throw Object.assign(new Error("Hint executor required"), { status: 400 });
     const hash = planHash(plan);
-    return this.transaction(owner, async c => {
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`hint-call-plan:${owner}`]);
       const old = (await c.query("SELECT * FROM hint_call_plans WHERE user_id=$1 AND request_id=$2", [owner, requestId])).rows[0];
       if (old) {
         if (old.plan_hash !== hash) throw Object.assign(new Error("Request ID already belongs to another plan"), { status: 409 });
@@ -61,7 +67,6 @@ export class CallPlanStore {
         VALUES($1,$2,$3,$4::jsonb,$5,$6,now()+interval '24 hours') RETURNING expires_at`,
       [id, owner, requestId, JSON.stringify(plan), hash, plan.targetPhone ?? null])).rows[0];
       return { id, status: "pending", planHash: hash, expiresAt: row.expires_at, reused: false };
-    });
   }
   async bind(owner: string, sid: string, intent: HintCallIntent = {}) {
     return this.transaction(owner, async c => {

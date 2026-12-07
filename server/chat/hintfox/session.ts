@@ -4,7 +4,7 @@ import { z } from "zod";
 import { LiveTransport, type LiveConfig } from "../../voice/liveTransport";
 import { ChatError } from "../contracts";
 import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced } from "./policy";
-import { assistantsDev, FRONT_INSTRUCTIONS } from "../../assistants/catalog";
+import { FRONT_INSTRUCTIONS } from "../../assistants/catalog";
 import type { AssistantsRuntime } from "../../assistants/runtime";
 import type { CaseRecord } from "../../assistants/store";
 import type { HintFoxStore } from "./store";
@@ -178,7 +178,7 @@ export class HintFoxSession {
     await this.store.markAttempt(this.row.user_id, this.row.id);
     if (this.closing) return;
     const config = liveConfig(context);
-    if (this.assistants && assistantsDev()) {
+    if (this.assistants) {
       config.instructions = config.instructions.replace(
         "You have NO tools for calls, bookings, calendar writes, messages,\npayments or memory changes. Say so when asked to act. A spoken yes does not authorize any action.\nDo not delegate.",
         "You never perform calls, bookings, writes or payments yourself. A spoken yes does not authorize any action.");
@@ -223,7 +223,9 @@ export class HintFoxSession {
           this.ai!.send({ type: "session.commentary.append", event_id: event,
             delegation_id: result.task.session === this.row.id
               ? result.task.requests?.at(-1) ?? result.task.request : null,
-            content: result.action ? "Карточка Кате готова в чате для проверки. Звонок не запускался; Start нажимает только владелец."
+            content: result.action?.plan.executor === "hint"
+              ? "Готово, звонок с подсказками подготовлен. План и номер в чате. Владелец звонит сам кнопкой; звонок не запускался."
+              : result.action ? "Карточка Кате готова в чате для проверки. Звонок не запускался; Start нажимает только владелец."
               : result.text.slice(0, 700) });
           this.send({ type: "assistant.case.updated", caseId: result.task.id, messageId: result.task.id,
             state: result.task.state, generation: result.task.generation });
@@ -272,7 +274,7 @@ export class HintFoxSession {
             console.warn("[Assistants] delivery receipt unavailable"));
         }
       }
-      if (e.type === "session.delegation.created" && this.assistants && assistantsDev()) {
+      if (e.type === "session.delegation.created" && this.assistants) {
         if (typeof e.delegation?.id !== "string" || e.delegation.target !== "client") return;
         const id = e.delegation.id;
         const admit = async () => {

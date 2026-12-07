@@ -123,6 +123,7 @@ export interface ChatProvider {
 }
 type ChatIntakeContext = { language: string; professionCard?: unknown; personalHistory?: PersonalHistoryReader; answerOnly?: boolean;
   assistantCardOnly?: boolean;
+  assistantExecutor?: "hint" | "secretary";
   assistantQuestionsAsked?: number;
   vehicleSearch?: (args: unknown, signal: AbortSignal) => Promise<unknown>;
   professionScenario?: unknown;
@@ -302,6 +303,8 @@ Do not restart the interview: ask only one missing essential if needed.`;
         if (!args || typeof args !== "object" || Array.isArray(args)) throw new PlanValidationError(planValidation("json"));
         const { intake, ...plan } = args as Record<string, unknown>;
         proposal = proposedPlan({ ...plan, intakeOrigin: "app_chat" });
+        if (intakeContext?.assistantExecutor && proposal.plan.executor !== intakeContext.assistantExecutor)
+          throw new ChatError("ASSISTANT_SCOPE_REJECTED", 403);
         if (correctionUsed) {
           protectCorrection(correctionSource, proposal.plan);
           if (sayAskRepair) protectSayAskRepair(sayAskRepair, proposal.plan, intake);

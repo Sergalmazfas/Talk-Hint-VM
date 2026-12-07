@@ -8,6 +8,8 @@ import { log } from "./index";
 import { isFarewellUtterance } from "./farewellFilter";
 import { createClient, LiveTranscriptionEvents } from "@deepgram/sdk";
 import { randomUUID } from "node:crypto";
+import { CallPlanStore } from "./callPlans/store";
+import { questionnairePlan } from "./callPlans/questionnaire";
 import { hangupSecretaryCall } from "./secretary/dialer";
 import { TALKHINT_GOLDEN_PROMPT, PREP_PROMPT, LANGUAGE_NAMES, MODE_PROMPTS, getModePrompt, getFullPrompt, LIVE_ANTI_LOOP_RULES, LIVE_GROUNDING_RULES, GOAL_PRIORITY_RULES, STRATEGY_MEMORY_RULES, buildLiveSystemPrompt, buildLiveUserPrompt, buildAskRefinePrompt } from "@shared/prompts";
 import { FastLayerManager, FastPhraseResult, FAST_THRESHOLD_MS, FAST_COOLDOWN_MS } from "./fastLayer";
@@ -1373,6 +1375,15 @@ NEVER output JSON - only plain text with the phrase and translation.`);
           // Idempotent lost-ack handling lives in handlePrepareConfirmGoal
           // (unit-tested): duplicates replay goal_set + the original opening.
           void handlePrepareConfirmGoal(prepareUserId, confirmedGoal, message.clientMessageId, {
+            ...(!secretary ? { persistHint: async (input: import("./callPlans/questionnaire").HintPreparation) => {
+              if (!pool) throw new PrepareUnavailableError("План Hint не сохранён: хранилище недоступно.");
+              const targetPhone = typeof message.targetPhone === "string" ? message.targetPhone : undefined;
+              const plan = questionnairePlan(input, targetPhone);
+              const request = typeof message.clientMessageId === "string" && message.clientMessageId.trim()
+                ? `questionnaire:${message.clientMessageId.trim().slice(0, 64)}` : `questionnaire:${randomUUID()}`;
+              const saved = await new CallPlanStore(pool).save(userId, request, plan);
+              return { id: saved.id, planHash: saved.planHash, ...(plan.targetPhone ? { targetPhone: plan.targetPhone } : {}) };
+            } } : {}),
             sendFrame: (obj) => {
               const frame = secretary && obj.type === "prepare_opening"
                 ? { ...obj, confirmationToken: signSecretaryConfirmation(userId, confirmedGoal) }

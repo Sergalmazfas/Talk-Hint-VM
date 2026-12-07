@@ -29,6 +29,8 @@ export interface PrepareConfirmDeps {
   /// serialized opening operation as well as before activation.
   isConfirmationCurrent?: () => boolean;
   log?: (msg: string) => void;
+  persistHint?: (input: import("./callPlans/questionnaire").HintPreparation) =>
+    Promise<import("./prepare").OpeningPhrase["hintPlan"]>;
 }
 
 export interface SecretaryConfirmationAuthorization {
@@ -109,13 +111,15 @@ export async function handlePrepareConfirmGoal(
   }
 
   try {
-    const opening = await prepareOpeningPhrase(userId, goal, confirmId || undefined, mode, deps.isConfirmationCurrent);
+    const opening = await prepareOpeningPhrase(userId, goal, confirmId || undefined, mode,
+      deps.isConfirmationCurrent, mode === "hint" ? deps.persistHint : undefined);
     if (mode === "secretary" && deps.isConfirmationCurrent && !deps.isConfirmationCurrent()) {
       deps.sendFrame({ type: "prepare_error", text: "Подготовка была сброшена или обновлена. Подтвердите актуальное задание заново.", ...(confirmId ? { clientMessageId: confirmId } : {}) });
       return;
     }
     if (!isDuplicate && mode === "secretary") deps.activateGoal(goal);
-    deps.sendFrame({ type: "prepare_opening", phraseEn: opening.phraseEn, translation: opening.translation, ...(confirmId ? { clientMessageId: confirmId } : {}) });
+    deps.sendFrame({ type: "prepare_opening", phraseEn: opening.phraseEn, translation: opening.translation,
+      ...(opening.hintPlan ? { hintPlan: opening.hintPlan } : {}), ...(confirmId ? { clientMessageId: confirmId } : {}) });
   } catch (err: any) {
     const msg = err instanceof PrepareUnavailableError ? err.message : "Не удалось получить первую фразу.";
     deps.log?.(`prepare_opening error: ${err?.message}`);

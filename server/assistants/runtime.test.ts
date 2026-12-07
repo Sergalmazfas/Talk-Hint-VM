@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 const mock = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("openai", () => ({ default: class { responses = { create: mock.create }; } }));
-import { AssistantsRuntime } from "./runtime";
+import { AssistantsRuntime, hintPreparationEvidence } from "./runtime";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 const drain = async () => { for (let n = 0; n < 100; n++) await Promise.resolve(); };
@@ -13,6 +13,8 @@ function setup(operation = "dispatch_case") {
   const runtime = new AssistantsRuntime({} as any, repo as any, provider as any);
   const task = { id: "case", user: "u", conversation: "c", session: "s", request: "request", text: "prepare", generation: 1, questionsAsked: 2 };
   vi.spyOn(runtime.store, "accept").mockResolvedValue(task as any);
+  vi.spyOn(runtime.store, "authorized").mockResolvedValue(true);
+  vi.spyOn(runtime.store, "assign").mockImplementation(async (t, a) => { t.assistant = a; });
   vi.spyOn(runtime.store, "claim").mockResolvedValue(true);
   vi.spyOn(runtime.store, "get").mockResolvedValue({ ...task, state: "running" } as any);
   vi.spyOn(runtime.store, "finish").mockResolvedValue(true);
@@ -20,6 +22,57 @@ function setup(operation = "dispatch_case") {
   return { runtime, provider, repo, task };
 }
 describe("dispatcher and common Katya helper", () => {
+  it.each(["case_status", "cancel_case"])("%s for Hint never targets a newer unrelated Katya case", async operation => {
+    const f = setup(operation);
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation, assistant: "hint_prep" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    f.repo.messages.mockResolvedValue({ messages: [
+      { id: "hint", role: "assistant", clientRequestId: "assistant-case:h" },
+      { id: "katya", role: "assistant", clientRequestId: "assistant-case:k" },
+    ] } as any);
+    vi.mocked(f.runtime.store.get).mockImplementation(async (_u, _c, id) => id === "case"
+      ? { ...f.task, state: "running" } as any
+      : { ...f.task, id, state: "ready", assistant: id === "hint" ? "hint_prep" : "katya_card" } as any);
+    vi.spyOn(f.runtime.store, "cancel").mockResolvedValue();
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "Hint status", thinking() {} }); await drain();
+    if (operation === "cancel_case") expect(f.runtime.store.cancel).toHaveBeenCalledWith(expect.objectContaining({ id: "hint" }));
+    else expect(f.runtime.store.finish).toHaveBeenCalledWith(expect.anything(), "Состояние дела: ready.", undefined, false, true);
+    expect(f.provider.generate).not.toHaveBeenCalled();
+  });
+  it("reads the tail page of a relevant Katya call instead of losing its address", async () => {
+    const read = vi.fn(async (name: string, args: any) => {
+      if (name === "read_user_profile") return { truck: "TR-204" };
+      if (name === "search_personal_history") return { matches: args.kind === "secretary_task"
+        ? [{ source: { kind: "secretary_task", id: "task" } }] : [] };
+      return args.offset === 0 ? { text: "Long transcript start", nextOffset: 4000 }
+        : { text: "Agreed address: 1818 Park; $75 cash.", nextOffset: null };
+    });
+    const evidence = await hintPreparationEvidence({ read }, "BayFox", new AbortController().signal);
+    expect(JSON.stringify(evidence)).toContain("1818 Park");
+    expect(read).toHaveBeenCalledWith("read_personal_history",
+      { kind: "secretary_task", id: "task", offset: 4000 }, expect.any(AbortSignal));
+  });
+  it("hint_prep reads profile and complete Katya/chat records, passes evidence to the same safe provider", async () => {
+    const f = setup();
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "hint_prep", historyQuery: "BayFox" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    const read = vi.fn(async (name: string, args: any) => name === "read_user_profile" ? { truck: "TR-204" }
+      : name === "search_personal_history" ? { matches: [{ source: { kind: args.kind, id: "source-id" } }] }
+        : { summary: "BayFox: $75 Friday 10:30 cash, 1818 Park", phone: "+12025550147" });
+    f.repo.personalHistory.mockReturnValue({ read } as any);
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "prepare Hint", thinking() {} }); await drain();
+    expect(read.mock.calls.filter(c => c[0] === "read_personal_history")).toHaveLength(2);
+    expect(JSON.stringify(f.provider.generate.mock.calls[0][0])).toContain("TR-204");
+    expect(JSON.stringify(f.provider.generate.mock.calls[0][0])).toContain("$75");
+    expect(f.provider.generate.mock.calls[0][6]).toMatchObject({ assistantExecutor: "hint", assistantCardOnly: true });
+  });
+  it("a resumed question carries the selected helper to the dispatcher instead of defaulting back to Katya", async () => {
+    const f = setup();
+    (f.task as any).assistant = "hint_prep"; f.task.generation = 2;
+    vi.mocked(f.runtime.store.get).mockResolvedValue({ ...f.task, state: "running" } as any);
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "Вот номер", thinking() {} }); await drain();
+    expect(mock.create.mock.calls.at(-1)?.[0].instructions).toContain("Current unfinished assistant: hint_prep");
+  });
   it("returns a stable case id while the helper is still pending", async () => {
     const f = setup(); let resume!: () => void;
     f.provider.generate.mockImplementation(async function* () {
@@ -44,9 +97,14 @@ describe("dispatcher and common Katya helper", () => {
     await f.runtime.dispatch("u", "c", "s", "request", { context: () => "prepare", thinking() {} }); await drain();
     expect(f.provider.generate).not.toHaveBeenCalled();
   });
-  it("production cannot start a dispatcher or mutate storage", async () => {
-    const f = setup(); vi.stubEnv("REPLIT_DEPLOYMENT", "1");
-    await expect(f.runtime.dispatch("u", "c", "s", "r", { context: () => "x", thinking() {} })).rejects.toThrow("ASSISTANTS_DEV_ONLY");
+  it("an authorized HintFox owner works in production without a pilot flag or NODE_ENV", async () => {
+    const f = setup(); vi.stubEnv("REPLIT_DEPLOYMENT", "1"); vi.stubEnv("NODE_ENV", "");
+    expect(await f.runtime.dispatch("u", "c", "s", "r", { context: () => "x", thinking() {} })).toBe("case");
+    await drain(); expect(f.runtime.store.finish).toHaveBeenCalledOnce();
+  });
+  it("a nonowner cannot accept or run any task", async () => {
+    const f = setup(); vi.mocked(f.runtime.store.authorized).mockResolvedValue(false);
+    await expect(f.runtime.dispatch("u", "c", "s", "r", { context: () => "x", thinking() {} })).rejects.toThrow("ASSISTANTS_OWNER_ONLY");
     expect(f.runtime.store.accept).not.toHaveBeenCalled();
   });
   it("a model error fails the case, not the voice, and never retries", async () => {

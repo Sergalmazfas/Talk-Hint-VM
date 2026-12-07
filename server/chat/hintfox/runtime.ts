@@ -9,7 +9,6 @@ import { HintFoxStore } from "./store";
 import { HintFoxSession, type LiveFactory } from "./session";
 import type WebSocket from "ws";
 import { voiceLifecycle } from "../voiceLifecycle";
-import { assistantsDev } from "../../assistants/catalog";
 import { AssistantsRuntime } from "../../assistants/runtime";
 
 export class HintFoxRuntime {
@@ -18,7 +17,7 @@ export class HintFoxRuntime {
   private assistants?: AssistantsRuntime;
   constructor(pool: Pool, private released = releaseReady, private factory?: LiveFactory) {
     this.store = new HintFoxStore(pool);
-    if (assistantsDev()) { this.assistants = new AssistantsRuntime(pool); this.assistants.start(); }
+    this.assistants = new AssistantsRuntime(pool); this.assistants.start();
     voiceLifecycle(pool).register("hintfox", (user, id) => this.stop(user, id));
   }
   async capability(owner: boolean, user?: string) {
