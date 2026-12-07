@@ -1,5 +1,18 @@
 # Журнал изменений: 30 календарных дней
 
+## 07.12.2026 — Подключён публичный интернет за HintFox, шаг7
+
+Web helper на прежнем gpt-6-sol/Responses web_search; только подготовленный
+публичный запрос, реальные provider citations, проверяемые ссылки и дата.
+Источники/цена/отзывы не подменяются памятью; без Gmail/логинов/покупок.
+Ready/outbox/context ACK прежние. Hosted fees отдельно от tokens в JSONB/
+voiceMonthly, общий$60 только письма.493 PASS/66 SKIP+tsc; native1/1,
+ответ начался, без обрыва. Вся серия$0.124363/$3, held/unknown0.
+[Отчёт](../docs/assistants-step7.md); [Gmail только план](architecture/gmail-owner-oauth-plan.md),
+паспортv31. Без DDL/новых таблиц/Publish/production/Secrets.
+Агату/текст не переносили, iPhone не проверен, нового Mac-задания не нужно.
+Серверные шаги ночной очереди выполнены.
+
 ## 07.12.2026 — Подключена память за HintFox, серверный шаг6
 
 Внутренний memory читает UserMemory/PersonalHistory и предлагает прежнюю

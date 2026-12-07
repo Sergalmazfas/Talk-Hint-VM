@@ -27,6 +27,8 @@ export function voiceCost(row: any, now = Date.now()) {
   }
   for (const charge of Object.values(evidence.mapRequests ?? {}) as any[])
     if (finite(charge.microUsd)) estimated += charge.microUsd;
+  for (const charge of Object.values(evidence.webRequests ?? {}) as any[])
+    if (finite(charge.microUsd)) estimated += charge.microUsd;
   const bound = (Number.isFinite(Number(row.max_seconds)) ? Number(row.max_seconds) : 300) + 60;
   const age = ((row.ended_at ? new Date(row.ended_at).getTime() : now) - new Date(row.created_at).getTime()) / 1000;
   const elapsed = Math.min(bound, Number.isFinite(age) ? Math.max(0, age) : bound);

@@ -22,6 +22,16 @@ function setup(operation = "dispatch_case") {
   return { runtime, provider, repo, task };
 }
 describe("dispatcher and common Katya helper", () => {
+  it("routes public web research without Katya, Gmail or memory capabilities", async () => {
+    const f = setup();
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "web" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    vi.spyOn(f.runtime.store, "extendTableLease").mockResolvedValue();
+    (f.runtime as any).web = { run: vi.fn(async () => ({ text: "Sources linked", question: false })) };
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "price reviews", thinking() {} }); await drain();
+    expect(f.provider.generate).not.toHaveBeenCalled();
+    expect(f.runtime.store.finish).toHaveBeenCalledWith(expect.anything(), "Sources linked", undefined, false, true);
+  });
   it("routes memory to proposal-only helper and attaches its Save card, not Katya", async () => {
     const f = setup(), memoryAction = { id: "p", status: "proposed" };
     mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "memory" }),

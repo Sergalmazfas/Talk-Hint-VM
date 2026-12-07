@@ -17,6 +17,20 @@
 
 ## Склад помощников — решение владельца07.12.2026
 
+Шаг7 DONE сервера в Dev: web на прежнем gpt-6-sol/Responses web_search,
+публичные модели/цены/отзывы с реальными URL citations и датой поиска.
+Не отдавать в интернет полный профиль/историю/вложения/GPS/идентификаторы;
+поиск получает только подготовленный публичный запрос. READY без completed
+search+provider citations запрещён. Цена/наличие не гарантия; рейтинг по
+спецификациям не называть hands-on тестом. Tool fees отдельно от model usage
+в прежнем JSONB/voiceMonthly,$60 только письма, без блокировки голоса.
+Gmail только план team/architecture/gmail-owner-oauth-plan.md: не подключать
+почту/не наследовать workspace OAuth или Calendar grant. До отдельного «да»
+не реализовывать.493 PASS/66 SKIP+tsc; native1/1, $0.124363/$3, held/unknown0.
+Нового iOS-контракта не нужно; физический iPhone не проверен.
+Паспортv31, docs/assistants-step7.md; серверная ночная очередь выполнена,
+Агату/текст не переносили, без DDL/новой таблицы/Publish/production.
+
 Шаг6 DONE сервера в Dev: memory за HintFox читает сохранённые свои профиль/
 карточки и предлагает before/after через прежний memoryAction DTO.
 Только кнопка Save применяет; voice yes/ready/Cancel не меняют профиль.
@@ -26,7 +40,7 @@ scope и потери прочих полей. Short front обязан деле
 484 PASS/66 SKIP+tsc, native2/2+context ACK, все3 попытки$0.102780/$3,
 unknown/held0. DTO/кнопки iOS уже есть, нового задания не нужно; iPhone
 не проверен. Паспортv30, docs/assistants-step6.md, без DDL/новой таблицы.
-Агату/текст не переносили. Следующий шаг7 не начат, Publish владельца.
+Агату/текст не переносили. Шаг7 принят отдельно выше, Publish владельца.
 
 Шаг5 DONE сервера в Dev: maps — свежая opt-in геопозиция только текущей
 owner/conversation/session либо явный адрес; не профиль/старая GPS.

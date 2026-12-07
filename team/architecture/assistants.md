@@ -1,5 +1,21 @@
 # Голоса + склад помощников
 
+**07.12.2026, шаг7 DONE сервера в Dev:** `web` использует прежний gpt-6-sol,
+Responses web_search (не native голос). Два изолированных model rounds:
+публичный запрос из свежих owner-фрагментов → поиск только по этому запросу.
+Полный профиль/чат/вложения/GPS не передаются web_search. Sensitive identifiers
+отсекаются, модель/страницы не получают инструментов приложения/логинов/почты.
+READY только после completed search и настоящих URL citation annotations.
+Кликабельные inline citations/список, время поиска, оговорки цены/наличия.
+Прежний outbox сообщает результат активному голосу; без нового WS/DTO.
+Макс4 hosted calls за задачу, tool fees отдельно от tokens; ошибка/unknown
+явно, без платного autoretry. Учёт JSONB/voiceMonthly, без DDL/новой таблицы,
+$60 только письма, не блокировка звонка.493 PASS/66 SKIP+tsc; native1/1,
+$0.124363/$3 вся серия, held/unknown0. [Отчёт](../../docs/assistants-step7.md).
+**Gmail не подключён:** только [план OAuth владельца](gmail-owner-oauth-plan.md).
+Агата/текст не перенесены. iPhone не принят, новая iOS-задача не требуется.
+Серверная ночная очередь выполнена, Publish владельца.
+
 **07.12.2026, шаг6 DONE сервера в Dev:** `memory` за HintFox использует
 прежние PersonalHistory/UserMemory, общий outbox, DTO и Save/Cancel кнопки.
 Только proposal, не decide/save; источник — свежие owner-фрагменты своего
@@ -8,7 +24,7 @@ field edits через старый API не меняют профессию/т�
 сохраняются. Новый lease/generation допуск только для memory case,
 queued/generating путь чата/Агаты прежний. Без DDL/новой таблицы.
 484 PASS/66 SKIP, native2/2; [отчёт](../../docs/assistants-step6.md).
-Физический iPhone не принят; новый iOS-контракт не нужен. Шаг7 не начат.
+Физический iPhone не принят; новый iOS-контракт не нужен. Шаг7 принят отдельно выше.
 
 **07.12.2026, шаг5 DONE сервера в Dev:** `maps` использует текущий opt-in
 VoicePhoneContext либо явный адрес, прежние Google Places/mapsAuth и новые

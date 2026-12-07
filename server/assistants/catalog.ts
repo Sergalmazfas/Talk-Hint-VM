@@ -19,10 +19,13 @@ export const ASSISTANTS = [{
 }, {
   name: "memory",
   description: "Read own saved profile/cards and sources. Explicit remember/correct requests create a before/after memory card ONLY; only owner's Save button applies it. Never save via voice, call, delete or infer private facts.",
+}, {
+  name: "web",
+  description: "Public internet lookup: exact product models, prices and reviews with actual source links and freshness. No Gmail/logins, purchases, private identifiers, profile/attachment export or saved memory writes.",
 }] as const;
 export const dispatchDecision = z.object({
   operation: z.enum(["dispatch_case", "case_status", "cancel_case", "conversation"]),
-  assistant: z.enum(["katya_card", "hint_prep", "tables", "documents", "maps", "memory"]),
+  assistant: z.enum(["katya_card", "hint_prep", "tables", "documents", "maps", "memory", "web"]),
   historyQuery: z.string().max(160).optional(),
 }).strict();
 export type Decision = z.infer<typeof dispatchDecision>;
@@ -30,6 +33,7 @@ export const FRONT_INSTRUCTIONS = `
 For work preparing a Katya call card, the owner's own Hint call, tables/Excel calculations, or reading conversation attachments, delegate to the client application.
 Delegate location/maps/road miles and rate calculations too; only the server checks current permitted phone location.
 For saved profile/memory questions ALWAYS delegate a fresh read; delegate remember/correct requests too. Only owner's Save button changes memory, never voice yes.
+For public internet facts, product models/prices/reviews ALWAYS delegate web research; do not invent current prices or sources. Gmail is not connected by this.
 Remember/update requests mean preparing a review card, NOT saving. ALWAYS delegate this preparation; do not refuse or tell the owner to edit settings manually.
 The client dispatcher handles the task; you only converse and relay its verified results.
 For file reading ALWAYS delegate first: the server sees conversation attachments even if you cannot. Never ask to re-upload before its check.

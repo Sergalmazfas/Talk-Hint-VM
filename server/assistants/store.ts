@@ -18,7 +18,7 @@ export type CaseRecord = {
   generation: number; state: CaseState; text: string; updatedAt: number; deliveries: Record<string, string>;
   requests?: string[];
   questionsAsked?: number;
-  assistant?: "katya_card" | "hint_prep" | "tables" | "documents" | "maps" | "memory";
+  assistant?: "katya_card" | "hint_prep" | "tables" | "documents" | "maps" | "memory" | "web";
   tableWork?: TableWork;
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
@@ -240,6 +240,19 @@ export class AssistantStore {
     await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase,pythonFailure}',$4::jsonb)
       WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3`,
     [task.id, task.user, task.generation, JSON.stringify(details)]);
+  }
+  async webCharge(task: CaseRecord, state: "attempt" | "reported" | "unknown", calls?: number) {
+    if (state === "reported" && (!Number.isInteger(calls) || calls! < 0 || calls! > 4)) throw Error("WEB_UNPRICED_CALLS");
+    const key = `${task.id}:${task.generation}`;
+    const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{webRequests}',
+      COALESCE(evidence->'webRequests','{}')||jsonb_build_object($3::text,$4::jsonb))
+      WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1'
+      ${state === "attempt" ? "AND NOT (COALESCE(evidence->'webRequests','{}') ? $3)" : "AND COALESCE(evidence->'webRequests','{}') ? $3"}
+      RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, calls: state === "reported" ? calls : null,
+        microUsd: state === "reported" ? calls! * 10000 : 40000,
+        tariff: "OpenAI web_search USD10/1000 calls; content tokens in model usage; checked2026-12-07",
+        estimated: true, maxCalls: 4 })]);
+    if (!r.rowCount) throw Error("WEB_LEDGER_OR_REPEAT_REJECTED");
   }
   meter(task: CaseRecord): ChatRoundMeter {
     return {
