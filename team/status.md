@@ -1,5 +1,19 @@
 # Состояние команды и проекта
 
+## 07.12.2026 — Mint6 DONE в Dev: 10/10 сквозных через текст и Агату
+
+После снятия STOP владельцем пройдены 10/10 сквозных Dev-сценариев (5 задач × текст
+и Retell-Агата, реальный PG + диспетчер + помощники + «готово», root ROLLBACK).
+Исправлен `WEB_UNPRICED_CALLS` в `webCharge` при `web_search_call > 4`.
+Retell-доставка «готово»: 5/5 через безопасный `reminder_required` → `response`,
+без `agent_interrupt` (`sent_unverified`; синтетические кадры, без живого iPhone/аудио).
+Разобрана причина `HINT_JOURNAL_CONNECTION_UNAVAILABLE`: Dev идёт через Replit
+Connectors SDK OAuth, `hintJournal.ts` не читает PAT; предложен отдельный секрет
+`HINT_JOURNAL_GITHUB_TOKEN` + адаптер после «да» владельца.
+Офлайн 213 PASS, `tsc` PASS; общий расход серии `$1.265834/$3.00`.
+Без DDL/Publish/production; #721 остаётся открыта до Publish владельцем.
+[Отчёт](../docs/mint-fix-step6.md).
+
 ## 07.12.2026 — Mint6: общий вход в склад появился, сквозная приёмка STOP
 
 Dev текст и Retell-Агата используют один каталог/диспетчер HintFox,

@@ -249,10 +249,11 @@ export class AssistantStore {
     [task.id, task.user, task.generation, JSON.stringify(details)]);
   }
   async webCharge(task: CaseRecord, state: "attempt" | "reported" | "unknown", calls?: number) {
-    if (state === "reported" && (!Number.isInteger(calls) || calls! < 0 || calls! > 4)) throw Error("WEB_UNPRICED_CALLS");
+    if (state === "reported" && (!Number.isInteger(calls) || calls! < 0 || calls! > 100)) throw Error("WEB_UNPRICED_CALLS");
     const key = `${task.id}:${task.generation}`;
     const r = await this.charge(task, "webRequests", key, { state, calls: state === "reported" ? calls : null,
         microUsd: state === "reported" ? calls! * 10000 : 40000,
+        ...(state === "reported" && calls! > 4 ? { exceededMaxCalls: true } : {}),
         tariff: "OpenAI web_search USD10/1000 calls; content tokens in model usage; checked2026-12-07",
         estimated: true, maxCalls: 4 }, state === "attempt");
     if (!r.rowCount) throw Error("WEB_LEDGER_OR_REPEAT_REJECTED");

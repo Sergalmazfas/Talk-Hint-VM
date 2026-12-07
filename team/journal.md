@@ -1,3 +1,16 @@
+# 07.12.2026 — Mint6 DONE в Dev: 10/10 сквозных, починен webCharge, разобран GitHub export
+
+После снятия STOP владельцем выполнены 10/10 сквозных Dev-сценариев (5 задач ×
+текстовый чат и Retell-Агата, реальные помощники и root ROLLBACK). Исправлен
+`WEB_UNPRICED_CALLS` в `AssistantStore.webCharge` при `web_search_call > 4`.
+«Готово» в Retell-Агате проверено 5/5 на безопасном `reminder_required` → `response`
+без `agent_interrupt` (`sent_unverified`, синтетические кадры).
+Диагностика `HINT_JOURNAL_CONNECTION_UNAVAILABLE`: Dev использует Replit Connectors
+SDK OAuth (`github-source-control`), код `hintJournal.ts` не читает PAT; предложен
+узкий секрет `HINT_JOURNAL_GITHUB_TOKEN` + адаптер после согласования.
+Офлайн 213 PASS, `tsc` PASS; расход `$1.265834/$3.00` (`held: 0`, `unknown: false`).
+Без DDL/Publish/production. [Отчёт](../docs/mint-fix-step6.md).
+
 # 07.12.2026 — Mint6 дошёл до общего входа, остановлен до сквозной проверки
 
 Один AssistantsRuntime за HintFox/текстом/Retell-Агатой в Dev, без новой

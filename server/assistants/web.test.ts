@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { WebAssistant, publicSearchQuery, publicSourceUrl, searchEvidence } from "./web";
+import { AssistantStore } from "./store";
 import { voiceCost } from "../chat/voiceMonthly";
 const task: any = { text: "Find Earthlite Harmony DX price and reviews in US" };
 function result() {
@@ -67,5 +68,17 @@ describe("public source-backed internet helper", () => {
     const r = voiceCost({ state: "unknown", agent_id: "hintfox-live-v1", max_seconds: 60, created_at: new Date(),
       evidence: { providerAttempted: true, webRequests: { one: { microUsd: 20000 } } } });
     expect(r.estimated).toBeGreaterThanOrEqual(20000);
+  });
+  it("records actual hosted search count when OpenAI emits more than max_tool_calls web_search_call items", async () => {
+    const query = vi.fn(async () => ({ rowCount: 1, rows: [] }));
+    const store = new AssistantStore({ query } as any);
+    const c: any = { id: "m1", user: "u1", conversation: "c1", session: "chat:c1", generation: 1 };
+    await store.webCharge(c, "reported", 6);
+    const payload = JSON.parse((query.mock.calls[0] as any)[1][3]);
+    expect(payload.calls).toBe(6);
+    expect(payload.microUsd).toBe(60000);
+    expect(payload.exceededMaxCalls).toBe(true);
+    await expect(store.webCharge(c, "reported", -1)).rejects.toThrow("WEB_UNPRICED_CALLS");
+    await expect(store.webCharge(c, "reported", 1.5)).rejects.toThrow("WEB_UNPRICED_CALLS");
   });
 });

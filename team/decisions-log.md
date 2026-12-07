@@ -3,6 +3,24 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-07-mint6-done"></a>
+
+## 07.12.2026 — Mint6 в Dev DONE: 10/10 сквозных, webCharge исправлен, GitHub export разобран
+
+Продолжение шага 6 после снятия STOP владельцем. Исправлен сбой `WEB_UNPRICED_CALLS`
+в `AssistantStore.webCharge` при `web_search_call > 4` (+ офлайн-тест). Пройдены
+**10/10 сквозных сценариев** в Dev (5 задач × текстовый чат и Retell-Агата,
+реальный PG + диспетчер + помощники, root `ROLLBACK`): XLSX-сверка (`12.25`/`30`),
+Google Maps + Save-карточка, `hint_prep` + `bind`, реальный `web_search` + XLSX,
+чтение confirmation + Google Routes. В Retell-Агате 5/5 «готово» доставлены на
+безопасном `reminder_required` → `response` без `agent_interrupt` (`sent_unverified`;
+синтетический Retell-протокол, физическое проигрывание не проверялось).
+Выгрузка GitHub (`HINT_JOURNAL_CONNECTION_UNAVAILABLE`): Dev использует Replit
+Connectors SDK OAuth (`github-source-control`), `hintJournal.ts` не читает PAT;
+предложен отдельный секрет `HINT_JOURNAL_GITHUB_TOKEN` + адаптер после «да» владельца.
+Офлайн 213 PASS, `tsc` PASS; общий расход серии `$1.265834/$3.00` (`held: 0`, `unknown: false`).
+Без DDL/Publish/production. [Отчёт](../docs/mint-fix-step6.md).
+
 <a id="d-2026-12-07-mint6-stop"></a>
 
 ## 07.12.2026 — Mint6 в Dev: общий фронт, сквозная приёмка STOP
