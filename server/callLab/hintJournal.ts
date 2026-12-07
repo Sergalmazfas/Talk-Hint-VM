@@ -112,6 +112,17 @@ export function updateHintLedger(content: string, additions: LedgerRow[], now: D
 }
 
 type Proxy = (path: string, options?: any) => Promise<Response>;
+/** Only fixed codes, never provider error bodies, SQL values or credentials. */
+export function hintJournalFailure(error: unknown) {
+  const e = error as any;
+  const known = new Set(["TIMEOUT", "CONNECTION_UNAVAILABLE", "CONTENT_INVALID", "MARKERS_INVALID",
+    "ROW_INVALID", "DUPLICATE_ID", "VISIBLE_ROW_MISMATCH", "SIZE_LIMIT", "PAUSED", "CONFLICT"]);
+  if (typeof e?.message === "string" && (known.has(e.message.replace(/^HINT_JOURNAL_/, "")) &&
+    e.message.startsWith("HINT_JOURNAL_") || /^HINT_JOURNAL_(READ|WRITE)_[1-5][0-9]{2}$/.test(e.message)))
+    return e.message;
+  if (typeof e?.code === "string" && /^[0-9A-Z]{5}$/.test(e.code)) return `SQLSTATE_${e.code}`;
+  return "HINT_JOURNAL_TRANSPORT_ERROR";
+}
 async function journalDeadline<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -131,7 +142,7 @@ export class HintGitHubJournal {
   schedule(db: Pick<Pool, "query">, environment: string, owner: string) {
     if (this.running) return;
     this.running = this.flush(db, environment, owner)
-      .catch(() => console.warn("[HintJournal] Export check failed; retry on next worker tick"))
+      .catch(error => console.warn("[HintJournal] Export check failed", hintJournalFailure(error)))
       .finally(() => { this.running = undefined; });
   }
 
@@ -209,12 +220,12 @@ export class HintGitHubJournal {
           version: 1, reportHash: row.report_hash, factsHash: row.facts_hash, at: now.toISOString(),
         })]);
       this.completedWeek = week;
-    } catch {
+    } catch (error) {
       // An ambiguous successful PUT is safe: next GET/upsert recognises the same call.
       // Never marks an export sent on failure and never blocks the per-call email.
       this.nextAttempt = +now + 5 * 60_000;
       this.connectionId = undefined;
-      console.warn("[HintJournal] GitHub export pending; retry scheduled; private reports retained");
+      console.warn("[HintJournal] GitHub export pending; retry scheduled; private reports retained", hintJournalFailure(error));
     }
   }
 }

@@ -1,6 +1,7 @@
 import { recordedCallVersion } from "../codeVersion";
 import { knownIntakeOrigin } from "../../shared/taskIntake";
 import { hintCallFacts } from "./hintSummary";
+import { hintRevisionEvidence } from "../hintEager/evidence";
 let registeredOwner: string | undefined;
 export function registerLabSourceOwner(id: string) { registeredOwner = id; }
 export function hintSourceMarker(userId: string | undefined, phase: "open" | "closed" = "open") {
@@ -27,6 +28,8 @@ export function authorizedHintSource(call: any, control: any, environment: strin
   const legacy = !shared || call.metadata?.hintFallback
     ? Array.isArray(latency?.entries) ? latency.entries : [] : [];
   const entries = [...common, ...legacy];
+  const revisionEvents = call.metadata?.liveHint?.events ?? [];
+  const revisionEvidence = hintRevisionEvidence(revisionEvents);
   return {
     call_id: call.call_sid, mode: "hint", environment, synthetic: false,
     code_version: recordedCallVersion(call),
@@ -44,6 +47,10 @@ export function authorizedHintSource(call: any, control: any, environment: strin
     intake_profile: call.intake_profile ?? null,
     hints: entries.map((e: any, i: number) => ({
       id: String(e.hintId ?? e.utteranceId ?? `recorded-hint-${i}`), text: e.text,
+      translation: e.translation ?? null, options: e.options ?? null,
+      utterance_id: e.utteranceId ?? null, hint_revision: e.hintRevision ?? null,
+      epoch: e.epoch ?? null, source_turn_index: e.sourceTurnIndex ?? null,
+      utterance_acknowledgement: e.utteranceAcknowledgement ?? null,
       outcome: e.outcome, delivered_at: e.fromShared ? null : e.deliveredAt ?? null, sent_at: e.sentAt ?? null,
       stt_final_at: e.sttFinalAt ?? null,
       english_ready_at: e.readyAt ?? null,
@@ -52,6 +59,9 @@ export function authorizedHintSource(call: any, control: any, environment: strin
       response_mode: e.responseMode ?? null,
       drop_reason: e.dropReason ?? null,
     })),
+    hint_revision_evidence: revisionEvidence,
+    hint_revision_evidence_truncated: revisionEvidence.length <
+      revisionEvents.filter((e: any) => ["card_sent", "card_restored", "card_ack"].includes(e.stage)).length,
     // The persisted recorder is capped and text is bounded; never invent complete history.
     full_hint_history: false, reference_verified: false,
     latency_summary: shared ? null : latency?.summary ?? null,

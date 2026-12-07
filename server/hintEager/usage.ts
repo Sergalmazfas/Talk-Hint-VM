@@ -14,7 +14,17 @@ export function hintUsageSnapshots(events: any[]) {
       sentAt: old?.englishComplete && old.text === e.text ? old.sentAt : e.at,
       text: e.englishComplete ? e.text : undefined,
       englishComplete: !!e.englishComplete, phase: e.phase, outcome: "sent" as const,
+      translation: typeof e.translation === "string" ? e.translation : null,
+      options: e.options ?? null, hintRevision: e.hintRevision ?? null,
+      epoch: e.epoch ?? null, sourceTurnIndex: e.sourceTurnIndex ?? null,
     });
   }
-  return Array.from(cards.values()).sort((a, b) => a.sentAt - b.sentAt);
+  return Array.from(cards.values()).map(card => {
+    const ack = events.find(e => e.utteranceId === card.utteranceId &&
+      (e.stage === "card_ack" || e.stage === "card_sent" && e.ackedAt != null));
+    return { ...card, utteranceAcknowledgement: ack ? {
+      at: ack.stage === "card_ack" ? ack.at : ack.ackedAt,
+      basis: "utterance_ack_not_revision_or_screen", hintRevision: null,
+    } : null };
+  }).sort((a, b) => a.sentAt - b.sentAt);
 }

@@ -208,6 +208,8 @@ export class SharedHintSession {
     this.audit({ stage: "card_sent", attemptId: job.id, utteranceId: this.utteranceId, epoch: job.epoch,
       provider: job.effective, model: models[job.effective],
       text: compatible.en, phase: frame.hintPhase, hintRevision: frame.hintRevision, first,
+      translation: frame.translation, options: frame.options ?? null,
+      hintId: frame.hintId, sourceTurnIndex: frame.sourceTurnIndex,
       englishComplete: frame.englishComplete,
       requestToCardMs: this.now() - job.started, phoneLatencyMs: null });
     for (const o of options) {
@@ -240,6 +242,10 @@ export class SharedHintSession {
     this.deps.emit(frame);
     job.sent = JSON.stringify({ en: frame.en, translation: frame.translation });
     this.audit({ stage: "card_restored", attemptId: job.id, hintRevision: frame.hintRevision,
+      hintId: frame.hintId, utteranceId: frame.utteranceId, epoch: frame.epoch,
+      sourceTurnIndex: this.turn, contentSourceTurnIndex: this.lastValid.sourceTurnIndex,
+      text: frame.en, translation: frame.translation, options: frame.options ?? null,
+      phase: frame.hintPhase,
       retainedFromHintId: frame.retainedFromHintId });
   }
   private launch(text: string, final: boolean) {

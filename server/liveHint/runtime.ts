@@ -10,6 +10,7 @@ import { computeHintUsage, type OwnerTurn } from "../hintUsage";
 import { SharedHintSession } from "../hintEager/controller";
 import { eagerAllowed, eagerStart, EAGER_HOLD, production } from "../hintEager/policy";
 import { hintUsageSnapshots } from "../hintEager/usage";
+import { recordTurnAck } from "../hintEager/evidence";
 import { MonthlyVoiceBudget } from "../chat/voiceMonthly";
 
 const pending = new Map<string, { provider: HintProvider; requestId: string; expires: number; contractVersion?: number }>();
@@ -139,8 +140,7 @@ export function recordLiveHintAck(owner: string | undefined, callSid: unknown, u
   if (!owner || typeof callSid !== "string") return;
   const b = active.get(callSid), events = b?.session?.events;
   if (b?.owner !== owner || !events) return;
-  const card = events.find(e => e.stage === "card_sent" && e.utteranceId === utteranceId);
-  if (card && card.ackedAt === undefined) card.ackedAt = Date.now();
+  recordTurnAck(events, utteranceId);
 }
 /** Validate the call binding before accepting phone-monotonic measurements for EITHER provider. */
 export async function recordHintDeviceTiming(owner: string | undefined, raw: unknown): Promise<boolean> {

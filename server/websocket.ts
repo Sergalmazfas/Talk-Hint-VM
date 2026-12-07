@@ -1419,8 +1419,8 @@ NEVER output JSON - only plain text with the phrase and translation.`);
         } else if (message.type === "ui_visible") {
           if (hintSourceMarker(userId)) recordUiVisibility(userId, message);
         } else if (message.type === "suggestion_ack") {
-          // Device confirmed rendering a suggestion — final stage of the
-          // speech→hint latency chain. Silent no-op when stale/unowned.
+          // Old phone ACK identifies the utterance, NOT an exact revision,
+          // physical screen display, reading or speech-end latency.
           recordSuggestionAck(userId, message.callSid, message.utteranceId);
           recordLiveHintAck(userId, message.callSid, message.utteranceId);
         } else if (message.type === "hint_device_timing") {

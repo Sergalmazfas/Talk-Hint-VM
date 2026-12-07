@@ -7,6 +7,9 @@ export function hintMeasurements(source: any) {
   const shown = ids("hint"), translations = ids("translation_ru");
   const translatedShown = Array.from(shown).filter(id => translations.has(id)).length;
   const sent = entries?.filter(e => e.outcome === "sent") ?? [];
+  const turnAcks = new Set((Array.isArray(source?.hint_revision_evidence) ? source.hint_revision_evidence : [])
+    .filter((e: any) => e.utteranceId != null && (e.stage === "card_ack" || e.ackedAt != null))
+    .map((e: any) => e.utteranceId));
   const drops: Record<string, number> = {};
   for (const e of entries ?? []) if (e.outcome === "dropped") {
     const reason = typeof e.drop_reason === "string" && /^[a-z_]{1,48}$/.test(e.drop_reason)
@@ -38,6 +41,8 @@ export function hintMeasurements(source: any) {
     with_recorded_text: entries ? entries.filter(e => typeof e.text === "string" && e.text.trim()).length : null,
     sent: entries ? sent.length : null,
     acknowledged: entries ? sent.filter(e => millis(e.delivered_at) !== null).length : null,
+    shared_utterances_acknowledged: turnAcks.size,
+    shared_ack_basis: "utterance_only_not_card_revision_screen_or_reading",
     dropped: entries ? entries.filter(e => e.outcome === "dropped").length : null,
     drop_reasons: drops,
     opening_ui_claims: ui ? new Set(ui.filter(e => e.kind === "opening" && e.presentationId)

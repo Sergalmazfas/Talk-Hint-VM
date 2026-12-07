@@ -3,6 +3,17 @@ name: GitHub workflow push permissions
 description: Distinguish Replit's generic push rejection from GitHub workflow authorization failures.
 ---
 
+An authenticated Dev connector GET/PUT does not verify the deployment's
+connector identity or explain its failed exports.
+
+**Why:** the same journal code successfully exported real allowlisted rows
+from Dev while the deployment retained pending receipts and only generic errors.
+No production credential/transport cause could be established from that log.
+
+**How to apply:** preserve a fixed, non-sensitive failure code through retries;
+separate manual Dev backfill from automatic production reconciliation. Do not
+call missing receipts fixed, change credentials, or blame tokens without evidence.
+
 When Replit reports PUSH_REJECTED, capture an ordinary push's exact remote
 response before assuming diverged history. A successful dry run does not prove
 that GitHub will accept the objects and update the branch.
