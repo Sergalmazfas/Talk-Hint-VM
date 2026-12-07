@@ -6,7 +6,7 @@ import { voiceCost } from "../chat/voiceMonthly";
 afterEach(() => vi.unstubAllEnvs());
 describe("shared assistant boundaries", () => {
   it("has only the approved Katya and Hint preparers, not a dialer or memory writer", () => {
-    expect(ASSISTANTS.map(x => x.name)).toEqual(["katya_card", "hint_prep", "tables"]);
+    expect(ASSISTANTS.map(x => x.name)).toEqual(["katya_card", "documents", "hint_prep", "tables"]);
     expect(ASSISTANTS[0].description).toContain("NEVER dial");
     expect(dispatchDecision.safeParse({ operation: "dial", assistant: "katya_card" }).success).toBe(false);
     expect(dispatchDecision.safeParse({ operation: "dispatch_case", assistant: "mail" }).success).toBe(false);

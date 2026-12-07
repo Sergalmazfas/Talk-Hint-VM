@@ -4,6 +4,7 @@ import type { ChatPlanAction } from "../chat/plans";
 import type { ChatRoundMeter } from "../chat/roundMeter";
 import { validRoundQuote, meteredUsageMicro } from "../chat/roundMeter";
 import { modelEstimate } from "../chat/voiceMonthly";
+import { safeModelFailure } from "../chat/modelFailure";
 import { ChatError } from "../chat/contracts";
 import { stableCaseText } from "./catalog";
 import { CallPlanStore } from "../callPlans/store";
@@ -16,7 +17,7 @@ export type CaseRecord = {
   generation: number; state: CaseState; text: string; updatedAt: number; deliveries: Record<string, string>;
   requests?: string[];
   questionsAsked?: number;
-  assistant?: "katya_card" | "hint_prep" | "tables";
+  assistant?: "katya_card" | "hint_prep" | "tables" | "documents";
   tableWork?: TableWork;
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
@@ -33,7 +34,7 @@ export class AssistantStore {
     [user, conversation, session])).rows[0];
     return !!row && isChatVoiceOwner(row.email);
   }
-  async assign(task: CaseRecord, assistant: "katya_card" | "hint_prep" | "tables") {
+  async assign(task: CaseRecord, assistant: NonNullable<CaseRecord["assistant"]>) {
     const r = await this.pool.query(`UPDATE chat_messages SET
       usage=jsonb_set(usage,'{assistantCase,assistant}',to_jsonb($4::text))
       WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
@@ -249,7 +250,11 @@ export class AssistantStore {
           const micro = meteredUsageMicro(receipt?.usage);
           await db.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,ARRAY['modelRounds',$2],$3::jsonb)
             WHERE id=$1`, [task.session, id, JSON.stringify({ ...old, state: micro === null ? "usage_unavailable" : "reported",
-              committedMicro: micro ?? modelEstimate(old), usage: receipt?.usage })]);
+              committedMicro: micro ?? modelEstimate(old), usage: receipt?.usage,
+              requestId: /^req_[A-Za-z0-9_-]{1,160}$/.test(receipt?.requestId ?? "") ? receipt!.requestId : undefined,
+              responseState: ["completed", "failed", "incomplete", "unknown", "cancelled"].includes(receipt?.responseState ?? "")
+                ? receipt!.responseState : undefined,
+              failure: safeModelFailure(receipt?.failure) })]);
         });
       },
     };

@@ -22,6 +22,16 @@ function setup(operation = "dispatch_case") {
   return { runtime, provider, repo, task };
 }
 describe("dispatcher and common Katya helper", () => {
+  it("runs the read-only documents helper, not the Katya/text provider, and returns the common ready signal", async () => {
+    const f = setup(), run = vi.fn(async () => ({ text: "Pickup 0008172", question: false }));
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "documents" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    vi.spyOn(f.runtime.store, "extendTableLease").mockResolvedValue();
+    (f.runtime as any).documents = { run };
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "read confirmation", thinking() {} }); await drain();
+    expect(run).toHaveBeenCalled(); expect(f.provider.generate).not.toHaveBeenCalled();
+    expect(f.runtime.store.finish).toHaveBeenCalledWith(expect.anything(), "Pickup 0008172", undefined, false, true);
+  });
   it.each(["case_status", "cancel_case"])("%s for Hint never targets a newer unrelated Katya case", async operation => {
     const f = setup(operation);
     mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation, assistant: "hint_prep" }),

@@ -16,6 +16,14 @@ for r in rows:s.append(r)
 for r in s.iter_rows(min_row=2):r[0].number_format="@"
 w.save(sys.stdout.buffer)`, actual ? "actual" : "plan"], { timeout: 20000 });
 }
+/** Lab sequencing only: native Live continues sending silent PCM between replies.
+ * This is NOT a provider turn-end or an application cancellation acknowledgement. */
+export function hasVoicedPcm(bytes: Buffer) {
+  if (!bytes.length || bytes.length % 2) return false;
+  let square = 0;
+  for (let i = 0; i < bytes.length; i += 2) square += bytes.readInt16LE(i) ** 2;
+  return Math.sqrt(square / (bytes.length / 2)) > 128;
+}
 /** Values-only insert avoids SELECT parameter type inference; serialize with voice history. */
 export async function appendLabMessage(pool: Pool, user: string, conversation: string, text: string, ids: string[]) {
   const db = await pool.connect(), id = randomUUID();
