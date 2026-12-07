@@ -6613,3 +6613,31 @@ mtime_ms = 1796664552116
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e1a74c6e-d8e1-4c1f-826a-3af835f9828f/05f87d0b-3a30-4ecf-bcdd-068669b48540"
 storage_version_token = "1796664781669814"
 content_type = "text/html"
+
+[[outputs]]
+id = "vkCY3WEg6qpqckuHmLmXo"
+uri = "file://generated-artifacts/mint-step4/mint-step4-server-DONE-ios028-pending-2609c142.zip"
+type = "unspecified"
+title = "Mint4 — ZIP проверки и задания Mac028"
+description = "2609c142: diff,7 PASS,44 потока/149 кадров, provenance. Сервер проверен; iPhone ждёт Mac. Без raw/PII."
+logical_id = "30a62c27-0267-4680-83c3-644f3341fa10"
+content_hash = "sha256:cee0e1aa461e1461270ebb80026aac972737e665b970d3343760ffd3434ed82c"
+size = 111844
+mtime_ms = 1796671675666
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/30a62c27-0267-4680-83c3-644f3341fa10/a083e916-66e4-4042-af7c-965a3bcc563e"
+storage_version_token = "1796671714415938"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "fnzXV7HdQynAF_XFOK1SR"
+uri = "file://generated-artifacts/mint-step4/replay-44.html"
+type = "html"
+title = "Mint4 —44 реплики: было → ожидается после028"
+description = "Контрактная модель, не Swift/экран:99 потенциальных старых RU →0. Текст заменён непрозрачными ID; ускорение отложено."
+logical_id = "d043e08c-b7fb-4ba5-9666-4bdc9f73fb2b"
+content_hash = "sha256:081d3f877b159d3cc4d6b0ea0b1b5c2101b7b7160813cf2f7c11b8faa9268173"
+size = 5115
+mtime_ms = 1796671336641
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d043e08c-b7fb-4ba5-9666-4bdc9f73fb2b/ac6285d1-e27d-4228-bf68-cdf636b5cca2"
+storage_version_token = "1796671714971618"
+content_type = "text/html"
