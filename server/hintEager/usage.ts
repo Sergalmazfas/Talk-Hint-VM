@@ -3,6 +3,9 @@
 export function hintUsageSnapshots(events: any[]) {
   const cards = new Map<string, any>();
   for (const e of events) {
+    // A rejected streamed candidate is not a usable hint; a later successful
+    // repair re-adds this same slot. Restoring an old card is not a new hint.
+    if (e.stage === "card_rejected") { cards.delete(e.hintId ?? e.attemptId); continue; }
     if (e.stage !== "card_sent") continue;
     const id = e.attemptId as string;
     const old = cards.get(id);

@@ -30,6 +30,8 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve())));
 beforeEach(() => {
+  brain.mockClear();
+  calls.mergeCallMetadataByCallSid.mockClear();
   vi.stubEnv("NODE_ENV", "development"); vi.stubEnv("REPLIT_DEPLOYMENT", "0");
   vi.stubEnv("BENCHMARK_ADMIN_EMAILS", "test-owner@example.invalid");
   vi.stubEnv("LIVEHINT_DEV_VERIFIED", "true");
@@ -141,7 +143,28 @@ it("production /start ignores accounting failures, allows a changed selection an
   expect(s?.provider).toBe("liveHint");
   if (s && "flux" in s) s.flux("EndOfTurn", "What is the total price?", 1);
   for (let n = 0; n < 40; n++) await Promise.resolve();
-  expect(fallback).toHaveBeenCalledWith("HINT_GENERATION_INCOMPLETE");
+  expect(brain).toHaveBeenCalledTimes(2);
+  expect(fallback).not.toHaveBeenCalled(); // one strict internal fallback, not old unbounded cards
   expect(emit.mock.calls.some(([f]) => f.type === "hint_provider_error")).toBe(false);
+  stopHintProvider(sid);
+});
+it("invalid final is privately persisted with raw/reason and never turns off shared Hint or emits a phone error", async () => {
+  const raw = '{"options":[{"en":"My mobile data stopped working yesterday morning.","translation":"Интернет не работает."}]}';
+  brain.mockResolvedValueOnce({ raw, completed: true,
+    charge: { microUsd: 5, model: "gpt-5.6-terra", estimated: false, cancelled: false } });
+  brain.mockResolvedValueOnce({ raw, completed: true,
+    charge: { microUsd: 5, model: "gpt-5.6-terra", estimated: false, cancelled: false } });
+  await req("/start", { provider: "deepHint", clientRequestId: "43d94521-baf0-4477-b58d-186740def41d",
+    contractVersion: 2, supportsHintRevisions: true });
+  const emit = vi.fn(), fallback = vi.fn(), sid = `CA${"f".repeat(32)}`;
+  const s = await startHintProvider("owner-test", sid, () => "{}", emit, () => true, () => true, fallback);
+  if (!s || !("flux" in s)) throw Error("SHARED_EXPECTED");
+  s.flux("EndOfTurn", "How can I help?", 0); await s.drain();
+  expect(calls.mergeCallMetadataByCallSid).toHaveBeenCalledWith(sid, expect.objectContaining({
+    lastHintCardDiagnostic: expect.objectContaining({ rawResponse: raw, reason: "en_words:options.0.en" }),
+  }));
+  expect(fallback).not.toHaveBeenCalled();
+  expect(emit.mock.calls.some(([f]) => f.type === "hint_provider_error" || f.rawResponse)).toBe(false);
+  expect(brain).toHaveBeenCalledTimes(2);
   stopHintProvider(sid);
 });

@@ -16,8 +16,9 @@ import { questionnairePlan } from "../server/callPlans/questionnaire";
 import { callPlanContext, callPlanSchema, type CallPlan } from "../shared/callPlan";
 import { confirmedHintOwnerFacts } from "../shared/hintOwnerFacts";
 
-const step2 = process.argv.includes("--step2");
-const root = step2 ? "generated-artifacts/mint-step2" : "generated-artifacts/mint-step1";
+const step3 = process.argv.includes("--step3");
+const step2 = process.argv.includes("--step2") || step3;
+const root = step3 ? "generated-artifacts/mint-step3" : step2 ? "generated-artifacts/mint-step2" : "generated-artifacts/mint-step1";
 const budget = new EagerTestBudget(`${root}/budget.json`, 3_000_000);
 const runId = new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID().slice(0, 6);
 const safe = (s: string) => s.replace(/\d(?:[\s()+.-]*\d){7,}/g, "[PHONE]")
@@ -193,7 +194,7 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
   const charges = Object.values(state.attempts);
   return [
     `Прочитал перед работой: паспорт v${step2 ? 33 : 32}, последние записи журнала решений 07.12.2026, hint-experiments.`,
-    "", `# Шаг${step2 ? 2 : 1}: Mint, по каждой реплике было → стало`, "",
+    "", `# Шаг${step3 ? 3 : step2 ? 2 : 1}: Mint, по каждой реплике было → стало`, "",
     "**Текстовый Dev-replay**, не аудиоперепроверка/STT/экран iPhone и не новый звонок.",
     "Было — сохранённый production-результат из c1a0e2a5, не повторный запуск старого кода.",
     "Стало — текущий SharedHintSession и реальные API неизменённых моделей.",
@@ -211,8 +212,9 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
     `Run: \`${runId}\`. Реплик ${result.rows.length}; ответы со своим номером: ${result.phoneAnswers.filter((r: any) => r.correct).length}/2.`,
     `Финальных новых карточек: ${result.rows.filter((r: any) => r.after?.hintPhase === "final").length}/44; отсутствие новой карточки и причины показаны отдельно, не выданы за успех.`,
     `Бюджет всей серии: $${(state.occupied / 1e6).toFixed(6)} / $3.`,
-    `Квитанций ${charges.length}; оценочных ${charges.filter(a => a.charge?.estimated).length}; незавершённых ${charges.filter(a => !a.charge).length}.`,
-    ...(step2 ? ["Агата: usage по существующему frozen-тарифу gpt-6-sol ($2.50/$10 за1M input/output); тестовый резерв возвращён после квитанции."]
+    `${step3 ? "Учтённых попыток (с отдельной synthetic fault без provider-запроса)" : "Квитанций"} ${charges.length}; оценочных ${charges.filter(a => a.charge?.estimated).length}; незавершённых ${charges.filter(a => !a.charge).length}.`,
+    ...(step3 ? ["Подготовка/Агата повторно не вызывались: те же два плана из проверенной цепочки шага2, без новых DB-записей."]
+      : step2 ? ["Агата: usage по существующему frozen-тарифу gpt-6-sol ($2.50/$10 за1M input/output); тестовый резерв возвращён после квитанции."]
       : ["Sol: usage сохранён, тариф в Hint ledger не задан — оставлен полный",
         "$0.30 тестовый конверт, **не** выдан за фактический счёт/voiceMonthly."]),
     "Hint usage посчитан существующим тарифным учётом; расходы всех попыток в одном ledger.", "",
@@ -226,8 +228,10 @@ function renderReport(result: any, state: Awaited<ReturnType<EagerTestBudget["re
       const state = f?.hintPhase ?? "новой карточки нет";
       return `|${r.call}/${r.g}|${safe(r.text)}|${safe(r.before)}|${f ? safe(f.en + " / " + f.translation) : "—"}|${safe(state + "; " + rejection.join(", "))}|`;
     }),
-    "", "Streaming без final, schema/duplicate и смысловые дефекты не объявляются исправленными этим шагом:",
-    "их видимые результаты приведены выше; общий отказ/fallback — отдельный шаг3.",
+    "", ...(step3 ? ["Видимые результаты, исправления schema и причины подавления приведены выше.",
+      "Это не новая приёмка общего качества; остаток3/44 шага1 не закрывался. Перевод/журнал — следующие шаги."]
+      : ["Streaming без final, schema/duplicate и смысловые дефекты не объявляются исправленными этим шагом:",
+        "их видимые результаты приведены выше; общий отказ/fallback — отдельный шаг3."]),
     "Нет измерения «конец физической речи → экран», прочтения/использования новых карточек владельцем.",
   ].join("\n") + "\n";
 }

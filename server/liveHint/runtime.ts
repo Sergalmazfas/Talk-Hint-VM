@@ -63,12 +63,17 @@ export async function startHintProvider(owner: string, callSid: string, context:
       context, emit: frame => {
         if (frame.type === "hint_provider_error") {
           console.warn("[HintFallback]", { callSid, provider, code: frame.code });
-          onFallback?.(String(frame.code));
+          // Running SharedHintSession owns its ONE repair/DeepHint fallback;
+          // do not tear it down and reopen the legacy unbounded-card path.
+          if (!frame.recoverable) onFallback?.(String(frame.code));
           return; // Never send a popup/error frame to the phone.
         }
         emit(frame);
       },
       translateEnabled, enabled, reserve: async () => {},
+      diagnostic: record => storage.mergeCallMetadataByCallSid(callSid, {
+        lastHintCardDiagnostic: record,
+      }),
       progress: async (id, charge) => {
         await monthly().recordHintCharge(owner, callSid, id, charge);
       },

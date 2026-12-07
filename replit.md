@@ -170,7 +170,8 @@ OLD/NEW — team/prompts/. Прежние2/5 и3/5 — исторические 
 скобках («My ZIP code is [your ZIP]»), включая неподтверждённые действия/результаты.
 Нельзя спрашивать адресата о данных самого владельца или заполнять пробел догадкой.
 Известное не скрывать за пропуском. Офлайн-набор — только проверенный allowlist
-scripts/test-mint-offline.sh или scripts/test-mint-step2-offline.sh; store.pg,
+scripts/test-mint-offline.sh, scripts/test-mint-step2-offline.sh либо
+scripts/test-mint-step3-offline.sh; store.pg,
 TEMP TABLE/TRUNCATE и реальные DB integration
 исключены. Текущая приёмка/известные остатки — в очереди и hint-experiments;
 не считать старые записи STOP актуальными вопреки последующему решению владельца.

@@ -5,6 +5,22 @@ description: Non-obvious failure modes of the live-call hint/throttle pipeline i
 
 # Live hint pipeline gotchas
 
+## Recovery must keep the shared policy boundary
+
+Invalid finals must not tear down the shared session and silently reopen a
+legacy generator with a different length/choice/dedup contract. A repair is a
+separately metered request, not a new display slot; raw failure diagnostics stay
+private. Retaining/restoring a previous valid card must not count as new usage.
+
+**Why:** in real Hint calls, a schema failure could switch to a long legacy
+answer and lose a still-unanswered question. Also the phone retires previous
+hint IDs, so replaying an old ID/epoch is not a reliable way to restore content.
+
+**How to apply:** recovery and fallback use the same final parser and state,
+at most one extra request per job, with cancellation checks after every await.
+Test actual cancellation/stream-prefix failures and display revisions, not
+only complete JSON success.
+
 **Goal status must NEVER gate hint delivery (do not reintroduce the hard stop).**
 TalkHint is a continuous prompter for the whole call: goal achieved/cancelled/replaced are context/UI/analytics signals only. There is no hard stop, no forced canned closing phrase on the achieving turn, no wait state, and `wantSuggestion` must never reference goal status.
 **Why:** explicit user requirement — real conversations continue after the goal (payment questions, new topics); the earlier hard stop + canned "All set!" phrase left the user without hints mid-call.
