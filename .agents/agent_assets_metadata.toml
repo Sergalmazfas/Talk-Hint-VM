@@ -6417,3 +6417,17 @@ mtime_ms = 1796628550759
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/a9dbd978-f726-484b-97f5-ea991c618b32/781626b7-e1d5-4d19-a238-e47249d00a37"
 storage_version_token = "1796628574442443"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "YB7o9D0P-a9b1ViqW33h-"
+uri = "file://generated-artifacts/assistants-step3.zip"
+type = "unspecified"
+title = "Шаг3 — Таблицы за HintFox: ZIP изменений"
+description = "21 файл, diff, SHA, тесты, две оплаченные попытки и синтетические XLSX. Сервер DONE; iOS025 отдельно ждёт Mac."
+logical_id = "9842daa6-8442-481d-9304-80b51f0a399b"
+content_hash = "sha256:c6054e5ef8b0e457aa38320f6d0ea858f642d55dcfc9844e4153062a90f9e3ec"
+size = 219871
+mtime_ms = 1796630570119
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/9842daa6-8442-481d-9304-80b51f0a399b/0b07f5ca-0722-47ec-9bbe-e29b2898f840"
+storage_version_token = "1796630606638221"
+content_type = "application/octet-stream"
