@@ -166,9 +166,10 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "Cache-Control"), "no-store")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(prepare.httpBody)) as? [String: Any])
         // 014: no `consent` field — the explicit tap is the start.
-        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language"])
+        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language", "voiceLanguage"])
         XCTAssertEqual(body["contractVersion"] as? Int, 1)
         XCTAssertTrue(["ru", "en", "es"].contains(body["language"] as? String ?? ""))
+        XCTAssertEqual(body["voiceLanguage"] as? String, "ru", "022: no choice → ru")
         XCTAssertTrue(ChatHintFoxContract.isUUID(body["clientRequestId"] as? String))
         // Order: permission → prepare → socket. No budget/recovery read before the start.
         XCTAssertEqual(harness.log.all.prefix(3).map { $0 }, ["permission",
@@ -215,6 +216,81 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertTrue(box.run.voice.isRunning)
         box.run.voice.stop(reason: "user")
         await HintFoxHarness.settle()
+    }
+
+    // MARK: 022: conversation language, not interface language
+
+    private func preparedBody(_ harness: HintFoxHarness) throws -> [String: Any] {
+        let prepare = try XCTUnwrap(harness.server.requests.last { $0.url?.path.hasSuffix("/hintfox/sessions") == true })
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(prepare.httpBody)) as? [String: Any])
+    }
+
+    func testVoiceLanguageComesFromConversationChoiceNotInterface() async throws {
+        // Mapping: no / unknown choice → ru; explicit ru/en/es kept. UI is not an input.
+        for (selected, expected) in [(nil, "ru"), ("", "ru"), ("fr", "ru"), ("ru", "ru"), ("ru-RU", "ru"),
+                                     ("en", "en"), ("es", "es"), ("ES", "es")] as [(String?, String)] {
+            XCTAssertEqual(ChatHintFoxContract.voiceLanguage(selected: selected), expected, "\(String(describing: selected))")
+        }
+        // UI=en + conversation ru → voiceLanguage ru; legacy `language` stays the UI value.
+        let request = ChatHintFoxStartRequest(persona: .hintFox, conversationId: HintFoxFixture.conversation,
+            language: ChatHintFoxContract.language("en-US"),
+            voiceLanguage: ChatHintFoxContract.voiceLanguage(selected: "ru"),
+            clientRequestId: UUID(), generation: 1)
+        let body = ChatHintFoxHTTP.prepareBody(request)
+        XCTAssertEqual(body["language"] as? String, "en")
+        XCTAssertEqual(body["voiceLanguage"] as? String, "ru")
+        // Full tap path: each tap freezes the current choice; only the prepare body changes.
+        for (selected, expected) in [(nil, "ru"), ("ru", "ru"), ("en", "en"), ("es", "es")] as [(String?, String)] {
+            let harness = HintFoxHarness()
+            harness.conversationLanguage = selected
+            let (box, _) = try await startToSocket(harness)
+            let sent = try preparedBody(harness)
+            XCTAssertEqual(sent["voiceLanguage"] as? String, expected, "\(String(describing: selected))")
+            XCTAssertEqual(sent["language"] as? String,
+                           ChatHintFoxContract.language(Bundle.main.preferredLocalizations.first ?? "en"),
+                           "legacy field unchanged (UI language)")
+            XCTAssertEqual(Set(sent.keys), ["clientRequestId", "contractVersion", "language", "voiceLanguage"])
+            XCTAssertEqual(harness.sockets.count, 1, "one voice session, no second recognizer/session")
+            box.run.voice.stop(reason: "user")
+            await HintFoxHarness.settle()
+        }
+    }
+
+    func testLiveDependenciesReadSavedConversationLanguageNotUI() throws {
+        let key = "talkhint.assistant.language"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        let deps = ChatHintFoxDependencies.live(api: HintFoxHarness().apiClient)
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(ChatHintFoxContract.voiceLanguage(selected: deps.conversationLanguage()), "ru",
+                       "no choice → ru, whatever the UI language")
+        SessionStore.shared.language = "es"
+        XCTAssertEqual(ChatHintFoxContract.voiceLanguage(selected: deps.conversationLanguage()), "es")
+        SessionStore.shared.language = "ru"
+        XCTAssertEqual(ChatHintFoxContract.voiceLanguage(selected: deps.conversationLanguage()), "ru")
+        // The inline voice never derives the spoken language from the bundle localization.
+        let inline = try String(contentsOfFile: sourcePath("TalkHint/Chat/ChatHintFoxInline.swift"), encoding: .utf8)
+        XCTAssertTrue(inline.contains("voiceLanguage: ChatHintFoxContract.voiceLanguage(selected: deps.conversationLanguage())"))
+    }
+
+    /// 022 cabin facts: one voice-chat session with system voice processing; no unsupported
+    /// Realtime knobs (noise reduction / turn detection) are sent by the client; pauses are
+    /// not a client stop reason.
+    func testCabinAudioFactsAndNoUnsupportedRealtimeFields() throws {
+        let audio = try String(contentsOfFile: sourcePath("TalkHint/Chat/ChatHintFoxAudio.swift"), encoding: .utf8)
+        XCTAssertTrue(audio.contains("setCategory(.playAndRecord, mode: .voiceChat, options: options)"))
+        XCTAssertTrue(audio.contains("setVoiceProcessingEnabled(true)"))
+        XCTAssertTrue(audio.contains(".allowBluetoothHFP") && audio.contains(".defaultToSpeaker"))
+        for file in ["ChatHintFoxAPI.swift", "ChatHintFoxSession.swift", "ChatHintFoxSocket.swift", "ChatHintFoxAudio.swift"] {
+            let source = try String(contentsOfFile: sourcePath("TalkHint/Chat/\(file)"), encoding: .utf8)
+            for field in ["near_field", "far_field", "noise_reduction", "semantic_vad", "turn_detection", "eagerness"] {
+                XCTAssertFalse(source.contains(field), "\(file) must not send \(field)")
+            }
+            XCTAssertFalse(source.contains("silence_limit"), "\(file): an owner pause is never a client stop")
+        }
     }
 
     func testReadyValidationAndSessionIdentity() async throws {

@@ -181,7 +181,7 @@ final class ChatHintFoxPilotTests: XCTestCase {
         let (prepare, body) = try prepareRequest(harness)
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "X-TalkHint-Voice-Revision"), "9")
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "Authorization"), "Bearer \(HintFoxFixture.bearer)")
-        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language"],
+        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language", "voiceLanguage"],
                        "strict body: no consent/ownerPilot/environment/model/voice/budget")
         XCTAssertEqual(ChatHintFoxStrict.int(body["contractVersion"]), 2)
         XCTAssertEqual(harness.log.all.prefix(3).map { $0 }, ["permission",
@@ -215,7 +215,7 @@ final class ChatHintFoxPilotTests: XCTestCase {
         let (prepare, body) = try prepareRequest(harness)
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "X-TalkHint-Voice-Revision"), "8")
         XCTAssertEqual(ChatHintFoxStrict.int(body["contractVersion"]), 1)
-        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language"])
+        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language", "voiceLanguage"])
         socket.open()
         XCTAssertEqual(ChatHintFoxStrict.int(socket.sent[0]["contractVersion"]), 1)
         // A 009 Dev server adds consistent identity to ready; the 008 shape without it also works.

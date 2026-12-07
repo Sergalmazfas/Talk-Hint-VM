@@ -283,6 +283,8 @@ final class HintFoxHarness {
     var firstFrameTimeout = 100.0
     var audioStartError: ChatHintFoxError?
     var autoCaptureAfter: Double?
+    /// 022: chosen conversation language; nil = not chosen (never read from UserDefaults here).
+    var conversationLanguage: String?
     /// Isolated per run (not mirrored to the system log).
     let stageLog = ChatHintFoxStageLog(mirror: false)
 
@@ -318,7 +320,8 @@ final class HintFoxHarness {
             phoneBusy: { [unowned self] in self.phoneBusy },
             clock: { [unowned self] in self.now },
             openTimeoutSeconds: openTimeout, readyTimeoutSeconds: readyTimeout, meterIntervalSeconds: 0.01,
-            firstFrameTimeoutSeconds: firstFrameTimeout, stageLog: stageLog)
+            firstFrameTimeoutSeconds: firstFrameTimeout, stageLog: stageLog,
+            conversationLanguage: { [unowned self] in self.conversationLanguage })
     }
 
     func releasePermission(_ granted: Bool) {

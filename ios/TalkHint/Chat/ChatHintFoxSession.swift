@@ -17,6 +17,9 @@ struct ChatHintFoxDependencies {
     var firstFrameTimeoutSeconds: Double = 3
     /// 012: local technical stage log (no audio, captions or tokens).
     var stageLog: ChatHintFoxStageLog = .shared
+    /// 022: the owner's chosen conversation language (SessionStore, ru when not chosen) —
+    /// never the iPhone interface language. Read once per tap.
+    var conversationLanguage: @MainActor () -> String? = { SessionStore.shared.language }
 
     @MainActor
     static func live(api: APIClient) -> ChatHintFoxDependencies {

@@ -69,6 +69,7 @@ final class ChatHintFoxInlineVoice {
         let gen = generation
         let request = ChatHintFoxStartRequest(persona: .hintFox, conversationId: conversationId,
             language: ChatHintFoxContract.language(Bundle.main.preferredLocalizations.first ?? "en"),
+            voiceLanguage: ChatHintFoxContract.voiceLanguage(selected: deps.conversationLanguage()),
             clientRequestId: UUID(), generation: gen, contract: contract)
         // Late prepare/ready of an older attempt: its generation is stale, so it can neither
         // open the microphone nor replace this session (ChatHintFoxSession.live).

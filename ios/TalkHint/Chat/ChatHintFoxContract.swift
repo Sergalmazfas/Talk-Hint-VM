@@ -50,6 +50,11 @@ enum ChatHintFoxContract {
         let code = preferred.components(separatedBy: "-")[0].lowercased()
         return ["ru", "en", "es"].contains(code) ? code : "en"
     }
+    /// 022: spoken language for the voice session — from the chosen conversation language
+    /// only (like 011 dictation); nil/empty/unknown → ru. The UI language is not an input.
+    static func voiceLanguage(selected: String?) -> String {
+        ChatDictationLanguage.code(selected: selected)
+    }
 }
 
 /// 009: exactly two allowed contracts. Everything a session sends or checks
@@ -176,7 +181,11 @@ extension ChatCapabilities.HintFoxVoice {
 struct ChatHintFoxStartRequest: Equatable {
     let persona: ChatVoicePersona
     let conversationId: String
+    /// Legacy field (UI language), kept for compatibility; the server no longer treats it
+    /// as the spoken language.
     let language: String
+    /// 022: spoken conversation language ru|en|es, frozen at tap time.
+    var voiceLanguage: String = "ru"
     let clientRequestId: UUID
     let generation: Int
     /// 009: frozen at tap time, before the first await. Header, body, start and

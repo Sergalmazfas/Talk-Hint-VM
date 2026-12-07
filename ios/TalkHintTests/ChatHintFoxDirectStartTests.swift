@@ -102,7 +102,7 @@ final class ChatHintFoxDirectStartTests: XCTestCase {
         let prepare = try XCTUnwrap(harness.server.requests.first { $0.url?.path.hasSuffix("/hintfox/sessions") == true })
         XCTAssertEqual(prepare.value(forHTTPHeaderField: "X-TalkHint-Voice-Revision"), "9")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(prepare.httpBody)) as? [String: Any])
-        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language"], "consent is never sent")
+        XCTAssertEqual(Set(body.keys), ["clientRequestId", "contractVersion", "language", "voiceLanguage"], "consent is never sent")
         XCTAssertEqual(ChatHintFoxStrict.int(body["contractVersion"]), 2)
         // A small status line while connecting; the chat stays visible.
         XCTAssertEqual(chat.statusTextForTests, text("connecting"))

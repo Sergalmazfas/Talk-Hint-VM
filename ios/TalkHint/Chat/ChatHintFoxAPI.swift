@@ -71,7 +71,8 @@ struct ChatHintFoxHTTP {
     static func prepareBody(_ request: ChatHintFoxStartRequest) -> [String: Any] {
         ["clientRequestId": request.clientRequestId.uuidString.lowercased(),
          "contractVersion": request.contract.contractVersion,
-         "language": request.language]
+         "language": request.language,
+         "voiceLanguage": request.voiceLanguage]
     }
 
     /// `X-TalkHint-Voice-Revision`: 9 for production, 8 for Dev — same snapshot as the body.

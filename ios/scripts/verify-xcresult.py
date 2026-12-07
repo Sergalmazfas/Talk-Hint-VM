@@ -279,6 +279,10 @@ REQUIRED_TESTS = {
         "testUnsupportedCapabilityTapMakesNoRequestsCaptureOrPermissionPrompt",
         "testAgataPersonaKeepsItsOwnPathAndNeverTouchesHintFox",
         "testFixtureSessionPrepareSocketStartReadyThenPCM",
+        # 022: spoken language from the conversation choice, not the UI.
+        "testVoiceLanguageComesFromConversationChoiceNotInterface",
+        "testLiveDependenciesReadSavedConversationLanguageNotUI",
+        "testCabinAudioFactsAndNoUnsupportedRealtimeFields",
         "testReadyValidationAndSessionIdentity",
         "testResamplerProducesFinite24kFramesFromDeviceRates",
         "testStopOrPersonaChangeAtEachAwaitPreventsLaterWork",
