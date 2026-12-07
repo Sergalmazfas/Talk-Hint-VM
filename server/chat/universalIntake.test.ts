@@ -18,9 +18,10 @@ const turns = () => [{ role: "user", text: shortTaskCases[0].user }];
 describe("Approved universal task intake, offline", () => {
   it("shares behaviour without importing a profession/item checklist", () => {
     expect(CONCISE_CHAT_INSTRUCTIONS).toContain(UNIVERSAL_KATYA_INTAKE);
-    expect(PROMPT).toContain(UNIVERSAL_KATYA_INTAKE);
+    expect(PROMPT).not.toContain(UNIVERSAL_KATYA_INTAKE);
+    expect(PROMPT).not.toContain(KATYA_SPEECH_GUIDANCE);
     expect(PROMPT).toContain("Do not delegate");
-    expect(PROMPT).toContain("NO tools or bridge");
+    expect(PROMPT).toContain("NO tools");
     expect(UNIVERSAL_KATYA_INTAKE).toContain("ОДИН РАЗ");
     expect(UNIVERSAL_KATYA_INTAKE).toContain("где её найти");
     expect(UNIVERSAL_KATYA_INTAKE).toContain("не более трёх");
