@@ -17,6 +17,7 @@ const frame = z.discriminatedUnion("type", [
   z.object({ type: z.literal("audio.append"), seq: z.number().int().min(0), audio: z.string().max(1280) }).strict(),
   z.object({ type: z.literal("stop"), reason: z.enum(["user", "background", "audio_interruption", "persona_changed"]) }).strict(),
   z.object({ type: z.literal("interrupt") }).strict(),
+  z.object({ type: z.literal("ready.ack"), sessionId: z.string().uuid() }).strict(),
   z.object({ type: z.literal("ping"), id: z.string().uuid() }).strict(),
 ]);
 
@@ -25,12 +26,19 @@ export class HintFoxSession {
   private ai?: LivePeer;
   private starting = false;
   private ready = false;
+  private clientReady = false;
+  private pendingAudio: Array<{ bytes: Buffer; epoch: number }> = [];
+  private pendingBytes = 0;
+  private startupDroppedBytes = 0;
+  private wireSeq = 0;
+  private wireCounts: Record<string, number> = {};
+  private tailEpoch: number | undefined;
+  private lastProviderVoice = 0;
   private closing?: Promise<void>;
   private inputSeq = 0;
   private outputSeq = 0;
   private seconds: number | null = null;
   private lastVoice = Date.now();
-  private lastOutputVoice = 0;
   private epoch = 0;
   private begun = Date.now();
   private segments: Partial<Record<"user" | "assistant", Segment>> = {};
@@ -42,8 +50,47 @@ export class HintFoxSession {
   constructor(readonly row: any, private ws: WebSocket, private store: HintFoxStore,
     private factory: LiveFactory = (c, receive) => new LiveTransport(c, receive),
     private authorize: () => Promise<void> = async () => {}) {}
-  private send(e: object) {
-    if (this.ws.readyState === 1) this.ws.send(JSON.stringify(e));
+  private send(e: { type?: string; seq?: number; epoch?: number; [key: string]: unknown }) {
+    if (this.ws.readyState !== 1) return;
+    const order = this.wireSeq++;
+    const key = e.type === "audio.delta" ? `audio.delta:${e.epoch}` : e.type ?? "unknown";
+    const count = this.wireCounts[key] = (this.wireCounts[key] ?? 0) + 1;
+    // First frame of each kind, every reset/ready/saved; never text, audio or headers.
+    if (count === 1 || ["ready", "playback.reset", "message.saved"].includes(e.type ?? ""))
+      hintFoxDiagnostic({ event: "wire_out", sessionId: this.row.id, frameType: e.type,
+        wireOrder: order, seq: e.seq, epoch: e.epoch, readySeen: this.ready, clientReady: this.clientReady });
+    this.ws.send(JSON.stringify(e));
+  }
+  private acknowledgeReady(source: "explicit" | "first_input") {
+    if (this.clientReady) return;
+    this.clientReady = true; this.stage("client_ready");
+    hintFoxDiagnostic({ event: "client_ready", sessionId: this.row.id, readySeen: this.ready,
+      clientReady: true, ackSource: source, bufferedBytes: this.pendingBytes });
+    const pending = this.pendingAudio; this.pendingAudio = []; this.pendingBytes = 0;
+    for (const p of pending) this.output(p.bytes, p.epoch);
+  }
+  private output(bytes: Buffer, epoch: number) {
+    if (!this.ready || !this.clientReady) {
+      // Bounded RAM only. Overflow drops oldest startup PCM, never closes live voice.
+      this.startupDroppedBytes += Math.max(0, bytes.length - 24000);
+      bytes = bytes.subarray(Math.max(0, bytes.length - 24000));
+      while (this.pendingAudio.length && this.pendingBytes + bytes.length > 24000) {
+        const dropped = this.pendingAudio.shift()!.bytes.length;
+        this.pendingBytes -= dropped; this.startupDroppedBytes += dropped;
+      }
+      this.pendingAudio.push({ bytes, epoch }); this.pendingBytes += bytes.length;
+      if (this.stageTimes.startup_audio_buffered === undefined) {
+        this.stage("startup_audio_buffered");
+        hintFoxDiagnostic({ event: "startup_audio_buffered", sessionId: this.row.id,
+          readySeen: this.ready, clientReady: this.clientReady, epoch, bufferedBytes: this.pendingBytes });
+      }
+      return;
+    }
+    if (this.ws.bufferedAmount + Math.ceil(bytes.length * 4 / 3) > 32000)
+      throw new ChatError("LIVE_BACKPRESSURE", 503);
+    for (let i = 0; i < bytes.length; i += 960)
+      this.send({ type: "audio.delta", seq: this.outputSeq++, epoch,
+        audio: bytes.subarray(i, i + 960).toString("base64") });
   }
   private stage(name: string) { this.stageTimes[name] ??= Math.round(performance.now()); }
   private diagnostic(event: string, detail: { code?: string; closeCode?: number; reason?: string;
@@ -85,20 +132,30 @@ export class HintFoxSession {
       return;
     }
     if (!this.ready) throw new ChatError("LIVE_NOT_READY", 409);
+    if (e.type === "ready.ack") {
+      if (e.sessionId !== this.row.id) throw new ChatError("INVALID_REQUEST", 400);
+      this.acknowledgeReady("explicit"); return;
+    }
     if (e.type === "interrupt") {
-      // Flush queued audio without reopening the connection where there is no
-      // active voiced output. Live currently exposes no verified response IDs /
-      // cancel acknowledgement: an overlapping old tail cannot be safely relabelled.
+      // Flush playback without reopening the paid connection. Native Live has no
+      // verified response IDs / cancel acknowledgement in our current contract.
       if (this.segments.assistant) this.segments.assistant.interrupted = true;
+      this.pendingAudio = []; this.pendingBytes = 0;
+      // No native response.cancel contract. Keep continuous old output in its old
+      // epoch until an observed 250 ms voiced-output gap, so the phone discards the tail.
+      // This is a gap heuristic, not a provider cancellation acknowledgement.
+      this.tailEpoch ??= this.epoch;
       this.send({ type: "playback.reset", epoch: ++this.epoch });
-      if (Date.now() - this.lastOutputVoice < 250) void this.fail("INTERRUPTED_RESTART_REQUIRED");
-      else this.send({ type: "state", state: "listening" });
+      this.send({ type: "state", state: "listening" });
       return;
     }
     if (e.seq !== this.inputSeq++) throw new ChatError("INVALID_SEQUENCE", 400);
     const bytes = pcm(e.audio);
     // Prevent accelerated audio uploads from escaping the reserved wall duration.
     if (this.inputSeq * 20 > Date.now() - this.begun + 1000) throw new ChatError("INPUT_TOO_FAST", 400);
+    // Existing 008–022 clients start capture only after handling ready: a valid
+    // first append is an implicit acknowledgement; no client upgrade deadlock.
+    this.acknowledgeReady("first_input");
     if (voiced(bytes)) this.lastVoice = Date.now();
     const firstInput = this.stageTimes.input_received === undefined;
     this.stage("input_received");
@@ -129,6 +186,7 @@ export class HintFoxSession {
     this.send({ type: "ready", sessionId: this.row.id, model: MODEL, voice: VOICE,
       contractVersion, environment: contractVersion === 2 ? "production" : "development",
       ownerPilot: contractVersion === 2,
+      readyAckSupported: true,
       inputSampleRateHz: 24000, outputSampleRateHz: 24000,
       contextTruncated: context.historyMayBeTruncated || context.profileMayBeTruncated });
     const check = async () => {
@@ -172,11 +230,12 @@ export class HintFoxSession {
     try {
       if (e.type === "session.output_audio.delta") {
         const bytes = pcm(e.delta, 65536);
-        if (this.ws.bufferedAmount + Math.ceil(bytes.length * 4 / 3) > 32000) throw new ChatError("LIVE_BACKPRESSURE", 503);
-        if (voiced(bytes)) { this.lastOutputVoice = Date.now(); this.stage("first_nonzero_output"); }
-        for (let i = 0; i < bytes.length; i += 960)
-          this.send({ type: "audio.delta", seq: this.outputSeq++, epoch: this.epoch,
-            audio: bytes.subarray(i, i + 960).toString("base64") });
+        if (voiced(bytes)) {
+          if (Date.now() - this.lastProviderVoice >= 250) this.tailEpoch = undefined;
+          this.lastProviderVoice = Date.now();
+          this.stage("first_nonzero_output");
+        }
+        this.output(bytes, this.tailEpoch ?? this.epoch);
       } else if (e.type === "session.input_transcript.delta" || e.type === "session.output_transcript.delta") {
         if (typeof e.delta !== "string") throw new ChatError("LIVE_INVALID_TRANSCRIPT", 502);
         this.caption(e.type === "session.input_transcript.delta" ? "user" : "assistant", e);
@@ -236,6 +295,9 @@ export class HintFoxSession {
   private async finish(reason: string) {
     for (const t of this.timers) clearTimeout(t);
     this.ready = false;
+    if (this.startupDroppedBytes) hintFoxDiagnostic({ event: "startup_audio_dropped", sessionId: this.row.id,
+      bufferedBytes: this.startupDroppedBytes });
+    this.pendingAudio = []; this.pendingBytes = 0;
     if (this.ai) await this.ai.close();
     this.flush("user"); this.flush("assistant"); await this.writes;
     if (this.historyFailed) reason = "HISTORY_UNAVAILABLE";

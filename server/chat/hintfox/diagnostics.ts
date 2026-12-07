@@ -11,7 +11,8 @@ export function safeProviderText(value: unknown): string | undefined {
     .replace(/[\r\n\t\x00-\x1f\x7f]/g, " ").slice(0, 1000);
 }
 const events = new Set(["ws_upgrade_accepted", "ws_upgrade_rejected", "ws_upgrade_failed",
-  "ready", "first_input", "client_close", "client_error", "provider_close", "provider_error", "session_error", "ended"]);
+  "ready", "first_input", "client_close", "client_error", "provider_close", "provider_error", "session_error", "ended",
+  "wire_out", "client_ready", "startup_audio_buffered", "startup_audio_dropped"]);
 const codes = new Set(["INVALID_REQUEST", "INVALID_AUDIO", "UNAUTHORIZED", "OWNER_ONLY", "TOKEN_EXPIRED_OR_USED",
   "HINTFOX_UNAVAILABLE", "HINTFOX_DISABLED", "NOT_CONFIGURED", "DEV_ONLY", "CLIENT_UPGRADE_REQUIRED",
   "START_TIMEOUT", "LIVE_START_UNKNOWN", "LIVE_NOT_READY", "INVALID_SEQUENCE", "INPUT_TOO_FAST",
@@ -29,6 +30,8 @@ export type HintFoxDiagnostic = {
   readySeen?: boolean; firstInputSeen?: boolean; closing?: boolean; wsOpen?: boolean;
   originPresent?: boolean; authorizationPresent?: boolean; voiceTokenPresent?: boolean;
   providerCode?: unknown; providerMessage?: unknown;
+  frameType?: string; wireOrder?: number; seq?: number; epoch?: number;
+  clientReady?: boolean; ackSource?: string; bufferedBytes?: number;
 };
 export function hintFoxDiagnostic(input: HintFoxDiagnostic) {
   if (!events.has(input.event)) return;
@@ -45,8 +48,16 @@ export function hintFoxDiagnostic(input: HintFoxDiagnostic) {
     if (typeof n === "number" && Number.isFinite(n) && n >= min && n <= max) out[key] = Math.round(n);
   }
   for (const key of ["readySeen", "firstInputSeen", "closing", "wsOpen",
-    "originPresent", "authorizationPresent", "voiceTokenPresent"] as const)
+    "originPresent", "authorizationPresent", "voiceTokenPresent", "clientReady"] as const)
     if (typeof input[key] === "boolean") out[key] = input[key]!;
+  if (input.event === "wire_out" && ["ready", "audio.delta", "playback.reset", "transcript.partial",
+    "message.saved", "state", "error", "ended", "pong"].includes(input.frameType ?? ""))
+    out.frameType = input.frameType!;
+  if (input.event === "client_ready" && ["explicit", "first_input"].includes(input.ackSource ?? ""))
+    out.ackSource = input.ackSource!;
+  for (const key of ["wireOrder", "seq", "epoch", "bufferedBytes"] as const)
+    if (typeof input[key] === "number" && Number.isSafeInteger(input[key]) && input[key]! >= 0 && input[key]! <= 1e9)
+      out[key] = input[key]!;
   if (input.event === "provider_error") {
     if (typeof input.providerCode === "string" && /^[a-z0-9_.-]{1,100}$/i.test(input.providerCode))
       out.providerCode = input.providerCode;

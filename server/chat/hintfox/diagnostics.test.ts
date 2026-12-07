@@ -24,4 +24,13 @@ describe("HintFox privacy-safe technical diagnostics", () => {
     vi.spyOn(console, "info").mockImplementation(() => { throw Error("sink failed"); });
     expect(() => hintFoxDiagnostic({ event: "ready" })).not.toThrow();
   });
+  it("logs only allowlisted wire types and bounded ordering metadata", () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    hintFoxDiagnostic({ event: "wire_out", frameType: "audio.delta", seq: 12, epoch: 2, wireOrder: 19,
+      clientReady: true, audio: "private-pcm", text: "private-speech" } as any);
+    expect(JSON.parse(log.mock.calls[0][1] as string)).toEqual({
+      event: "wire_out", frameType: "audio.delta", seq: 12, epoch: 2, wireOrder: 19, clientReady: true });
+    hintFoxDiagnostic({ event: "wire_out", frameType: "private-speech", seq: -1, epoch: Infinity });
+    expect(JSON.parse(log.mock.calls[1][1] as string)).toEqual({ event: "wire_out" });
+  });
 });

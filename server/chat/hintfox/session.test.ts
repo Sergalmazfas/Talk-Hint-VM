@@ -33,7 +33,10 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
   const session = new HintFoxSession(row, ws as any, store as any, factory);
   session.attach();
   return { ws, row, store, peer, factory, session, event: (e: any) => event(e),
-    resolve: () => connected(), start: async () => { ws.event({ type: "start", contractVersion: 1, sessionId: row.id }); await drain(); } };
+    resolve: () => connected(), start: async (ack = true) => {
+      ws.event({ type: "start", contractVersion: 1, sessionId: row.id }); await drain();
+      if (ack) ws.event({ type: "ready.ack", sessionId: row.id });
+    } };
 }
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -157,13 +160,84 @@ describe("HintFox full duplex server, synthetic sockets only", () => {
     expect(f.peer.close).not.toHaveBeenCalled();
     expect(f.factory).toHaveBeenCalledOnce(); await f.session.stop("test");
   });
-  it("does not mislabel active old speech as the next answer", async () => {
+  it("does not close on active interruption or relabel a continuous old tail", async () => {
     const f = setup(); await f.start();
     const audio = Buffer.alloc(960); for (let i = 0; i < 960; i += 2) audio.writeInt16LE(2000, i);
     f.event({ type: "session.output_audio.delta", delta: audio.toString("base64") });
     f.ws.event({ type: "interrupt" }); await drain();
-    expect(f.ws.sent).toContainEqual(expect.objectContaining({ code: "INTERRUPTED_RESTART_REQUIRED" }));
+    f.event({ type: "session.output_audio.delta", delta: audio.toString("base64") });
+    expect(f.ws.sent.filter(e => e.type === "audio.delta").at(-1).epoch).toBe(0);
+    expect(f.ws.sent.some(e => e.type === "error")).toBe(false);
+    expect(f.peer.close).not.toHaveBeenCalled();
+    // Native Live keeps emitting silent PCM, so a transport-packet gap is not
+    // a speech boundary. Silence must not keep the old tail locked forever.
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(100);
+      f.event({ type: "session.output_audio.delta", delta: Buffer.alloc(960).toString("base64") });
+    }
+    f.event({ type: "session.output_audio.delta", delta: audio.toString("base64") });
+    expect(f.ws.sent.filter(e => e.type === "audio.delta").at(-1).epoch).toBe(1);
     expect(f.factory).toHaveBeenCalledOnce();
+    await f.session.stop("test");
+  });
+  it.each(["explicit", "legacy"])("holds provider PCM during connect and ready until %s acknowledgement", async mode => {
+    const f = setup({ pending: true }); await f.start(false);
+    f.event({ type: "session.output_audio.delta", delta: Buffer.alloc(960).toString("base64") });
+    expect(f.ws.sent.some(e => e.type === "audio.delta")).toBe(false);
+    f.resolve(); await drain();
+    expect(f.ws.sent.some(e => e.type === "ready")).toBe(true);
+    expect(f.ws.sent.some(e => e.type === "audio.delta")).toBe(false);
+    if (mode === "explicit") f.ws.event({ type: "ready.ack", sessionId: f.row.id });
+    else f.ws.event({ type: "audio.append", seq: 0, audio: Buffer.alloc(960).toString("base64") });
+    expect(f.ws.sent.filter(e => e.type === "audio.delta")).toHaveLength(1);
+    expect(f.ws.sent.findIndex(e => e.type === "ready")).toBeLessThan(f.ws.sent.findIndex(e => e.type === "audio.delta"));
+    await f.session.stop("test");
+  });
+  it("bounds pre-ready audio, rejects another session ack, and never flushes after stop", async () => {
+    const f = setup({ pending: true }); await f.start(false);
+    for (let i = 0; i < 20; i++)
+      f.event({ type: "session.output_audio.delta", delta: Buffer.alloc(64000).toString("base64") });
+    expect((f.session as any).pendingBytes).toBeLessThanOrEqual(24000);
+    expect(f.peer.close).not.toHaveBeenCalled();
+    await f.session.stop("user"); f.resolve(); await drain();
+    expect(f.ws.sent.some(e => e.type === "audio.delta")).toBe(false);
+    const other = setup(); await other.start(false);
+    other.ws.event({ type: "ready.ack", sessionId: randomUUID() }); await drain();
+    expect(other.ws.sent.some(e => e.code === "INVALID_REQUEST")).toBe(true);
+  });
+  it("buffers while active write is pending, and duplicate ready ack never replays audio", async () => {
+    const f = setup(); let activate!: () => void;
+    f.store.active.mockImplementationOnce(() => new Promise<void>(resolve => { activate = resolve; }));
+    await f.start(false);
+    f.event({ type: "session.output_audio.delta", delta: Buffer.alloc(960).toString("base64") });
+    expect(f.ws.sent).toHaveLength(0);
+    activate(); await drain();
+    expect(f.ws.sent.map(e => e.type)).toEqual(["ready"]);
+    f.ws.event({ type: "ready.ack", sessionId: f.row.id });
+    f.ws.event({ type: "ready.ack", sessionId: f.row.id });
+    expect(f.ws.sent.filter(e => e.type === "audio.delta")).toHaveLength(1);
+    await f.session.stop("test");
+  });
+  it("keeps ten consecutive synthetic conversations alive through repeated interrupts and saves both roles", async () => {
+    for (let n = 0; n < 10; n++) {
+      const f = setup(); await f.start();
+      const audio = Buffer.alloc(960, 15).toString("base64");
+      for (let turn = 0; turn < 3; turn++) {
+        f.event({ type: "session.output_audio.delta", delta: audio });
+        f.ws.event({ type: "interrupt" });
+        f.event({ type: "session.output_audio.delta", delta: audio }); // stale epoch
+        await vi.advanceTimersByTimeAsync(251);
+        f.event({ type: "session.input_transcript.delta", delta: "Подожди." });
+        f.event({ type: "session.output_transcript.delta", delta: "Слушаю." });
+        f.event({ type: "session.output_audio.delta", delta: audio });
+      }
+      expect(f.peer.close).not.toHaveBeenCalled();
+      expect(f.ws.sent.some(e => e.type === "error")).toBe(false);
+      expect(f.ws.sent.filter(e => e.type === "playback.reset").map(e => e.epoch)).toEqual([1, 2, 3]);
+      await f.session.stop("user");
+      expect(f.store.saveMessage).toHaveBeenCalled();
+      expect(f.ws.sent.filter(e => e.type === "message.saved").map(e => e.role).sort()).toEqual(["assistant", "user"]);
+    }
   });
   it("persists captions once, without a second text model request", async () => {
     const f = setup(); await f.start();
