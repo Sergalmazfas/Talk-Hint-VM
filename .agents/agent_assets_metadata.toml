@@ -6445,3 +6445,17 @@ mtime_ms = 1796634646178
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/f6427f49-1e25-4045-b5a6-423a1851b2bf/39ed9cf1-5ead-4547-9bda-d97f785fcee6"
 storage_version_token = "1796634670505281"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "lePR4vQM9pLetLDsnlwJU"
+uri = "file://generated-artifacts/assistants-step4-05f3b40d.zip"
+type = "unspecified"
+title = "Шаг4: документы за HintFox — ZIP изменений"
+description = "Код05f3b40d, diff,432PASS/49SKIP,3/3 native-голосом, все попытки$0.225772/$3. Синтетические PDF/Excel/фото и квитанции. Без Publish."
+logical_id = "6bfd2066-0245-4c48-829b-a14938ddb492"
+content_hash = "sha256:fcb95329ad7db8330db9b0b9e3f18096b0aa416ac77f65f74db6ef8a0a2d6986"
+size = 497658
+mtime_ms = 1796637533941
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/6bfd2066-0245-4c48-829b-a14938ddb492/d6fad0d0-2ae3-4788-a895-4f2f2cbaf85d"
+storage_version_token = "1796637542568396"
+content_type = "application/octet-stream"

@@ -103,6 +103,12 @@ SKIP — штатные старые opt-in интеграции, не скры�
 
 ## Проверки/поставка
 
+Код: [`05f3b40ddd4454c5ce4b17fd1e92a9ac64f586f0`](https://github.com/Sergalmazfas/Talk-Hint-VM/commit/05f3b40ddd4454c5ce4b17fd1e92a9ac64f586f0).
+[Diff относительно648b37eb](https://github.com/Sergalmazfas/Talk-Hint-VM/compare/648b37eb1852af4fbce70e2da02173f7f17aa20f...05f3b40ddd4454c5ce4b17fd1e92a9ac64f586f0).
+ZIP `assistants-step4-05f3b40d.zip` передан отдельной карточкой Library;
+manifest содержит полный source SHA, основу, тесты и совокупный расход.
+Поздний коммит аннотаций/реестра ZIP не меняет код.
+
 Тесты: приватность владельца/разговора в реальной Dev-PG с rollback без DDL;
 hide во время чтения, ведущие нули, безопасный Excel, null/неясность,
 settle неизвестного расхода без retry, сохранение медиа-гейта Агаты,
@@ -114,6 +120,9 @@ PDF/PNG/XLSX и JSON обеих голосовых попыток. Секрет�
 владельца/production-логов в ZIP нет. Сгенерированное ignored, не в Git.
 Runtime Dev перезапускается после финального кода, auth не обходится.
 Publish/production/Secrets не меняются. Следующий шаг5 не запускается.
+Dev перезапущен один раз после итогового кода: порт5000, schemaOK,
+без стартовой ошибки; публичная landing-проверка/скриншот PASS.
+Приватный экран чата в браузере/iPhone не проверялся, auth не снималась.
 
 ## Телефон
 
