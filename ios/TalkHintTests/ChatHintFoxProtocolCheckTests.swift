@@ -9,6 +9,8 @@ final class ChatHintFoxProtocolCheckTests: XCTestCase {
         let voice: ChatHintFoxInlineVoice
         var statuses: [String?] = []
         var ended: [ChatHintFoxError?] = []
+        var partials: [(String, String)] = []
+        var saved: [ChatHintFoxSavedLine] = []
         init(_ voice: ChatHintFoxInlineVoice) { self.voice = voice }
     }
 
@@ -53,6 +55,8 @@ final class ChatHintFoxProtocolCheckTests: XCTestCase {
         let box = Box(ChatHintFoxInlineVoice(deps: harness.deps))
         box.voice.onStatus = { box.statuses.append($0) }
         box.voice.onEnded = { box.ended.append($0) }
+        box.voice.onPartial = { _, role, text in box.partials.append((role, text)) }
+        box.voice.onSaved = { line, _ in box.saved.append(line) }
         box.voice.tap(conversationId: HintFoxFixture.conversation, contract: contract, valid: { true })
         await settle(until: { !harness.sockets.isEmpty || !box.ended.isEmpty })
         let socket = try XCTUnwrap(harness.sockets.last, "\(box.statuses) \(harness.server.keys)")
@@ -186,9 +190,13 @@ final class ChatHintFoxProtocolCheckTests: XCTestCase {
         await HintFoxHarness.settle()
     }
 
-    func testEveryRejectedFrameRecordsTypeAndCheck() async throws {
+    /// 023: every rejected server frame is logged with its rule (code, check, type, seq, epoch,
+    /// local ready) and SKIPPED: no stop, no alert, the socket stays open and the next valid
+    /// frame is accepted. Foreign ready never opens the microphone.
+    func testEveryRejectedFrameIsLoggedSkippedAndNextValidFrameAccepted() async throws {
         let wrongSession = "11111111-2222-4333-8444-555555555555"
         let prod = HintFoxFixture.productionReady()
+        let segment = "22222222-3333-4444-8555-666666666666"
         // (frames sent after open, expected check, expected code)
         let cases: [(String, [Any], String, String)] = [
             ("ownerPilot false", [Self.with(prod, ["ownerPilot": false])], "ready.ownerPilot", "LIVE_PROTOCOL_ERROR"),
@@ -200,14 +208,21 @@ final class ChatHintFoxProtocolCheckTests: XCTestCase {
             ("inputRate", [Self.with(prod, ["inputSampleRateHz": 16000])], "ready.inputRate", "LIVE_PROTOCOL_ERROR"),
             ("outputRate", [Self.with(prod, ["outputSampleRateHz": 16000])], "ready.outputRate", "LIVE_PROTOCOL_ERROR"),
             ("duplicate", [prod, prod], "ready.duplicate", "LIVE_PROTOCOL_ERROR"),
-            ("delta before ready", [delta(0)], "delta.beforeReady", "LIVE_PROTOCOL_ERROR"),
             ("delta epoch ahead", [prod, delta(0, epoch: 3)], "delta.epoch", "LIVE_PROTOCOL_ERROR"),
+            ("delta no audio", [prod, ["type": "audio.delta", "seq": 0, "epoch": 0]], "delta.fields", "LIVE_PROTOCOL_ERROR"),
+            ("delta bad audio", [prod, ["type": "audio.delta", "seq": 0, "epoch": 0, "audio": "%%%"]],
+             "delta.audio", "INVALID_AUDIO"),
             ("reset same epoch", [prod, ["type": "playback.reset", "epoch": 0]], "reset.epoch", "LIVE_PROTOCOL_ERROR"),
             ("ended other session", [prod, ["type": "ended", "sessionId": wrongSession, "reason": "user"]],
              "ended.sessionId", "LIVE_PROTOCOL_ERROR"),
             ("not json", ["{not json"], "frame.json", "LIVE_PROTOCOL_ERROR"),
             ("no type", [["sessionId": HintFoxFixture.session]], "frame.json", "LIVE_PROTOCOL_ERROR"),
+            ("bad ping", [prod, ["type": "ping", "id": "x"]], "ping.id", "LIVE_PROTOCOL_ERROR"),
             ("repeated seq", [prod, delta(0), delta(0)], "delta.seq", "INVALID_SEQUENCE"),
+            ("bad partial", [prod, ["type": "transcript.partial", "segmentId": "x", "role": "user", "text": "a"]],
+             "partial.fields", "LIVE_INVALID_TRANSCRIPT"),
+            ("bad saved", [prod, ["type": "message.saved", "segmentId": segment, "role": "user", "text": "a"]],
+             "saved.fields", "LIVE_INVALID_TRANSCRIPT"),
         ]
         for (name, frames, check, code) in cases {
             let harness = HintFoxHarness()
@@ -216,30 +231,239 @@ final class ChatHintFoxProtocolCheckTests: XCTestCase {
                 if let text = frame as? String { socket.onText?(text) }
                 else if let object = frame as? [String: Any] { socket.server(object) }
             }
-            XCTAssertEqual(box.ended.count, 1, name)
-            let error = try XCTUnwrap(box.ended.first ?? nil, name)
-            XCTAssertEqual(error, .protocolViolation(code, check: check), name)
-            XCTAssertEqual(box.statuses.last ?? nil, ChatHintFoxText.ended(error), name)
-            XCTAssertTrue((box.statuses.last ?? nil)?.hasSuffix("\(code) / \(check)") == true, "\(name): \(box.statuses)")
+            XCTAssertTrue(box.ended.isEmpty, "\(name): \(box.statuses)")
+            XCTAssertFalse(socket.closed, name)
+            XCTAssertFalse(socket.types.contains("stop"), name)
             let violation = try XCTUnwrap(harness.stageLog.entries.first { $0.stage == "protocol.violation" }, name)
-            XCTAssertEqual(violation.detail, "code=\(code) check=\(check)", name)
-            let end = try XCTUnwrap(harness.stageLog.entries.last { $0.stage == "session.end" }, name)
-            XCTAssertTrue(end.detail.hasPrefix("code=\(code) check=\(check) "), "\(name): \(end.detail)")
+            XCTAssertTrue(violation.detail.hasPrefix("code=\(code) check=\(check) type="), "\(name): \(violation.detail)")
+            XCTAssertTrue(violation.detail.contains(" seq=") && violation.detail.contains(" epoch="), name)
+            XCTAssertTrue(violation.detail.contains(" ready="), name)
             if check.hasPrefix("ready.") {
                 if check != "ready.duplicate" {
                     XCTAssertTrue(harness.audios.isEmpty, "\(name): microphone never opens")
-                } else {
-                    XCTAssertTrue(harness.audios.allSatisfy(\.stopped), "\(name): microphone released")
+                    XCTAssertEqual(box.voice.session?.ready, false, name)
                 }
                 XCTAssertTrue(harness.stageLog.entries.contains { $0.stage == "ready.rejected" && $0.detail == "check=\(check)" },
                               name)
             }
+            // The next valid frames are accepted: ready (if still needed), then playable audio.
+            let session = try XCTUnwrap(box.voice.session, name)
+            if !session.ready { socket.server(prod) }
+            XCTAssertEqual(harness.audios.count, 1, "\(name): exactly one capture")
+            let audio = try XCTUnwrap(harness.audios.first, name)
+            XCTAssertTrue(audio.started && !audio.stopped, name)
+            let queuedBefore = audio.queuedMs
+            socket.server(delta(100, epoch: session.epoch))
+            XCTAssertEqual(audio.queuedMs, queuedBefore + 20, name)
+            socket.server(["type": "transcript.partial", "segmentId": segment, "role": "user", "text": "ok"])
+            XCTAssertEqual(box.partials.last?.1, "ok", name)
             // Never frame content, tokens or chat text in the log.
             XCTAssertFalse(harness.stageLog.report.contains(HintFoxFixture.ticket), name)
             XCTAssertFalse(harness.stageLog.report.contains(HintFoxFixture.bearer), name)
             XCTAssertFalse(harness.stageLog.report.contains(HintFoxFixture.session), name)
+            XCTAssertTrue(box.ended.isEmpty, name)
+            box.voice.stop(reason: "user")
+            XCTAssertTrue(audio.stopped, name)
             XCTAssertTrue(socket.closed, name)
             await HintFoxHarness.settle()
         }
+    }
+
+    /// 023: provider audio before ready (the 07.12 race) is buffered, played in order after a
+    /// valid ready; ready.ack goes out exactly once and only when the server announced it.
+    func testDeltaBeforeReadyIsBufferedThenPlaysAndReadyAckSentOnce() async throws {
+        let harness = HintFoxHarness()
+        let (box, socket) = try await tapToOpenSocket(harness)
+        socket.server(delta(0))
+        socket.server(delta(1))
+        XCTAssertTrue(box.ended.isEmpty, "\(box.statuses)")
+        XCTAssertTrue(harness.audios.isEmpty, "no capture before ready")
+        XCTAssertFalse(socket.closed)
+        XCTAssertEqual(box.voice.session?.pendingDeltaBytes, 2 * ChatHintFoxContract.frameBytes)
+        XCTAssertTrue(harness.stageLog.entries.contains {
+            $0.stage == "protocol.violation" && $0.detail.contains("check=delta.beforeReady") && $0.detail.hasSuffix("ready=false buffered")
+        })
+        var ready = HintFoxFixture.productionReady()
+        ready["readyAckSupported"] = true
+        socket.server(ready)
+        let audio = try XCTUnwrap(harness.audios.first)
+        XCTAssertTrue(audio.started)
+        XCTAssertEqual(audio.queuedMs, 40, "both early frames play after ready")
+        XCTAssertEqual(box.voice.session?.pendingDeltaBytes, 0)
+        let acks = socket.sent.filter { $0["type"] as? String == "ready.ack" }
+        XCTAssertEqual(acks.count, 1)
+        XCTAssertEqual(acks.first?["sessionId"] as? String, HintFoxFixture.session)
+        XCTAssertEqual(acks.first?.count, 2, "only type + sessionId")
+        XCTAssertEqual(Array(socket.types.prefix(2)), ["start", "ready.ack"])
+        audio.capture(HintFoxFixture.pcm(300), end: harness.now)
+        XCTAssertEqual(socket.sent.first { $0["type"] as? String == "audio.append" }?["seq"] as? Int, 0)
+        // A repeated valid ready: logged + ignored, no second ack, no second capture.
+        socket.server(ready)
+        XCTAssertEqual(socket.types.filter { $0 == "ready.ack" }.count, 1)
+        XCTAssertEqual(harness.audios.count, 1)
+        XCTAssertFalse(audio.stopped)
+        socket.server(delta(2))
+        XCTAssertEqual(audio.queuedMs, 60, "conversation continues")
+        XCTAssertTrue(box.ended.isEmpty)
+        box.voice.stop(reason: "user")
+        await HintFoxHarness.settle()
+    }
+
+    func testReadyAckOnlyForRealBooleanAnnouncement() async throws {
+        for flag in [nil, false, 1, "true"] as [Any?] {
+            let harness = HintFoxHarness()
+            let (box, socket) = try await tapToOpenSocket(harness)
+            var ready = HintFoxFixture.productionReady()
+            ready["readyAckSupported"] = flag
+            socket.server(ready)
+            XCTAssertEqual(harness.audios.count, 1, "\(String(describing: flag))")
+            XCTAssertFalse(socket.types.contains("ready.ack"), "\(String(describing: flag))")
+            box.voice.stop(reason: "user")
+            await HintFoxHarness.settle()
+        }
+    }
+
+    /// 023: at most 0.5 s (24 000 bytes) is held before ready; the oldest is dropped, never a stop.
+    /// Stop clears whatever is still waiting.
+    func testPreReadyBufferIsBoundedDropsOldestAndStopClearsIt() async throws {
+        let harness = HintFoxHarness()
+        let (box, socket) = try await tapToOpenSocket(harness)
+        for seq in 0..<30 { socket.server(delta(seq)) }
+        XCTAssertTrue(box.ended.isEmpty)
+        XCTAssertEqual(box.voice.session?.pendingDeltaBytes, ChatHintFoxContract.preReadyAudioLimitBytes)
+        XCTAssertEqual(box.voice.session?.pendingDeltaDropped, 5)
+        XCTAssertTrue(harness.stageLog.entries.contains {
+            $0.stage == "protocol.violation" && $0.detail.contains("check=delta.preReadyOverflow")
+        })
+        // A future epoch before ready is skipped and does not move the epoch.
+        socket.server(delta(30, epoch: 4))
+        XCTAssertEqual(box.voice.session?.epoch, 0)
+        socket.server(HintFoxFixture.productionReady())
+        let audio = try XCTUnwrap(harness.audios.first)
+        XCTAssertEqual(audio.queuedMs, 500, "exactly the newest 0.5 s")
+        XCTAssertTrue(box.ended.isEmpty)
+        box.voice.stop(reason: "user")
+        await HintFoxHarness.settle()
+
+        let second = HintFoxHarness()
+        let (box2, socket2) = try await tapToOpenSocket(second)
+        socket2.server(delta(0))
+        let session = try XCTUnwrap(box2.voice.session)
+        XCTAssertGreaterThan(session.pendingDeltaBytes, 0)
+        box2.voice.stop(reason: "user")
+        XCTAssertEqual(session.pendingDeltaBytes, 0, "stop drops waiting audio")
+        XCTAssertTrue(second.audios.isEmpty, "never captured")
+        await HintFoxHarness.settle()
+    }
+
+    /// 023: valid ready → interrupt → reset → new delta: ready, microphone and audio session stay.
+    /// Stale/repeated reset and a future epoch are logged and skipped without rollback.
+    func testResetAfterInterruptKeepsReadyAndMicrophone() async throws {
+        let harness = HintFoxHarness()
+        let (box, socket) = try await tapToOpenSocket(harness)
+        socket.server(HintFoxFixture.productionReady())
+        let audio = try XCTUnwrap(harness.audios.first)
+        let session = try XCTUnwrap(box.voice.session)
+        audio.capture(HintFoxFixture.pcm(300), end: harness.now)
+        socket.server(delta(0))
+        session.interrupt()
+        XCTAssertTrue(session.awaitingReset)
+        socket.server(["type": "playback.reset", "epoch": 1])
+        XCTAssertEqual(session.epoch, 1)
+        XCTAssertFalse(session.awaitingReset)
+        XCTAssertTrue(session.ready)
+        socket.server(["type": "playback.reset", "epoch": 1]) // repeated
+        socket.server(["type": "playback.reset", "epoch": 0]) // stale
+        XCTAssertEqual(session.epoch, 1, "no rollback")
+        socket.server(delta(1, epoch: 0)) // old epoch: accepted seq, never played
+        XCTAssertEqual(audio.queuedMs, 0)
+        socket.server(delta(2, epoch: 5)) // unknown future epoch: skipped
+        XCTAssertEqual(session.epoch, 1)
+        socket.server(delta(3, epoch: 1))
+        XCTAssertEqual(audio.queuedMs, 20)
+        XCTAssertTrue(session.ready)
+        XCTAssertTrue(audio.started && !audio.stopped)
+        XCTAssertEqual(harness.audios.count, 1)
+        audio.capture(HintFoxFixture.pcm(300), end: harness.now)
+        XCTAssertEqual(socket.types.filter { $0 == "audio.append" }.count, 2, "microphone still sends")
+        XCTAssertEqual(harness.stageLog.entries.filter { $0.stage == "protocol.violation" }.count, 3)
+        XCTAssertTrue(box.ended.isEmpty)
+        XCTAssertFalse(socket.closed)
+        box.voice.stop(reason: "user")
+        await HintFoxHarness.settle()
+    }
+
+    /// 023: partial/saved keep flowing after anomalies; an empty placeholder is never "saved".
+    /// Ten conversations in a row with barge-ins: both roles reach the history each time.
+    func testTenConversationsWithInterruptsAndAnomaliesSaveBothRoles() async throws {
+        for run in 0..<10 {
+            let harness = HintFoxHarness()
+            let (box, socket) = try await tapToOpenSocket(harness)
+            socket.server(delta(0)) // early audio, as in the 07.12 race
+            socket.server(HintFoxFixture.productionReady())
+            let audio = try XCTUnwrap(harness.audios.first, "run \(run)")
+            audio.capture(HintFoxFixture.pcm(300), end: harness.now)
+            socket.onText?("{garbage")
+            socket.server(delta(0)) // duplicate seq
+            box.voice.session?.interrupt()
+            socket.server(["type": "playback.reset", "epoch": 1])
+            socket.server(delta(1, epoch: 1))
+            XCTAssertEqual(audio.queuedMs, 20, "run \(run)")
+            let user = UUID().uuidString.lowercased(), assistant = UUID().uuidString.lowercased()
+            socket.server(["type": "transcript.partial", "segmentId": user, "role": "user", "text": "привет"])
+            socket.server(["type": "message.saved", "segmentId": user, "messageId": UUID().uuidString.lowercased(),
+                           "sequence": 2 * run, "role": "user", "text": "   ", "source": "hintfox_voice"])
+            XCTAssertTrue(box.saved.isEmpty, "run \(run): empty placeholder is not saved")
+            socket.server(["type": "message.saved", "segmentId": user, "messageId": UUID().uuidString.lowercased(),
+                           "sequence": 2 * run, "role": "user", "text": "привет", "source": "hintfox_voice"])
+            socket.server(["type": "message.saved", "segmentId": assistant, "messageId": UUID().uuidString.lowercased(),
+                           "sequence": 2 * run + 1, "role": "assistant", "text": "здравствуй", "source": "hintfox_voice"])
+            XCTAssertEqual(box.saved.map(\.role), ["user", "assistant"], "run \(run)")
+            XCTAssertTrue(box.ended.isEmpty, "run \(run): \(box.statuses)")
+            XCTAssertEqual(socket.types.filter { $0 == "start" }.count, 1)
+            socket.server(["type": "ended", "sessionId": HintFoxFixture.session, "reason": "user"])
+            XCTAssertEqual(box.ended.count, 1)
+            XCTAssertNil(box.ended.first ?? nil, "run \(run): server ended is a normal end")
+            XCTAssertTrue(audio.stopped)
+            XCTAssertEqual(harness.audios.count, 1, "capture/release once")
+            await HintFoxHarness.settle()
+        }
+    }
+
+    /// 023: a real transport failure still ends visibly; a stuck handshake still has a bounded
+    /// watchdog (no paid reconnect); denied microphone after ready still stops.
+    func testRealFailuresStillEndWithClearCode() async throws {
+        let dropped = HintFoxHarness()
+        let (box, socket) = try await tapToOpenSocket(dropped)
+        socket.server(HintFoxFixture.productionReady())
+        socket.onText?("{garbage")
+        socket.drop()
+        XCTAssertEqual(box.ended.count, 1)
+        XCTAssertEqual(box.ended.first ?? nil, .transportLost)
+        XCTAssertTrue(dropped.audios.allSatisfy(\.stopped))
+        await HintFoxHarness.settle()
+        XCTAssertEqual(dropped.sockets.count, 1, "no reconnect")
+
+        let stuck = HintFoxHarness()
+        stuck.readyTimeout = 0.3
+        let (box2, socket2) = try await tapToOpenSocket(stuck)
+        socket2.onText?("{garbage")
+        socket2.server(delta(0))
+        XCTAssertTrue(box2.ended.isEmpty)
+        await settle(until: { !box2.ended.isEmpty })
+        XCTAssertEqual(box2.ended.first ?? nil, .server("LIVE_NOT_READY"))
+        XCTAssertTrue(stuck.audios.isEmpty)
+        XCTAssertEqual(stuck.sockets.count, 1, "no reconnect")
+        XCTAssertNil(box2.voice.session)
+
+        let revoked = HintFoxHarness()
+        let (box3, socket3) = try await tapToOpenSocket(revoked)
+        socket3.server(HintFoxFixture.productionReady())
+        let audio = try XCTUnwrap(revoked.audios.first)
+        audio.onFailure?("MICROPHONE_DENIED")
+        XCTAssertEqual(box3.ended.first ?? nil, .audio("MICROPHONE_DENIED"))
+        XCTAssertTrue(audio.stopped)
+        XCTAssertTrue(socket3.closed)
+        await HintFoxHarness.settle()
     }
 }

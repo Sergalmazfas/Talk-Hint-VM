@@ -297,11 +297,17 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         for bad in [["sessionId": UUID().uuidString.lowercased()], ["model": "gpt-4o"], ["voice": "alloy"],
                     ["inputSampleRateHz": 16000]] as [[String: Any]] {
             let harness = HintFoxHarness()
+            harness.readyTimeout = 0.3
             let (box, socket) = try await startToSocket(harness)
             socket.open()
             var ready = HintFoxFixture.ready()
             bad.forEach { ready[$0.key] = $0.value }
             socket.server(ready)
+            XCTAssertTrue(harness.audios.isEmpty, "\(bad)")
+            // 023: skipped, not a stop; the handshake watchdog ends it with the rule named.
+            XCTAssertTrue(box.run.ended.isEmpty, "\(bad)")
+            let deadline = Date().addingTimeInterval(5)
+            while box.run.ended.isEmpty, Date() < deadline { await HintFoxHarness.settle(1) }
             XCTAssertTrue(harness.audios.isEmpty, "\(bad)")
             XCTAssertEqual(box.run.ended.count, 1)
             XCTAssertEqual(box.run.ended.first??.messageKey, "protocolError")
@@ -594,17 +600,23 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertTrue(audio.stopped)
         XCTAssertEqual(audio.buffer.capacity, 1_440_000)
         await HintFoxHarness.settle()
-        // Protocol violations stop visibly too.
-        for (frame, key) in [(delta(0), "protocolError"),                       // repeated seq
-                             (delta(9, epoch: 3), "protocolError"),             // epoch ahead
-                             (["type": "audio.delta", "seq": 9, "epoch": 0, "audio": Data(count: 3).base64EncodedString()],
-                              "protocolError")] as [([String: Any], String)] {
+        // 023: protocol anomalies are logged and skipped (no stop); the next valid delta plays.
+        for (frame, check) in [(delta(0), "delta.seq"),                          // repeated seq
+                               (delta(9, epoch: 3), "delta.epoch"),              // epoch ahead
+                               (["type": "audio.delta", "seq": 9, "epoch": 0, "audio": Data(count: 3).base64EncodedString()],
+                                "delta.audio")] as [([String: Any], String)] {
             let h = HintFoxHarness()
-            let (b, s, _) = try await startToReady(h)
+            let (b, s, a) = try await startToReady(h)
             s.server(delta(0))
             s.server(frame)
-            XCTAssertFalse(b.run.voice.isRunning, "\(frame)")
-            XCTAssertEqual(b.run.statuses.last ?? nil, text(key))
+            XCTAssertTrue(b.run.voice.isRunning, "\(check)")
+            XCTAssertTrue(h.stageLog.entries.contains { $0.stage == "protocol.violation" && $0.detail.contains("check=\(check) ") },
+                          check)
+            XCTAssertEqual(b.run.voice.session?.epoch, 0, check)
+            let before = a.queuedMs
+            s.server(delta(20))
+            XCTAssertEqual(a.queuedMs, before + 20, check)
+            b.run.voice.stop(reason: "user")
             await HintFoxHarness.settle()
         }
         // Real buffer bound: exactly 60 s fits, one more sample does not.
@@ -710,9 +722,14 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertEqual(audio.queuedMs, 20)
         XCTAssertTrue(box.run.voice.isRunning, "queued-only interrupt keeps the connection")
         XCTAssertFalse(socket.closed)
-        // A reset that does not advance the epoch is a protocol error.
+        // 023: a reset that does not advance the epoch is logged and skipped (no rollback, no stop).
         socket.server(["type": "playback.reset", "epoch": 1])
-        XCTAssertFalse(box.run.voice.isRunning)
+        XCTAssertTrue(box.run.voice.isRunning)
+        XCTAssertEqual(box.run.voice.session?.epoch, 1)
+        XCTAssertEqual(box.run.voice.session?.ready, true)
+        XCTAssertFalse(audio.stopped)
+        XCTAssertTrue(harness.stageLog.entries.contains { $0.stage == "protocol.violation" && $0.detail.contains("check=reset.epoch") })
+        box.run.voice.stop(reason: "user")
         await HintFoxHarness.settle()
     }
 
@@ -924,13 +941,18 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertEqual(live.map(\.status), ["voice_unsaved"])
         XCTAssertEqual(live.first.flatMap(ChatHintFoxTranscript.noteKey), "noteUnsaved")
         XCTAssertEqual(live.first?.sequence, 4)
-        // Malformed saved frame is rejected, not shown as saved.
+        // Malformed saved frame is rejected, not shown as saved. 023: logged and skipped —
+        // the voice keeps running and the next valid saved line is accepted.
         let h2 = HintFoxHarness()
         let (b2, s2, _) = try await startToReady(h2)
         s2.server(["type": "message.saved", "segmentId": segment, "messageId": "x", "sequence": 1, "role": "user",
                    "text": "t", "source": "hintfox_voice"])
         XCTAssertTrue(b2.run.saved.isEmpty)
-        XCTAssertFalse(b2.run.voice.isRunning)
+        XCTAssertTrue(b2.run.voice.isRunning)
+        s2.server(["type": "message.saved", "segmentId": segment, "messageId": UUID().uuidString.lowercased(),
+                   "sequence": 1, "role": "user", "text": "t", "source": "hintfox_voice"])
+        XCTAssertEqual(b2.run.saved.count, 1)
+        b2.run.voice.stop(reason: "user")
         await HintFoxHarness.settle()
     }
 

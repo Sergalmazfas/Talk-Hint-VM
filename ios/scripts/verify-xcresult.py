@@ -313,6 +313,21 @@ REQUIRED_TESTS = {
         "testPilotRefusalsAndAccessRevokedReleaseAudioWithoutPaidReconnect",
         "testAccessRevokedDisablesFoxInChatUntilCapabilitiesReload",
     ),
+    # 015/023: named frame checks; an anomalous WS frame is logged and skipped, never a stop.
+    "ChatHintFoxProtocolCheckTests": (
+        "testExactProductionReadyPassesMatches",
+        "testEachWrongReadyFieldNamesItsOwnCheck",
+        "testOnScreenCodeNamesTheCheck",
+        "testProductionReadyTextStartsMicrophoneAndAudioAppend",
+        "testInterruptResetThenAudioPlays",
+        "testEveryRejectedFrameIsLoggedSkippedAndNextValidFrameAccepted",
+        "testDeltaBeforeReadyIsBufferedThenPlaysAndReadyAckSentOnce",
+        "testReadyAckOnlyForRealBooleanAnnouncement",
+        "testPreReadyBufferIsBoundedDropsOldestAndStopClearsIt",
+        "testResetAfterInterruptKeepsReadyAndMicrophone",
+        "testTenConversationsWithInterruptsAndAnomaliesSaveBothRoles",
+        "testRealFailuresStillEndWithClearCode",
+    ),
     # 014: tap and talk — no spend dialog, shared monthly admission, money never stops a call.
     "ChatHintFoxDirectStartTests": (
         "testCapabilityAnnouncesDirectStartAndKeepsOwnerPilotGuard",

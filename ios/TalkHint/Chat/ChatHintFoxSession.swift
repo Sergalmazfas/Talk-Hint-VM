@@ -94,6 +94,14 @@ final class ChatHintFoxSession {
     private var maxSeconds = 300
     private var readyAtMs: Int64?
     private(set) var firstFrameAtMs: Int64?
+    /// 023: valid `audio.delta` frames that arrived before a valid `ready` (bounded RAM only).
+    private var pendingDeltas: [(seq: Int, epoch: Int, pcm: Data)] = []
+    private(set) var pendingDeltaBytes = 0
+    private(set) var pendingDeltaDropped = 0
+    /// 023: the last rejected `ready` rule, named when the handshake watchdog fires.
+    private var rejectedReadyCheck: String?
+    /// 023: number of skipped / handled anomalous frames (diagnostics only).
+    private(set) var anomalies = 0
     private var log: ChatHintFoxStageLog { deps.stageLog }
 
     init(request: ChatHintFoxStartRequest, deps: ChatHintFoxDependencies, isCurrent: @escaping () -> Bool) {
@@ -179,9 +187,16 @@ final class ChatHintFoxSession {
         // Version from the frozen snapshot: 1 for Dev, 2 for the production pilot.
         send(["type": "start", "contractVersion": request.contract.contractVersion, "sessionId": sessionId])
         log.record("ws.start.sent")
+        // 023: one bounded watchdog for a really stuck initial handshake. Started once here,
+        // never restarted by a reset or an anomalous frame; no automatic paid reconnect.
         schedule(after: deps.readyTimeoutSeconds) { [weak self] in
             guard let self, !self.ready else { return }
-            self.fail(.server("LIVE_NOT_READY"))
+            if let check = self.rejectedReadyCheck {
+                // Only an invalid ready (other session / contract) came: name its rule.
+                self.fail(.protocolViolation("LIVE_PROTOCOL_ERROR", check: check))
+            } else {
+                self.fail(.server("LIVE_NOT_READY"))
+            }
         }
     }
 
@@ -198,7 +213,7 @@ final class ChatHintFoxSession {
         guard text.utf8.count <= ChatHintFoxContract.maxTextFrameBytes,
               let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               let type = object["type"] as? String else {
-            violation(ChatHintFoxFrameCheck.frameJSON); return
+            anomaly(ChatHintFoxFrameCheck.frameJSON, type: "unknown"); return
         }
         switch type {
         case "ready": handleReady(object)
@@ -206,7 +221,7 @@ final class ChatHintFoxSession {
         case "playback.reset": handleReset(object)
         case "ping":
             guard let id = object["id"] as? String, ChatHintFoxContract.isUUID(id) else {
-                violation("ping.id"); return
+                anomaly("ping.id", type: type); return
             }
             send(["type": "pong", "id": id])
         case "state":
@@ -222,7 +237,8 @@ final class ChatHintFoxSession {
             if object["fatal"] as? Bool == false { return }
             fail(.server(code))
         case "ended":
-            if let check = ChatHintFoxFrameCheck.ended(object, sessionId: sessionId) { violation(check); return }
+            // 023: an `ended` naming another session is skipped; only this session's ends it.
+            if let check = ChatHintFoxFrameCheck.ended(object, sessionId: sessionId) { anomaly(check, type: type); return }
             stopReason = (object["reason"] as? String).flatMap { ChatHintFoxHTTP.validCode($0) ? $0 : nil }
             log.record("server.ended", "reason=\(stopReason ?? "none")")
             // 014: an unconfirmed usage receipt is the server's accounting estimate,
@@ -239,12 +255,20 @@ final class ChatHintFoxSession {
         // 015: the failing rule is named in the stage log and on screen.
         if let check = ChatHintFoxFrameCheck.ready(object, sessionId: sessionId, contract: request.contract,
                                                   alreadyReady: ready, opened: opened) {
+            // 023: an invalid or repeated ready is logged and skipped. It never enables capture
+            // and never closes a healthy transport; the next valid frame is still accepted.
             log.record("ready.rejected", "check=\(check)")
-            violation(check); return
+            if !ready { rejectedReadyCheck = check }
+            anomaly(check, type: "ready"); return
         }
         ready = true
         readyAtMs = deps.clock()
         log.record("ready.received")
+        // 023: acknowledged only to a server that announced it; nothing is awaited before capture.
+        if ChatHintFoxStrict.bool(object["readyAckSupported"]) == true, let sessionId {
+            send(["type": "ready.ack", "sessionId": sessionId])
+            log.record("ready.ack.sent")
+        }
         // 012: nothing is awaited between `ready` and capture — the microphone starts
         // synchronously here and every frame goes straight to audio.append.
         let permit = ChatHintFoxCapturePermit()
@@ -262,6 +286,8 @@ final class ChatHintFoxSession {
             fail((error as? ChatHintFoxError) ?? .audio("AUDIO_START_FAILED")); return
         }
         log.record("audio.started", "route=\(audio.route)")
+        drainPendingDeltas()
+        guard live else { return }
         schedule(after: deps.firstFrameTimeoutSeconds) { [weak self] in
             guard let self, self.ready, self.firstFrameAtMs == nil else { return }
             // The engine runs but the microphone gives nothing: stop visibly, never idle silently.
@@ -279,36 +305,92 @@ final class ChatHintFoxSession {
     }
 
     private func handleDelta(_ object: [String: Any]) {
-        guard ready else { violation("delta.beforeReady"); return }
-        guard let seq = object["seq"] as? Int, let epoch = object["epoch"] as? Int,
-              let base64 = object["audio"] as? String else {
-            violation("delta.fields"); return
+        let seq = object["seq"] as? Int, epoch = object["epoch"] as? Int
+        guard let seq, let epoch, let base64 = object["audio"] as? String else {
+            anomaly("delta.fields", type: "audio.delta", seq: seq, epoch: epoch); return
         }
-        guard seq > lastInSeq else { violation("delta.seq", code: "INVALID_SEQUENCE"); return }
+        // A duplicate / old seq never updates any state.
+        guard seq > lastInSeq else {
+            anomaly("delta.seq", code: "INVALID_SEQUENCE", type: "audio.delta", seq: seq, epoch: epoch); return
+        }
+        // Unknown future epoch: skipped; the epoch only moves on a valid playback.reset.
+        guard epoch <= self.epoch else { anomaly("delta.epoch", type: "audio.delta", seq: seq, epoch: epoch); return }
+        guard let pcm = ChatHintFoxPCM.decodeDelta(base64) else {
+            anomaly("delta.audio", code: "INVALID_AUDIO", type: "audio.delta", seq: seq, epoch: epoch); return
+        }
         lastInSeq = seq
-        guard epoch <= self.epoch else { violation("delta.epoch"); return }
-        guard let pcm = ChatHintFoxPCM.decodeDelta(base64) else { violation("delta.audio", code: "INVALID_AUDIO"); return }
+        guard ready else {
+            // 023: provider audio may arrive before ready (server race). Held in a bounded RAM
+            // buffer and played in order after a valid ready; never a stop.
+            bufferBeforeReady(seq: seq, epoch: epoch, pcm: pcm)
+            return
+        }
+        play(pcm, epoch: epoch)
+    }
+
+    private func play(_ pcm: Data, epoch: Int) {
         // Old-epoch audio after a reset, or anything after our interrupt before the reset: not played.
         guard epoch == self.epoch, !awaitingReset else { return }
         guard let audio, audio.enqueue(pcm) else {
-            // Overflow is a visible stop, never silent dropping.
+            // Overflow of the 60 s playback queue is a visible stop, never silent dropping.
             fail(.audio("PLAYBACK_OVERFLOW")); return
         }
     }
 
+    private func bufferBeforeReady(seq: Int, epoch: Int, pcm: Data) {
+        if pendingDeltas.isEmpty && pendingDeltaDropped == 0 {
+            anomaly("delta.beforeReady", type: "audio.delta", seq: seq, epoch: epoch, handled: true)
+        }
+        pendingDeltas.append((seq, epoch, pcm))
+        pendingDeltaBytes += pcm.count
+        var dropped = 0
+        while pendingDeltaBytes > ChatHintFoxContract.preReadyAudioLimitBytes, !pendingDeltas.isEmpty {
+            pendingDeltaBytes -= pendingDeltas.removeFirst().pcm.count // the oldest goes first
+            dropped += 1
+        }
+        guard dropped > 0 else { return }
+        if pendingDeltaDropped == 0 {
+            anomaly("delta.preReadyOverflow", type: "audio.delta", seq: seq, epoch: epoch, handled: true)
+        }
+        pendingDeltaDropped += dropped
+    }
+
+    /// After a valid ready: buffered frames in arrival (= seq) order, current epoch only.
+    private func drainPendingDeltas() {
+        guard !pendingDeltas.isEmpty || pendingDeltaDropped > 0 else { return }
+        let frames = pendingDeltas
+        log.record("delta.pending.drain",
+                   "count=\(frames.count) bytes=\(pendingDeltaBytes) dropped=\(pendingDeltaDropped)")
+        clearPendingDeltas()
+        for frame in frames {
+            guard live else { return }
+            play(frame.pcm, epoch: frame.epoch)
+        }
+    }
+
+    private func clearPendingDeltas() {
+        pendingDeltas = []; pendingDeltaBytes = 0; pendingDeltaDropped = 0
+    }
+
+    /// 023: only moves the epoch forward, clears awaitingReset and the playback queue. Never
+    /// touches ready, the audio session or the microphone; a stale/repeated reset is skipped.
     private func handleReset(_ object: [String: Any]) {
-        if let check = ChatHintFoxFrameCheck.reset(object, currentEpoch: epoch) { violation(check); return }
+        if let check = ChatHintFoxFrameCheck.reset(object, currentEpoch: epoch) {
+            anomaly(check, type: "playback.reset", epoch: object["epoch"] as? Int); return
+        }
         guard let next = object["epoch"] as? Int else { return }
         epoch = next
         awaitingReset = false
         audio?.flush()
+        pendingDeltas.removeAll { $0.epoch != next }
+        pendingDeltaBytes = pendingDeltas.reduce(0) { $0 + $1.pcm.count }
     }
 
     private func handlePartial(_ object: [String: Any]) {
         guard let segment = object["segmentId"] as? String, ChatHintFoxContract.isUUID(segment),
               let role = object["role"] as? String, ["user", "assistant"].contains(role),
               let text = object["text"] as? String, text.count <= ChatHintFoxContract.maxTranscriptCharacters else {
-            violation("partial.fields", code: "LIVE_INVALID_TRANSCRIPT"); return
+            anomaly("partial.fields", code: "LIVE_INVALID_TRANSCRIPT", type: "transcript.partial"); return
         }
         onEvent?(.partial(segmentId: segment.lowercased(), role: role, text: text))
     }
@@ -320,7 +402,11 @@ final class ChatHintFoxSession {
               let role = object["role"] as? String, ["user", "assistant"].contains(role),
               let text = object["text"] as? String, text.count <= ChatHintFoxContract.maxTranscriptCharacters,
               object["source"] as? String == "hintfox_voice" else {
-            violation("saved.fields", code: "LIVE_INVALID_TRANSCRIPT"); return
+            anomaly("saved.fields", code: "LIVE_INVALID_TRANSCRIPT", type: "message.saved"); return
+        }
+        // 023: an empty placeholder is not a saved line (its caption stays unconfirmed).
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            anomaly("saved.empty", code: "LIVE_INVALID_TRANSCRIPT", type: "message.saved"); return
         }
         let completeness = object["completeness"] as? String ?? "uncertain"
         let playback = object["playback"] as? String ?? "unverified"
@@ -387,6 +473,7 @@ final class ChatHintFoxSession {
     func interrupt() {
         guard live, ready, !awaitingReset else { return }
         audio?.flush()
+        clearPendingDeltas()
         awaitingReset = true
         send(["type": "interrupt"])
         if let report = latency?.interrupted(route: audio?.route ?? "unknown") { onEvent?(.latency(report)) }
@@ -424,12 +511,19 @@ final class ChatHintFoxSession {
         finish(error: nil, notifyServer: true)
     }
 
-    /// 015: a server frame broke the contract. Records frame type + rule (never the frame's
-    /// content, tokens or chat text) and stops visibly with `CODE / rule` on screen.
-    private func violation(_ check: String, code: String = "LIVE_PROTOCOL_ERROR") {
+    /// 015/023: a server frame broke the contract. Records code, rule, frame type, seq, epoch
+    /// and the local ready flag (never the frame's audio, text or tokens) in the sanitized stage
+    /// log — mirrored to os.Logger (subsystem app.talkhint, category HintFoxStages) — then SKIPS
+    /// the frame: no fail/finish/stop/alert. A healthy transport keeps receiving the next valid
+    /// frames. `handled` marks early audio that was buffered rather than dropped.
+    private func anomaly(_ check: String, code: String = "LIVE_PROTOCOL_ERROR", type: String,
+                         seq: Int? = nil, epoch: Int? = nil, handled: Bool = false) {
         guard !closed else { return }
-        log.record("protocol.violation", "code=\(code) check=\(check)")
-        fail(.protocolViolation(code, check: check))
+        anomalies += 1
+        let seqText = seq.map(String.init) ?? "none", epochText = epoch.map(String.init) ?? "none"
+        let outcome = handled ? "buffered" : "skipped"
+        log.record("protocol.violation",
+                   "code=\(code) check=\(check) type=\(type) seq=\(seqText) epoch=\(epochText) ready=\(ready) \(outcome)")
     }
 
     private func fail(_ error: ChatHintFoxError) {
@@ -456,6 +550,7 @@ final class ChatHintFoxSession {
 
     /// Microphone, player, audio session and lease — synchronously, before any network.
     private func releaseLocal() {
+        clearPendingDeltas()
         permit?.revoke(); permit = nil
         audio?.onFrame = nil; audio?.onFailure = nil
         audio?.stop(); audio = nil
