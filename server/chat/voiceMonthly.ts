@@ -21,6 +21,10 @@ export function voiceCost(row: any, now = Date.now()) {
   let actual = 0, estimated = 0;
   if (row.state !== "ended" && row.state !== "unknown") return { actual, estimated, inProgress: true };
   const evidence = row.evidence ?? {};
+  // Container charge is separate from model tokens; never fabricate token usage.
+  for (const charge of Object.values(evidence.tableContainers ?? {}) as any[]) {
+    if (finite(charge.microUsd)) estimated += charge.microUsd;
+  }
   const bound = (Number.isFinite(Number(row.max_seconds)) ? Number(row.max_seconds) : 300) + 60;
   const age = ((row.ended_at ? new Date(row.ended_at).getTime() : now) - new Date(row.created_at).getTime()) / 1000;
   const elapsed = Math.min(bound, Number.isFinite(age) ? Math.max(0, age) : bound);

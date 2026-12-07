@@ -60,10 +60,20 @@ describe("Tables helper isolated capability and async checkpoints", () => {
   it("supplies names and IDs of existing books before the model can guess opaque attachments", async () => {
     const f = fixture();
     f.tables.store.list.mockResolvedValue({ books: [{ id: "a", name: "Сверка" }, { id: "p", name: "План" }] });
-    mock.create.mockResolvedValue({ output: [], output_text: "Таблицы найдены.", usage: { input_tokens: 1, output_tokens: 1 } });
+    mock.create.mockResolvedValueOnce(functionReply("list_user_tables", {}))
+      .mockResolvedValue({ output: [], output_text: "Таблицы найдены.", usage: { input_tokens: 1, output_tokens: 1 } });
+    f.tables.tool.mockResolvedValue({ books: [] });
     await runTables(f.task, f.store, f.tables, f.meter, f.signal, f.history);
     const input = JSON.parse(mock.create.mock.calls[0][0].input[0].content);
     expect(input.availableTables.books.map((b: any) => b.name)).toEqual(["Сверка", "План"]);
+  });
+  it("does not mark a tool-free promise/confirmation refusal ready", async () => {
+    const f = fixture();
+    mock.create.mockResolvedValue({ output: [], output_text: "Могу создать таблицу. Подтвердите сообщением.",
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    await expect(runTables(f.task, f.store, f.tables, f.meter, f.signal, f.history)).rejects.toThrow("TABLE_NO_TOOL_EVIDENCE");
+    expect(mock.create.mock.calls[0][0].tool_choice).toBe("required");
+    expect(mock.create.mock.calls[0][0].instructions).toContain("VOICE task is enough permission");
   });
   it.each(["edit_user_table", "propose_call_plan", "propose_memory_change", "send_email"])("rejects forged %s", async name => {
     const f = fixture(); mock.create.mockResolvedValue(functionReply(name, {}));
@@ -106,8 +116,8 @@ describe("Tables helper isolated capability and async checkpoints", () => {
     f.history[0].text = "Теперь другая таблица";
     f.task.tableWork = { generation: 1, input: [{ role: "user", content: "old" }],
       rounds: 7, attachmentIds: [], proof: "Старая сверка:999" };
-    mock.create.mockResolvedValue({ output: [], output_text: "Другая задача.", usage: { input_tokens: 1, output_tokens: 1 } });
-    expect(await runTables(f.task, f.store, f.tables, f.meter, f.signal, f.history)).toMatchObject({ text: "Другая задача." });
+    mock.create.mockResolvedValue({ output: [], output_text: "Какая таблица?", usage: { input_tokens: 1, output_tokens: 1 } });
+    expect(await runTables(f.task, f.store, f.tables, f.meter, f.signal, f.history)).toMatchObject({ text: "Какая таблица?", question: true });
     expect(JSON.parse(mock.create.mock.calls[0][0].input[0].content).storedOwnerMessage).toBe("Теперь другая таблица");
   });
   it("failed/unknown model usage is settled once and never retried", async () => {

@@ -201,6 +201,32 @@ export class AssistantStore {
     await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,ARRAY['assistantCase','deliveries',$2],'"context_acked"')
       WHERE id=$1 AND user_id=$3`, [task.id, session, task.user]);
   }
+  async extendTableLease(task: CaseRecord) {
+    await this.pool.query(`UPDATE chat_messages SET lease_until=now()+interval '240 seconds' WHERE id=$1 AND user_id=$2
+      AND (usage->'assistantCase'->>'generation')::int=$3 AND usage->'assistantCase'->>'state'='running'`,
+    [task.id, task.user, task.generation]);
+  }
+  async attachTableFiles(task: CaseRecord, ids: string[]) {
+    const r = await this.pool.query(`UPDATE chat_messages SET attachment_ids=$4::jsonb,updated_at=now()
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3
+      AND usage->'assistantCase'->>'state'='running' RETURNING id`, [task.id, task.user, task.generation, JSON.stringify(ids)]);
+    if (!r.rowCount) throw Error("CASE_SUPERSEDED");
+  }
+  async containerCharge(task: CaseRecord, state: "attempt" | "created" | "rejected" | "unknown", containerId?: string) {
+    const key = `${task.id}:${task.generation}`;
+    const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{tableContainers}',
+      COALESCE(evidence->'tableContainers','{}')||jsonb_build_object($3::text,$4::jsonb))
+      WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1'
+      ${state === "attempt" ? "AND NOT (COALESCE(evidence->'tableContainers','{}') ? $3)" : "AND COALESCE(evidence->'tableContainers','{}') ? $3"}
+      RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, containerId,
+        microUsd: state === "rejected" ? 0 : 30000, tariff: "OpenAI1GiB/20minUSD0.03", estimated: true })]);
+    if (!r.rowCount) throw Error("PYTHON_LEDGER_OR_REPEAT_REJECTED");
+  }
+  async pythonFailure(task: CaseRecord, details: { status?: number; code?: string; param?: string; requestId?: string; errorClass?: string }) {
+    await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase,pythonFailure}',$4::jsonb)
+      WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3`,
+    [task.id, task.user, task.generation, JSON.stringify(details)]);
+  }
   meter(task: CaseRecord): ChatRoundMeter {
     return {
       reserve: async quote => {

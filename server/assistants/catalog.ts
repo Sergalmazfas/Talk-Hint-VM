@@ -9,7 +9,7 @@ export const ASSISTANTS = [{
   description: "Prepare the OWNER's Hint call: goal, target phone, address, truck, price/time/payment agreements from conversation, profile and prior Katya calls/chat. Never place a call.",
 }, {
   name: "tables",
-  description: "Own tables: list/read/query/create/import/export and code-computed reconciliation. File jobs run in background; never dial, delete, edit existing books, save memory or send mail.",
+  description: "Own tables/files: Python Code Interpreter creates new table files, calculates/reconciles, adds/changes columns; list/read/query/create/import/export via existing Tables. Background ready signal. Never dial, delete, alter saved books without explicit Tables instruction, save memory or send mail.",
 }] as const;
 export const dispatchDecision = z.object({
   operation: z.enum(["dispatch_case", "case_status", "cancel_case", "conversation"]),

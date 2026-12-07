@@ -1,7 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { withTableLab } from "../../scripts/assistants-step3-fixture";
+import { withTableLab, appendLabMessage } from "../../scripts/assistants-step3-fixture";
+
+it.runIf(process.env.ASSISTANT_DB_TESTS === "1")("voice lab appends a second owner turn without ambiguous SQL parameter types", async () => {
+  await withTableLab(async l => {
+    const id = await appendLabMessage(l.pool, l.user, l.conversation, "Создай таблицу магазинов", l.attachmentIds);
+    const row = (await l.pool.query("SELECT text,attachment_ids FROM chat_messages WHERE id=$1", [id])).rows[0];
+    expect(row.text).toBe("Создай таблицу магазинов"); expect(row.attachment_ids).toEqual(l.attachmentIds);
+  });
+}, 120000);
 import { AssistantStore } from "./store";
+
+it.runIf(process.env.ASSISTANT_DB_TESTS === "1")("Python charges and attachments use existing owner ledger with no DDL or duplicate container", async () => {
+  await withTableLab(async l => {
+    const store = new AssistantStore(l.pool);
+    const task = await store.accept(l.user, l.conversation, l.session, randomUUID(), "synthetic Python task");
+    expect(await store.claim(task)).toBeTruthy();
+    await store.assign(task, "tables"); await store.extendTableLease(task);
+    await store.containerCharge(task, "attempt"); await store.containerCharge(task, "created", "cntr_synthetic");
+    await expect(store.containerCharge(task, "attempt")).rejects.toThrow("PYTHON_LEDGER_OR_REPEAT_REJECTED");
+    await store.attachTableFiles(task, l.attachmentIds);
+    const row = (await l.pool.query("SELECT attachment_ids,lease_until>now()+interval '190 seconds' AS extended FROM chat_messages WHERE id=$1", [task.id])).rows[0];
+    expect(row.attachment_ids).toEqual(l.attachmentIds); expect(row.extended).toBe(true);
+    const costs = (await l.pool.query("SELECT evidence->'tableContainers' AS costs FROM chat_agata_sessions WHERE id=$1", [l.session])).rows[0].costs;
+    expect(Object.values(costs)).toEqual([expect.objectContaining({ microUsd: 30000, containerId: "cntr_synthetic" })]);
+    await store.cancel(task);
+    await expect(store.attachTableFiles(task, l.attachmentIds)).rejects.toThrow("CASE_SUPERSEDED");
+    expect(l.sql.some(s => /^\s*(ALTER|DROP|DELETE|CREATE)\b/i.test(s))).toBe(false);
+  });
+}, 120000);
 import { compareTables } from "./tableCompare";
 
 describe.skipIf(process.env.ASSISTANT_DB_TESTS !== "1")("Tables assistant real PG + independent XLSX + async rollback", () => {

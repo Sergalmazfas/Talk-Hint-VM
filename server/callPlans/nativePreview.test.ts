@@ -7,7 +7,7 @@ describe("native Prepare preview source and localization invariants (not an iOS 
       const source = readFileSync(`ios/TalkHint/Resources/${locale}.lproj/Localizable.strings`, "utf8");
       const keys = [...source.matchAll(/^"(prepare\.saved\.[^"]+)"\s*=/gm)].map(x => x[1]).sort();
       expect(new Set(keys).size).toBe(keys.length);
-      expect(keys).toHaveLength(17);
+      expect(keys).toHaveLength(22); // Mac025 added five saved-plan keys; keep exact parity/duplicate guards.
       return keys;
     });
     for (const keys of sets) expect(keys).toEqual(sets[0]);

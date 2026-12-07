@@ -129,3 +129,4 @@
 - [Сравнение голосовых моделей](voice-model-comparison.md) — одинаковый PCM не уравнивает историю/ASR; WER не равен пониманию, отменённый ответ не завершает мысль.
 - [Тишина native Live](live-silence-not-turn-boundary.md) — silent PCM идёт между ответами; пауза пакетов не граница речи, fixtures должны включать непрерывную тишину.
 - [Время в PG-фикстурах](postgres-fixture-time.md) — now() заморожен на транзакцию, JS Date теряет микросекунды; временной порядок задавать явно.
+- [Размер файла OpenAI](openai-container-file-size.md) — native generated files могут иметь bytes:null вопреки SDK; нужен ограниченный поток и фактический замер.

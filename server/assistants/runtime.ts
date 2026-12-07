@@ -8,6 +8,7 @@ import { quoteModelRound } from "../chat/roundMeter";
 import type { ChatPlanAction } from "../chat/plans";
 import { tableRuntime, type Tables } from "../tables/service";
 import { runTables } from "./tables";
+import { TablePython } from "./tablePython";
 
 export type AssistantVoice = {
   context(): string;
@@ -18,7 +19,7 @@ export class AssistantsRuntime {
   private running = new Map<string, AbortController>();
   private timer?: ReturnType<typeof setInterval>;
   constructor(private pool: Pool, private repo = new ChatRepository(pool),
-    private provider = new ResponsesChatProvider(), private tableService?: Tables) {
+    private provider = new ResponsesChatProvider(), private tableService?: Tables, private python?: TablePython) {
     this.store = new AssistantStore(pool);
   }
   start() {
@@ -64,14 +65,17 @@ export class AssistantsRuntime {
     if (!await this.store.authorized(task.user, task.conversation, task.session) || !await this.store.claim(task)) return;
     const abort = new AbortController(), key = `${task.id}:${task.generation}`;
     this.running.set(key, abort);
-    const deadline = setTimeout(() => abort.abort(), 85000); deadline.unref();
+    let deadline = setTimeout(() => abort.abort(), 85000); deadline.unref();
     try {
       const current = await this.store.get(task.user, task.conversation, task.id);
       if (!current || current.state !== "running" || current.generation !== task.generation) return;
       const history = (await this.repo.messages(task.user, task.conversation, undefined, false)).messages;
       const runTableCase = async () => {
-        const result = await runTables(task, this.store, this.tableService ??= tableRuntime(this.pool),
-          this.store.meter(task), abort.signal, history);
+        await this.store.extendTableLease(task);
+        clearTimeout(deadline); deadline = setTimeout(() => abort.abort(), 210000); deadline.unref();
+        const tables = this.tableService ??= tableRuntime(this.pool);
+        const result = await runTables(task, this.store, tables,
+          this.store.meter(task), abort.signal, history, this.python ??= new TablePython(tables, this.store));
         if (!result.waiting) await this.store.finish(task, result.text!, undefined, result.failed, !result.question);
       };
       if (task.assistant === "tables" && task.tableWork &&
@@ -157,9 +161,13 @@ Return only JSON {"operation":"dispatch_case|case_status|cancel_case|conversatio
         action = undefined; text = "Какой номер адресата привязать к плану Hint?";
       }
       await this.store.finish(task, text || (action ? "План готов. Проверь его в чате." : "Уточни поручение."), action);
-    } catch {
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "";
+      const reason = /^(?:PYTHON|TABLE|ASSISTANT|CASE|ATTACHMENT|INVALID_ATTACHMENT)[A-Z0-9_]{0,90}$/.test(message)
+        ? message : "ASSISTANT_FAILED";
+      console.warn("[Assistants] case failed", { caseId: task.id, reason });
       await this.store.finish(task, task.assistant === "tables"
-        ? "Табличное дело не завершено. Исход операции не подтверждён; автоматического повтора нет."
+        ? `Табличное дело не завершено (${reason}). Исход операции не подтверждён; автоматического повтора нет.`
         : "Подготовка не завершена. Звонок не запускался; автоматического повтора нет.", undefined, true);
     } finally { clearTimeout(deadline); this.running.delete(key); }
   }

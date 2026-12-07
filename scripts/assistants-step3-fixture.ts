@@ -16,6 +16,19 @@ for r in rows:s.append(r)
 for r in s.iter_rows(min_row=2):r[0].number_format="@"
 w.save(sys.stdout.buffer)`, actual ? "actual" : "plan"], { timeout: 20000 });
 }
+/** Values-only insert avoids SELECT parameter type inference; serialize with voice history. */
+export async function appendLabMessage(pool: Pool, user: string, conversation: string, text: string, ids: string[]) {
+  const db = await pool.connect(), id = randomUUID();
+  try {
+    await db.query("BEGIN");
+    const sequence = (await db.query("SELECT next_sequence FROM chat_conversations WHERE id=$1 FOR UPDATE", [conversation])).rows[0].next_sequence;
+    await db.query(`INSERT INTO chat_messages(id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids)
+      VALUES($1,$2,$3,$4,$5,'synthetic','user',$6,'complete',$7::jsonb)`,
+    [id, user, conversation, sequence, randomUUID(), text, JSON.stringify(ids)]);
+    await db.query("UPDATE chat_conversations SET next_sequence=next_sequence+1 WHERE id=$1", [conversation]);
+    await db.query("COMMIT"); return id;
+  } catch (e) { await db.query("ROLLBACK"); throw e; } finally { db.release(); }
+}
 export async function withTableLab<T>(fn: (lab: {
   pool: Pool; tables: Tables; user: string; other: string; conversation: string; session: string; source: string;
   actual: any; plan: any; attachmentIds: string[]; bytes: Buffer[]; command: string;
@@ -55,6 +68,7 @@ export async function withTableLab<T>(fn: (lab: {
   } as unknown as Pool;
   const objects = new Map<string, Buffer>();
   const tables = new Tables(facade, {
+    list: async () => ({ ok: true }),
     downloadAsBytes: async (key: string) => objects.has(key)
       ? { ok: true, value: [objects.get(key)] } : { ok: false },
     uploadFromBytes: async (key: string, bytes: Buffer) => { objects.set(key, Buffer.from(bytes)); return { ok: true }; },
