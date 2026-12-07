@@ -5,8 +5,8 @@ const calls = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("openai", () => ({ default: class {
   responses = { create: calls.create };
 } }));
-import { generateAssistantFront, frontConversation, FRONT_TOOLS } from "./front";
-import { AssistantsRuntime } from "./runtime";
+import { generateAssistantFront, frontConversation, resolveConversationLanguage, FRONT_TOOLS } from "./front";
+import { AssistantsRuntime, applySpreadsheetDispatchRule, formatAssistantFailure } from "./runtime";
 import { AssistantStore } from "./store";
 import { quoteModelRound } from "../chat/roundMeter";
 import { AgataBridge } from "../chat/agata/bridge";
@@ -72,6 +72,54 @@ it("keeps model speech and task acceptance independent, with no implicit dial or
   expect(words).toEqual(["Занимаюсь. Результат появится в чате."]);
   expect(control.dispatch).toHaveBeenCalledOnce();
 });
+it("resolves conversation language from owner speech even when UI language is en", () => {
+  expect(resolveConversationLanguage(request("Сверь эти два файла Grace"), "en")).toBe("ru");
+  expect(resolveConversationLanguage(request("Compare these two Grace files"), "ru")).toBe("en");
+  expect(resolveConversationLanguage(request("¿Puedes comparar estos archivos?"), "en")).toBe("es");
+  expect(resolveConversationLanguage([{ ...request("")[0], attachmentIds: ["att-1"] }], "ru")).toBe("ru");
+});
+
+it("keeps attachment-only user messages in frontConversation so dispatcher never falls back to stale Mint history", () => {
+  const history: Message[] = [
+    { ...request("Подготовь звонок в Mint")[0], sequence: 1 },
+    { ...request("")[0], id: "att-msg", sequence: 2, attachmentIds: ["a1"] },
+  ];
+  const parsed = JSON.parse(frontConversation(history));
+  expect(parsed).toHaveLength(2);
+  expect(parsed[1].text).toContain("Вложение");
+});
+
+it("routes xlsx/xls/csv and reconcile/calculate requests to tables, never hint_prep or documents", () => {
+  const xlsx = [{ id: "a1", name: "Grace_v71.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }];
+  expect(applySpreadsheetDispatchRule(
+    { operation: "dispatch_case", assistant: "hint_prep", historyQuery: "Mint" },
+    { text: "", attachmentIds: ["a1"] },
+    xlsx,
+  ).assistant).toBe("tables");
+  expect(applySpreadsheetDispatchRule(
+    { operation: "dispatch_case", assistant: "documents", historyQuery: "" },
+    { text: "Я тебе Excel-файл отправил, ты его видишь?", attachmentIds: [] },
+    xlsx,
+  ).assistant).toBe("tables");
+  expect(applySpreadsheetDispatchRule(
+    { operation: "dispatch_case", assistant: "documents", historyQuery: "" },
+    { text: "Сверь два файла и посчитай разницу", attachmentIds: [] },
+    xlsx,
+  ).assistant).toBe("tables");
+  const pdf = [{ id: "p1", name: "confirmation.pdf", mimeType: "application/pdf" }];
+  expect(applySpreadsheetDispatchRule(
+    { operation: "dispatch_case", assistant: "documents", historyQuery: "" },
+    { text: "Прочитай confirmation.pdf", attachmentIds: ["p1"] },
+    pdf,
+  ).assistant).toBe("documents");
+});
+
+it("formats assistant failures in clear Russian without raw internal codes", () => {
+  expect(formatAssistantFailure("documents", "DOCUMENT_TEXT_LIMIT")).toContain("Таблицы");
+  expect(formatAssistantFailure("documents", "DOCUMENT_TEXT_LIMIT")).not.toContain("DOCUMENT_TEXT_LIMIT");
+  expect(formatAssistantFailure("hint_prep", "ASSISTANT_FAILED")).toContain("Не удалось подготовить карточку звонка");
+});
+
 it("normal conversation stays conversation; does not dispatch, dial or invent helper results", async () => {
   const front = { dispatch: vi.fn(), status: vi.fn() };
   calls.create.mockReturnValue({ withResponse: async () => ({

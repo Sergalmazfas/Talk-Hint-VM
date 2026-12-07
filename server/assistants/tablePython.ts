@@ -20,6 +20,7 @@ export const TABLE_PYTHON_TOOL = { type: "function" as const, name: "run_table_p
       bookIds: { type: "array", items: { type: "string" } } }, required: ["request", "attachmentIds", "bookIds"] } };
 const mimes: Record<string, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "text/csv" | "application/pdf"> = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   csv: "text/csv", pdf: "application/pdf" };
+const INPUT_MIMES = new Set<string>([...Object.values(mimes), "application/vnd.ms-excel"]);
 const MAX_FILE = 10 * 1024 * 1024;
 const instructions = `You are the internal universal Tables Python worker. Reply briefly in the owner's language.
 Use the python tool to inspect supplied files, perform ALL calculations and create/update table columns.
@@ -53,7 +54,7 @@ export class TablePython {
     const inputs: { name: string; bytes: Buffer }[] = [];
     for (const id of args.attachmentIds) {
       const a = await this.files.download(task.user, id);
-      if (!(Object.values(mimes) as string[]).includes(a.attachment.mimeType)) throw Error("PYTHON_INPUT_TYPE");
+      if (!INPUT_MIMES.has(a.attachment.mimeType)) throw Error("PYTHON_INPUT_TYPE");
       inputs.push({ name: `input-${inputs.length}-${safeName(a.attachment.name)}`, bytes: a.bytes });
     }
     for (const id of args.bookIds) {

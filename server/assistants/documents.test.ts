@@ -124,4 +124,32 @@ describe("read-only conversation documents helper", () => {
     expect(() => quoteModelRound({ model: "gpt-6-sol", max_output_tokens: 6000,
       input: [{ content: [{ type: "input_image" }] }] })).toThrow("AGATA_METER_MEDIA_UNSUPPORTED");
   });
+  it("reads a multi-page PDF (>10 pages) in chunks without failing with DOCUMENT_PAGE_LIMIT", async () => {
+    const pages = 12;
+    const objects: string[] = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      `2 0 obj\n<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${pages} >>\nendobj\n`,
+    ];
+    for (let i = 0; i < pages; i++) {
+      objects.push(`${i + 3} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n`);
+    }
+    let pdf = "%PDF-1.4\n";
+    const offsets: number[] = [0];
+    for (const obj of objects) { offsets.push(Buffer.byteLength(pdf)); pdf += obj; }
+    const xrefPos = Buffer.byteLength(pdf);
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i < offsets.length; i++) pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+    const f = setup();
+    f.attachment.mimeType = "application/pdf";
+    f.attachment.name = "big-contract.pdf";
+    f.files.download.mockResolvedValue({ attachment: f.attachment, bytes: Buffer.from(pdf) });
+    const r = await f.reader.run(f.task, f.meter, f.signal);
+    expect(f.calls).toHaveLength(2);
+    expect(f.calls[0].media.pageCount).toBe(10);
+    expect(f.calls[1].media.pageCount).toBe(2);
+    expect(r.text).toContain("прочитан частями");
+    expect(r.text).toContain("0008172");
+  }, 25000);
 });

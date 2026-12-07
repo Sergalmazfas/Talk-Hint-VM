@@ -6,13 +6,13 @@ export const ASSISTANTS = [{
   description: "Prepare a review card for Katya. Read existing facts first; ask only missing essentials. NEVER dial, confirm, save memory or book.",
 }, {
   name: "documents",
-  description: "Read facts from attachments in the CURRENT conversation: PDF, photos, Excel/CSV. Exact identifiers/addresses, evidence and uncertainty. Read-only; no archive/profile/memory changes, browsing or calls.",
+  description: "Read facts from PDF, photos or text attachments in the CURRENT conversation (large PDFs are read in chunks). Exact identifiers/addresses, evidence and uncertainty. NOT for Excel/CSV spreadsheets. Read-only; no archive/profile/memory changes, browsing or calls.",
 }, {
   name: "hint_prep",
   description: "Prepare the OWNER's Hint call: goal, target phone, address, truck, price/time/payment agreements from conversation, profile and prior Katya calls/chat. Never place a call.",
 }, {
   name: "tables",
-  description: "Own tables/files: Python Code Interpreter creates new table files, calculates/reconciles, adds/changes columns; list/read/query/create/import/export via existing Tables. Background ready signal. Never dial, delete, alter saved books without explicit Tables instruction, save memory or send mail.",
+  description: "ALL Excel/CSV files (.xlsx, .xls, .csv) and any request to calculate, reconcile, compare or build/edit tables: Python Code Interpreter opens files directly in code without text limits, returns NEW downloadable files; also list/read/query/create/import/export via existing Tables. Background ready signal. Never dial, delete, alter saved books without explicit Tables instruction, save memory or send mail.",
 }, {
   name: "maps",
   description: "Current opt-in phone location OR explicit starting point, place search, Google driving miles, deadhead/loaded USD per mile calculated by code. Never guess GPS, distances, truck access; never dial or save memory.",

@@ -9,6 +9,8 @@ import { ChatError } from "../chat/contracts";
 const run = promisify(execFile);
 export const MAX_DOC_BYTES = 2 * 1024 * 1024;
 export const MAX_DOC_PAGES = 10;
+export const MAX_CHUNKED_PDF_BYTES = 10 * 1024 * 1024;
+export const MAX_CHUNKED_PDF_PAGES = 50;
 export const MAX_IMAGE_PIXELS = 16_000_000;
 export type PreparedDocument = { images: string[]; pageCount: number; warnings: string[] };
 export function sortedPageNames(names: string[]) {
@@ -47,6 +49,53 @@ export async function prepareDocument(bytes: Buffer, mime: string): Promise<Prep
     if (count > MAX_DOC_PAGES) throw new ChatError("DOCUMENT_PAGE_LIMIT", 422);
     await run("prlimit", ["--as=536870912", "--cpu=25", "--", "pdftoppm", "-png", "-f", "1", "-l", String(count), "-r", "120",
       "-scale-to", "1800", path, join(dir, "page")],
+    { timeout: 25_000, maxBuffer: 128_000 });
+    const names = sortedPageNames(await readdir(dir));
+    if (names.length !== count) throw new ChatError("DOCUMENT_PDF_INCOMPLETE", 422);
+    const images: string[] = [];
+    for (const name of names) {
+      const file = join(dir, name);
+      if ((await stat(file)).size > 12_000_000) throw new ChatError("DOCUMENT_IMAGE_LIMIT", 422);
+      images.push(`data:image/jpeg;base64,${(await photo(await readFile(file))).toString("base64")}`);
+    }
+    return { images, pageCount: count, warnings: [] };
+  } catch (e) {
+    if (e instanceof ChatError) throw e;
+    throw new ChatError("DOCUMENT_PDF_PREPARATION_FAILED", 422);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+export async function getPdfPageCount(bytes: Buffer): Promise<number> {
+  if (!bytes.length || bytes.length > MAX_CHUNKED_PDF_BYTES) throw new ChatError("DOCUMENT_SIZE_LIMIT", 413);
+  if (bytes.subarray(0, 5).toString() !== "%PDF-") throw new ChatError("DOCUMENT_MIME_INVALID", 415);
+  const dir = await mkdtemp(join(tmpdir(), "talkhint-pdfinfo-"));
+  try {
+    const path = join(dir, "input.pdf");
+    await writeFile(path, bytes, { mode: 0o600 });
+    const info = await run("prlimit", ["--as=536870912", "--cpu=25", "--", "pdfinfo", path],
+      { timeout: 8000, maxBuffer: 128_000 });
+    const count = Number(info.stdout.match(/^Pages:\s+(\d+)/m)?.[1]);
+    if (!Number.isSafeInteger(count) || count < 1) throw new ChatError("DOCUMENT_PDF_INVALID", 422);
+    if (count > MAX_CHUNKED_PDF_PAGES) throw new ChatError("DOCUMENT_PAGE_LIMIT", 422);
+    return count;
+  } catch (e) {
+    if (e instanceof ChatError) throw e;
+    throw new ChatError("DOCUMENT_PDF_PREPARATION_FAILED", 422);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+export async function preparePdfPageRange(bytes: Buffer, startPage: number, endPage: number): Promise<PreparedDocument> {
+  if (!bytes.length || bytes.length > MAX_CHUNKED_PDF_BYTES) throw new ChatError("DOCUMENT_SIZE_LIMIT", 413);
+  if (bytes.subarray(0, 5).toString() !== "%PDF-") throw new ChatError("DOCUMENT_MIME_INVALID", 415);
+  const count = endPage - startPage + 1;
+  if (!Number.isSafeInteger(startPage) || !Number.isSafeInteger(endPage) || startPage < 1 || count < 1 || count > MAX_DOC_PAGES)
+    throw new ChatError("DOCUMENT_PAGE_LIMIT", 422);
+  const dir = await mkdtemp(join(tmpdir(), "talkhint-pdfchunk-"));
+  try {
+    const path = join(dir, "input.pdf");
+    await writeFile(path, bytes, { mode: 0o600 });
+    await run("prlimit", ["--as=536870912", "--cpu=25", "--", "pdftoppm", "-png",
+      "-f", String(startPage), "-l", String(endPage), "-r", "120", "-scale-to", "1800", path, join(dir, "page")],
     { timeout: 25_000, maxBuffer: 128_000 });
     const names = sortedPageNames(await readdir(dir));
     if (names.length !== count) throw new ChatError("DOCUMENT_PDF_INCOMPLETE", 422);
