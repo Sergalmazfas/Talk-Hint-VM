@@ -6641,3 +6641,17 @@ mtime_ms = 1796671336641
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/d043e08c-b7fb-4ba5-9666-4bdc9f73fb2b/ac6285d1-e27d-4228-bf68-cdf636b5cca2"
 storage_version_token = "1796671714971618"
 content_type = "text/html"
+
+[[outputs]]
+id = "5ktFYhgk4xBqQPgbFQfVJ"
+uri = "file://generated-artifacts/mint-step5/mint-fix-step5-de895cc6.zip"
+type = "unspecified"
+title = "Шаг5 Mint — изменения и доказательства"
+description = "ZIP: diff, отчёт,44 строки синтетического replay, проверка журнала.262 PASS; шаг5 STOP, без Publish."
+logical_id = "0662197b-689c-4db1-bfbf-d1675e296146"
+content_hash = "sha256:b12d25758f57583e54dbd478c1b36e49d632a479cc97829ec4a608acdb6c21cf"
+size = 92978
+mtime_ms = 1796674097700
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/0662197b-689c-4db1-bfbf-d1675e296146/cbab2214-1e88-4765-b73b-3780b75d2647"
+storage_version_token = "1796674164288695"
+content_type = "application/octet-stream"
