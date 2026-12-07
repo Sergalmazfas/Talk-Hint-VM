@@ -228,6 +228,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private var isCurrentOwner: Bool {
         sessionScope.permits(currentUserId: currentOwnerId())
     }
+    /// Writer for the message copy controls (Copy all, copyItems, the "more" menu).
+    /// Production writes the system pasteboard; tests inject an in-memory writer.
+    var copyToPasteboard: (String) -> Void = { UIPasteboard.general.string = $0 }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -1576,8 +1579,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         copy.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         copy.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         copy.addAction(UIAction { [weak self] _ in
-            guard self?.isCurrentOwner == true else { return }
-            UIPasteboard.general.string = ChatMarkdown.plain(message.text)
+            guard let self, self.isCurrentOwner else { return }
+            self.copyToPasteboard(ChatMarkdown.plain(message.text))
             UIAccessibility.post(notification: .announcement, argument: NSLocalizedString("chat.copy.done", comment: ""))
         }, for: .touchUpInside)
         actions.addArrangedSubview(copy)
@@ -1625,8 +1628,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             button.accessibilityHint = NSLocalizedString("chat.copy.all", comment: "")
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             button.addAction(UIAction { [weak self] _ in
-                guard self?.isCurrentOwner == true else { return }
-                UIPasteboard.general.string = item.value
+                guard let self, self.isCurrentOwner else { return }
+                self.copyToPasteboard(item.value)
                 UIAccessibility.post(notification: .announcement, argument: NSLocalizedString("chat.copy.done", comment: ""))
             }, for: .touchUpInside)
             content.addArrangedSubview(button)
@@ -1640,8 +1643,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             more.showsMenuAsPrimaryAction = true
             more.menu = UIMenu(children: items.dropFirst(2).map { item in
                 UIAction(title: ChatCopyItemLabel.text(item), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
-                    guard self?.isCurrentOwner == true else { return }
-                    UIPasteboard.general.string = item.value
+                    guard let self, self.isCurrentOwner else { return }
+                    self.copyToPasteboard(item.value)
                 }
             })
             content.addArrangedSubview(more)
