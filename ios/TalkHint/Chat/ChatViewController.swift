@@ -2067,6 +2067,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             do {
                 let context = ChatPhoneContextCollector.isRelevant(text) ? await phoneContext.collect() : nil
                 guard isCurrentOwner else { isSending = false; return }
+                // 026: an owner-initiated location read also refreshes the running HintFox context.
+                if context?.location != nil, isHintFoxVoiceRunning { hintFoxVoice.refreshPhoneContext() }
                 outbox.setContext(context, for: pending.id)
                 let pair = try await api.sendChatMessage(conversationId: conversation.id, requestId: pending.id,
                                                          text: text, attachmentIds: pending.attachmentIds, language: pending.language, context: context, mode: pending.mode)

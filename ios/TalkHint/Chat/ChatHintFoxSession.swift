@@ -20,10 +20,15 @@ struct ChatHintFoxDependencies {
     /// 022: the owner's chosen conversation language (SessionStore, ru when not chosen) —
     /// never the iPhone interface language. Read once per tap.
     var conversationLanguage: @MainActor () -> String? = { SessionStore.shared.language }
+    /// 026: foreground location for the session's PhoneContext. nil = no context feed
+    /// (fixtures); the live app reads CoreLocation without ever prompting.
+    var phoneContextSource: (@MainActor () -> ChatHintFoxLocationSource)? = nil
+    /// 026: automatic PhoneContext refresh period (never more often than 60 s in the app).
+    var phoneContextIntervalSeconds: Double = 60
 
     @MainActor
     static func live(api: APIClient) -> ChatHintFoxDependencies {
-        ChatHintFoxDependencies(
+        var deps = ChatHintFoxDependencies(
             http: ChatHintFoxHTTP(origin: AppConfig.baseURL, token: { [weak api] in api?.currentBearerToken() },
                                   transport: ChatHintFoxHTTP.ephemeralTransport()),
             socketFactory: { ChatHintFoxURLSocket(request: $0) },
@@ -38,6 +43,8 @@ struct ChatHintFoxDependencies {
                 }
             },
             phoneBusy: { CallManager.shared.hasPhoneAudioSession })
+        deps.phoneContextSource = { ChatHintFoxCoreLocationSource() }
+        return deps
     }
 }
 
@@ -90,6 +97,8 @@ final class ChatHintFoxSession {
     private var lease: UUID?
     private var vad = ChatHintFoxVAD()
     private var latency: ChatHintFoxLatencyTracker?
+    /// 026: this session's PhoneContext feed; stopped with the voice (stop/background/end).
+    private(set) var contextFeed: ChatHintFoxContextFeed?
     private var waitingForAnswer = false
     private var timers: [Task<Void, Never>] = []
     private var meter: Task<Void, Never>?
@@ -158,6 +167,7 @@ final class ChatHintFoxSession {
             if closed { remoteCleanup() } else { finish(error: .cancelled, notifyServer: false) }
             return
         }
+        startContextFeed(sessionId: prepared.sessionId)
         let socketRequest: URLRequest
         do {
             guard let bearer = deps.http.token() else { throw ChatHintFoxError.http(401, "UNAUTHORIZED") }
@@ -178,6 +188,21 @@ final class ChatHintFoxSession {
         }
         log.record("ws.connect")
         socket.connect()
+    }
+
+    /// 026: fire-and-forget; GPS and the POST never delay the socket or the microphone.
+    private func startContextFeed(sessionId: String) {
+        guard contextFeed == nil, let makeSource = deps.phoneContextSource else { return }
+        let feed = ChatHintFoxContextFeed(sessionId: sessionId, http: deps.http, source: makeSource(),
+                                          intervalSeconds: deps.phoneContextIntervalSeconds)
+        contextFeed = feed
+        feed.start()
+    }
+
+    /// 026: the owner explicitly updated the location: send the fresh context now.
+    func refreshPhoneContext() {
+        guard live else { return }
+        contextFeed?.refreshNow()
     }
 
     // MARK: WS
@@ -573,6 +598,7 @@ final class ChatHintFoxSession {
         audio?.stop(); audio = nil
         meter?.cancel(); meter = nil
         timers.forEach { $0.cancel() }; timers = []
+        contextFeed?.stop()
         ChatAudioOwnership.shared.endHintFox(lease)
         lease = nil
     }

@@ -152,4 +152,9 @@ final class ChatHintFoxInlineVoice {
         onStatus?(ChatHintFoxText.get("ended"))
         onEnded?(nil)
     }
+
+    /// 026: the owner explicitly updated the location while this voice runs.
+    func refreshPhoneContext() {
+        session?.refreshPhoneContext()
+    }
 }

@@ -347,6 +347,16 @@ REQUIRED_TESTS = {
         "testOrdinaryCallUsesChosenPlanIdHashAndNumberOnlyOnTap",
         "testWrongOrExpiredPlanAndListFailureNeverBlockTheCall",
     ),
+    # 026: HintFox session PhoneContext (fresh permitted location only; never blocks the voice).
+    "ChatHintFoxContextFeedTests": (
+        "testGrantedFreshFixIsPostedAsBarePhoneContextOfThisSession",
+        "testDeniedOrRevokedPermissionSendsOnlyTimeAndTimeZone",
+        "testStaleOrInvalidFixIsNeverSent",
+        "testGpsAndContextErrorsNeverBlockOrStopTheVoice",
+        "testAnotherSessionIdIsNeverSubstituted",
+        "testRefreshCadenceExplicitUpdateAndStopOrBackgroundCancelTheTimer",
+        "testLiveWiringNeverPromptsOrTracksAndLogsNoCoordinates",
+    ),
     # 014: tap and talk — no spend dialog, shared monthly admission, money never stops a call.
     "ChatHintFoxDirectStartTests": (
         "testCapabilityAnnouncesDirectStartAndKeepsOwnerPilotGuard",
