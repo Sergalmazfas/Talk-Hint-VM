@@ -99,6 +99,13 @@ REQUIRED_TESTS = {
         "testRecordingAndRecognitionUseExistingBarWithoutAudio",
         "testKeyboardEditingScreenshotAndDraftRemainEditable",
     ),
+    "ChatCopyPhoneTests": (
+        "testHistoryDTOPhoneItemRendersVisibleButtonThatCopiesOnlyTheNumber",
+        "testGeneratingThenCompleteHistoryAddsPhoneButton",
+        "testRefreshAfterAgataReplacesRowAndShowsPhoneButton",
+        "testSeveralCopyItemsShowTwoButtonsAndMenu",
+        "testLiveVoiceFrameHasNoCopyControls",
+    ),
     "ChatDeviceAgendaTests": (
         "testOpeningCalendarDoesNotPromptReadWriteOrUseServer",
         "testCalendarPermissionDoesNotGrantRemindersAndGrantDoesNotWrite",
