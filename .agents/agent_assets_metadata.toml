@@ -6585,3 +6585,31 @@ mtime_ms = 1796661784718
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/481b52f8-7986-4379-85b1-9c3da416e035/d46c9396-e59a-4b30-a74c-559d68c2fb56"
 storage_version_token = "1796662122403030"
 content_type = "text/html"
+
+[[outputs]]
+id = "Zr8xC0_a1yGlePrpSdw54"
+uri = "file://generated-artifacts/mint-step3/mint-step3-DONE-85a5a276.zip"
+type = "unspecified"
+title = "Mint — шаг3: ZIP изменений и проверок"
+description = "85a5a276: diff, исходники,197 PASS, бюджет и44 реплики. Без raw/личных номеров."
+logical_id = "4d597d72-6d40-4f7b-ba0c-97db46f348fa"
+content_hash = "sha256:7e181ede972f9b0774d68bf9816a8f9060982e9522d17a60682d3923c5ecb3aa"
+size = 203766
+mtime_ms = 1796664731550
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/4d597d72-6d40-4f7b-ba0c-97db46f348fa/1ceac00d-4d1a-463c-b47b-5dca76123c43"
+storage_version_token = "1796664781057902"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "dy4tx8kkdQ9AW-5iUuLxN"
+uri = "file://generated-artifacts/mint-step3/review-44.html"
+type = "html"
+title = "Mint3 — все44 реплики: было → стало"
+description = "Production и шаг2 → шаг3 EN/RU/причина.40 final,3/3 repair, номер2/2; не проверка iPhone/качества."
+logical_id = "e1a74c6e-d8e1-4c1f-826a-3af835f9828f"
+content_hash = "sha256:9105ab7e1a7502b0ebc47e80136fabb83029febbf4135d55fad3640e4589a48f"
+size = 22295
+mtime_ms = 1796664552116
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/e1a74c6e-d8e1-4c1f-826a-3af835f9828f/05f87d0b-3a30-4ecf-bcdd-068669b48540"
+storage_version_token = "1796664781669814"
+content_type = "text/html"
