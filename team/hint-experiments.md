@@ -11,7 +11,7 @@
 Прежние197 PASS шага3/149 wire-снимков не проверяли сохранение RU в разбор.
 Production SELECT показал0/34 и0/22 card_sent с RU/sourceTurnIndex,
 хотя ACK на событиях7/4 есть. Исправлены audit/snapshot/source;
-261 PASS/tsc, synthetic replay44/149, RU/связность149/149,$0/$3.
+262 PASS/tsc, synthetic replay44/149, RU/связность149/149,$0/$3.
 Исторические поля не выдумывались, повторной генерации/экранного замера нет.
 Две обезличенные строки из готовых отчётов реально upsert в GitHub200,
 повтор без PUT. **Оставлено в Dev**, не Publish. **STOP:** production export

@@ -56,7 +56,7 @@ Regex номера и copy controls уже существуют; не стали
 |`hintEager/usage.ts`|Одна карточка на hintId; snapshot сохраняет финальные RU/ревизию и отдельный ACK реплики|Не считать префиксы/restore новыми использованными подсказками|
 |`hintEager/evidence.ts`, `liveHint/runtime.ts`|ACK отдельным событием, один на utterance; owner/call guard прежний|**Номер ревизии ACK неизвестен**, не показ/прочтение|
 |`callLab/source.ts`|RU/options/identity/ACK и ограниченная история ревизий доступны разбору|В metadata события полнее; дополнительный worker evidence≤12KB, truncation явно отмечен; общий предел источника150KB сохранён|
-|`callLab/measurements.ts`|Отдельный счётчик ACK реплик|Не подменяет старый ACK/card count, p50 или экран|
+|`callLab/measurements.ts`|ACK из snapshots объединяются с ограниченной историей без дублей|Усечение отмечено; наблюдаемый минимум, не старый ACK/card count, p50 или экран|
 |`callLab/hintJournal.ts`|Фиксированные коды READ/WRITE HTTP, connection/validation/SQLSTATE|Не печатает raw SDK/SQL/credential bodies, прежние очередь/контроль/backoff сохранены|
 
 На Android/iPhone ACK и реальный экран не тестировались. Текущий телефон
@@ -102,8 +102,8 @@ hidden/superseded=false, visibility=user, номер в тексте есть.
 
 ## Проверки, деньги, diff
 
-- `bash scripts/test-mint-step5-offline.sh`: **261 PASS**,26 файлов
-  (172+25+64). Явный audited allowlist, fake/mocked pool там, где он нужен;
+- `bash scripts/test-mint-step5-offline.sh`: **262 PASS**,26 файлов
+  (172+25+65). Явный audited allowlist, fake/mocked pool там, где он нужен;
   никаких реальных PG/TEMP TABLE/TRUNCATE тестов.
 - `npm run check`: PASS.
 - `scripts/mint-step5-replay.ts`:44 строки,149 снимков,149 новых RU-полей/

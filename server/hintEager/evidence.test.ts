@@ -73,6 +73,15 @@ it("bounds worker evidence without modifying persisted events", () => {
   expect(events).toHaveLength(500);
   expect(hintRevisionEvidence(events).at(-1)?.hintRevision).toBe(499);
 });
+it("does not lose known snapshot ACKs when the separate revision-history tail is truncated", () => {
+  const measurements = hintMeasurements({ hints: [
+    { outcome: "sent", utterance_id: 1, utterance_acknowledgement: { at: 10 } },
+    { outcome: "sent", utterance_id: 2, utterance_acknowledgement: { at: 20 } },
+  ], hint_revision_evidence: [{ stage: "card_ack", utteranceId: 2 }], hint_revision_evidence_truncated: true });
+  expect(measurements.shared_utterances_acknowledged).toBe(2);
+  expect(measurements.shared_ack_history_truncated).toBe(true);
+  expect(measurements.hints_ui_claimed).toBeNull();
+});
 it("rejected/restored candidates do not turn into extra delivered hints", () => {
   const events = [{ stage: "card_sent", attemptId: "a", englishComplete: true, at: 1 },
     { stage: "card_rejected", attemptId: "a" }, { stage: "card_restored", attemptId: "a" }];
