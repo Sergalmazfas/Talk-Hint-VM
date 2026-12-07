@@ -2,6 +2,8 @@ import { Router, type Express, type Request, type RequestHandler } from "express
 import { ChatError, createConversation, sendMessage, uploadAttachment, requestId, publicAttachment } from "./contracts";
 import type { ChatService } from "./service";
 import { z } from "zod";
+import { phoneContextSchema } from "./context";
+import { voicePhoneContexts } from "../assistants/phoneContext";
 import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { ChatResults } from "./results";
 import { ChatSpeech, isChatVoiceOwner, speechInput, readAloudInput, latencyInput } from "./speech";
@@ -83,6 +85,12 @@ export function chatRouter(auth: RequestHandler, service: () => Promise<ChatServ
   }));
   r.get("/hintfox/sessions/:id", handle(async (req, svc, user, res) => {
     res.json(await hintFox(req, svc).status(user, requestId.parse(req.params.id)));
+  }));
+  r.post("/hintfox/sessions/:id/context", handle(async (req, svc, user, res) => {
+    const runtime = hintFox(req, svc), row = await runtime.store.own(user, requestId.parse(req.params.id));
+    if (!["admitting", "active"].includes(row.state)) throw new ChatError("VOICE_SESSION_INACTIVE", 409);
+    voicePhoneContexts.put(user, row.conversation_id, row.id, phoneContextSchema.parse(req.body));
+    res.json({ received: true });
   }));
   for (const operation of ["stop", "reconcile"] as const)
     r.post(`/hintfox/sessions/:id/${operation}`, handle(async (req, svc, user, res) => {

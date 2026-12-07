@@ -17,7 +17,7 @@ export type CaseRecord = {
   generation: number; state: CaseState; text: string; updatedAt: number; deliveries: Record<string, string>;
   requests?: string[];
   questionsAsked?: number;
-  assistant?: "katya_card" | "hint_prep" | "tables" | "documents";
+  assistant?: "katya_card" | "hint_prep" | "tables" | "documents" | "maps";
   tableWork?: TableWork;
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
@@ -222,6 +222,16 @@ export class AssistantStore {
       RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, containerId,
         microUsd: state === "rejected" ? 0 : 30000, tariff: "OpenAI1GiB/20minUSD0.03", estimated: true })]);
     if (!r.rowCount) throw Error("PYTHON_LEDGER_OR_REPEAT_REJECTED");
+  }
+  async mapsCharge(task: CaseRecord, key: string, microUsd: number, state: "attempt" | "reported" | "unknown") {
+    if (![5000, 35000].includes(microUsd) || !key.startsWith(`${task.id}:${task.generation}:`)) throw Error("MAPS_UNPRICED_REQUEST");
+    const r = await this.pool.query(`UPDATE chat_agata_sessions SET evidence=jsonb_set(evidence,'{mapRequests}',
+      COALESCE(evidence->'mapRequests','{}')||jsonb_build_object($3::text,$4::jsonb))
+      WHERE id=$1 AND user_id=$2 AND agent_id='hintfox-live-v1'
+      ${state === "attempt" ? "AND NOT (COALESCE(evidence->'mapRequests','{}') ? $3)" : "AND COALESCE(evidence->'mapRequests','{}') ? $3"}
+      RETURNING id`, [task.session, task.user, key, JSON.stringify({ state, microUsd, estimated: true,
+        tariff: "Google public list2026-12-07 Routes EssentialsUSD5/1000; TextSearch EnterpriseUSD35/1000; not invoice" })]);
+    if (!r.rowCount) throw Error("MAPS_LEDGER_OR_REPEAT_REJECTED");
   }
   async pythonFailure(task: CaseRecord, details: { status?: number; code?: string; param?: string; requestId?: string; errorClass?: string }) {
     await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase,pythonFailure}',$4::jsonb)

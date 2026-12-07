@@ -1,5 +1,14 @@
 # Голоса + склад помощников
 
+**07.12.2026, шаг5 DONE сервера в Dev:** `maps` использует текущий opt-in
+VoicePhoneContext либо явный адрес, прежние Google Places/mapsAuth и новые
+computeRoutes расстояния. Денежная арифметика кодом, не моделью.
+PhoneContext временный в памяти/TTL, не профиль/историческая GPS; optional
+owner HTTP endpoint, без смены WS/модели. Ready общим outbox.
+Maps fees отдельно в existing JSONB/voiceMonthly;$60 только письма.
+442 PASS/49 SKIP, реальный Places/Routes+native context ACK;
+[отчёт](../../docs/assistants-step5.md). iOS026 ожидает Mac; шаг6 не начат.
+
 **07.12.2026, шаг4 DONE в Dev:** `documents` читает канонические
 вложения текущего разговора, не client-provided чужие IDs.
 PDF/фото через общий media/vision, Excel/CSV через безопасный importer
@@ -7,7 +16,7 @@ PDF/фото через общий media/vision, Excel/CSV через безоп
 Короткий результат native голосу, доказательства и предупреждения в чат.
 Перепроверка доступа до/после чтения; неопределённость не заполняется
 старыми ответами.3/3 native/context ACK,432 PASS/49 SKIP.
-[Отчёт](../../docs/assistants-step4.md), паспортv28. Шаг5 пока не начат.
+[Отчёт](../../docs/assistants-step4.md), паспортv28. Шаг5 принят отдельно выше.
 
 **07.12.2026, шаг3b DONE в Dev:** Tables helper получает Code Interpreter
 на прежнем gpt-6-sol. Явный1GiB контейнер с network_policy disabled,

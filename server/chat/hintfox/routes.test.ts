@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { chatRouter } from "../routes";
 import { HintFoxRuntime } from "./runtime";
 import { revision } from "./policy";
+import { voicePhoneContexts } from "../../assistants/phoneContext";
 
 const OWNER = "owner@example.invalid", OTHER = "other@example.invalid";
 function app(email = OWNER, ready = true) {
@@ -28,6 +29,19 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 describe("HintFox REST access gates", () => {
+  it("accepts only the owner's active voice context and supports permission revocation", async () => {
+    const f = app(), id = randomUUID();
+    vi.spyOn(f.runtime.store, "own").mockResolvedValue({ id, conversation_id: "chat", state: "active" } as any);
+    const context = { localTime: new Date().toISOString(), timeZone: "UTC",
+      location: { latitude: 41.9, longitude: -87.6, accuracyMeters: 10, capturedAt: new Date().toISOString() } };
+    expect((await request(f.a).post(`/api/chat-v1/hintfox/sessions/${id}/context`).set("Authorization", "Bearer app").send(context)).status).toBe(200);
+    expect(voicePhoneContexts.get("owner", "chat", id)?.location).toBeDefined();
+    expect((await request(f.a).post(`/api/chat-v1/hintfox/sessions/${id}/context`).set("Authorization", "Bearer app").send({ ...context, location: undefined })).status).toBe(200);
+    expect(voicePhoneContexts.get("owner", "chat", id)?.location).toBeUndefined();
+    const other = app(OTHER);
+    expect((await request(other.a).post(`/api/chat-v1/hintfox/sessions/${id}/context`).set("Authorization", "Bearer app").send(context)).status).toBe(403);
+    expect((await request(f.a).post(`/api/chat-v1/hintfox/sessions/${id}/context`).set("Authorization", "Bearer app").send({ ...context, location: { ...context.location, latitude: 200 } })).status).toBe(400);
+  });
   it("preserves existing capabilities and adds an owner Dev-only contract", async () => {
     const f = app(); const r = await request(f.a).get("/api/chat-v1/capabilities");
     expect(r.status).toBe(200);

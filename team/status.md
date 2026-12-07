@@ -1,5 +1,15 @@
 # Состояние команды и проекта
 
+## 07.12.2026 — Шаг5 DONE сервера в Dev: Maps и$/mi кодом
+
+Свежая opt-in GPS только текущего голоса либо явная точка; без профиля/старой
+GPS. Google Routes даёт дорожные метры, код считает$/mi с порожняком и без.
+Реальный Places поиск зелёный; native голос→maps→case ready/context ACK PASS.
+442 PASS/49 SKIP+tsc; вся серия$0.120890/$3, unknown/held0.
+Расстояния DRIVE не проверяют ограничения трака. Источники/цифры в [отчёте](../docs/assistants-step5.md).
+iOS026 ожидает Mac, физический iPhone не принят; сервер его не ждёт.
+Без DDL/новых таблиц/DELETE/Publish/production/Secrets; следующий шаг6 не начат.
+
 ## 07.12.2026 — Шаг4 DONE в Dev: документы за HintFox
 
 PDF/фото/Excel/CSV из attachmentIds текущего чата, общий read-only extractor,

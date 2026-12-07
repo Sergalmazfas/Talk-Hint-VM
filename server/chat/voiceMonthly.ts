@@ -25,6 +25,8 @@ export function voiceCost(row: any, now = Date.now()) {
   for (const charge of Object.values(evidence.tableContainers ?? {}) as any[]) {
     if (finite(charge.microUsd)) estimated += charge.microUsd;
   }
+  for (const charge of Object.values(evidence.mapRequests ?? {}) as any[])
+    if (finite(charge.microUsd)) estimated += charge.microUsd;
   const bound = (Number.isFinite(Number(row.max_seconds)) ? Number(row.max_seconds) : 300) + 60;
   const age = ((row.ended_at ? new Date(row.ended_at).getTime() : now) - new Date(row.created_at).getTime()) / 1000;
   const elapsed = Math.min(bound, Number.isFinite(age) ? Math.max(0, age) : bound);
@@ -32,7 +34,7 @@ export function voiceCost(row: any, now = Date.now()) {
     const rate = evidence.tariff?.rateMicroPerMinute ?? 50_000;
     if (evidence.providerAttempted !== true) return { actual, estimated, inProgress: false };
     if (finite(evidence.providerSeconds)) actual = Math.ceil(evidence.providerSeconds * rate / 60);
-    else estimated = Math.ceil(elapsed * rate / 60);
+    else estimated += Math.ceil(elapsed * rate / 60);
     for (const round of Object.values(evidence.modelRounds ?? {}) as any[]) {
       if (round.state === "reported" && finite(round.committedMicro)) actual += round.committedMicro;
       else estimated += modelEstimate(round);

@@ -13,15 +13,19 @@ export const ASSISTANTS = [{
 }, {
   name: "tables",
   description: "Own tables/files: Python Code Interpreter creates new table files, calculates/reconciles, adds/changes columns; list/read/query/create/import/export via existing Tables. Background ready signal. Never dial, delete, alter saved books without explicit Tables instruction, save memory or send mail.",
+}, {
+  name: "maps",
+  description: "Current opt-in phone location OR explicit starting point, place search, Google driving miles, deadhead/loaded USD per mile calculated by code. Never guess GPS, distances, truck access; never dial or save memory.",
 }] as const;
 export const dispatchDecision = z.object({
   operation: z.enum(["dispatch_case", "case_status", "cancel_case", "conversation"]),
-  assistant: z.enum(["katya_card", "hint_prep", "tables", "documents"]),
+  assistant: z.enum(["katya_card", "hint_prep", "tables", "documents", "maps"]),
   historyQuery: z.string().max(160).optional(),
 }).strict();
 export type Decision = z.infer<typeof dispatchDecision>;
 export const FRONT_INSTRUCTIONS = `
 For work preparing a Katya call card, the owner's own Hint call, tables/Excel calculations, or reading conversation attachments, delegate to the client application.
+Delegate location/maps/road miles and rate calculations too; only the server checks current permitted phone location.
 The client dispatcher handles the task; you only converse and relay its verified results.
 For file reading ALWAYS delegate first: the server sees conversation attachments even if you cannot. Never ask to re-upload before its check.
 Also delegate requests to check task status or cancel it. Do not invent readiness.

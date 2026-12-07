@@ -10,7 +10,7 @@
       "team/structure.md",
       "team/status.md"
     ],
-    "githubPassportVersion": 28,
+    "githubPassportVersion": 29,
     "githubPassportVersionIsNotDatabaseBookVersion": true,
     "passportChangesRequireOwnerYes": true
   },
@@ -32,15 +32,15 @@
   },
   "currentFiles": {
     "team/README.md": "6fb1b7bdaa982380d83af4f79714d4ef73e13191d00faeefb6e051a98db89d31",
-    "team/product/passport.md": "e8b903b317adf2cc3d71f320a222d12aefd250cfc3d31a35fce3d5a9ced0f83b",
+    "team/product/passport.md": "63f8e253dd8f488efb979a8f6c7fc54fd9079b3ea2c1ec89741edd2abd1ae40e",
     "team/product/README.md": "25f569d2d31d49b5fda7088f65b9ff6589f85938899a00adcd579408aa0c6ec8",
     "team/structure.md": "db29beb079e016b9b60a731afe43437892c1f40f43352f19a8643f8f3352878b",
-    "team/status.md": "e765b0bd5f487fbb46dc9f829c9e19c5c9ca76145bff12aa09eb57f78324aa86",
-    "team/journal.md": "6b14bf34a388808545b48e471ed563551375f2c0c9d6324bc90068a50f5a73b9",
-    "team/decisions-log.md": "cd55a87e327f119713c909d48d4f9cd5d54d6e12fb7884954a7c6bbf5ebf9df2",
+    "team/status.md": "d0eb4ed473683cffc80b730190f4783b781759b92731cd0242079bf1c5e1262d",
+    "team/journal.md": "c3f8b532727846b8dc998c7d73c7a753fc73cd16796f873bfb02ebdc225321da",
+    "team/decisions-log.md": "202b17301b8f1eabe7d0d76f3726c77b7b0162a03bb8bbe9d1d1a8e9c11f865a",
     "team/sync-plan.md": "eacc8ed4eaa1c30b044f543dfb396b09e28e38ef66c215ecccff78b57f2d6446",
     "team/tasks.md": "e76617c87b2d3ba7de4dad647ee995decec2b786ee83ffb36ddadf20dbfad84f",
-    "replit.md": "3d73d4591f96d98370ec29a127206050262cc706f4d9f2e5d1b360ad2fc0247e",
+    "replit.md": "cb80741b9c82f12b972c31f59aa44fb18304cfb8ac7b4c1fd48da13adb8e32e5",
     "team/hint-experiments.md": "057c8aaef55e6653442870dfbba960ebcd103f9340225cfd869b7d7b1bb76640"
   },
   "snapshotAssembledAt": "2026-11-29T19:43:59.945Z",

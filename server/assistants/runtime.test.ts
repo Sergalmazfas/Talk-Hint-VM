@@ -22,6 +22,20 @@ function setup(operation = "dispatch_case") {
   return { runtime, provider, repo, task };
 }
 describe("dispatcher and common Katya helper", () => {
+  it("routes trip math to maps and its own fee meter, without Katya or text-chat execution", async () => {
+    const f = setup(), run = vi.fn(async (_task: any, _meter: any, charge: any) => {
+      await charge("case:1:1", 5000, "attempt"); return { text: "Road miles computed", question: false };
+    });
+    mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "maps" }),
+      usage: { input_tokens: 1, output_tokens: 1 } });
+    vi.spyOn(f.runtime.store, "extendTableLease").mockResolvedValue();
+    const fee = vi.spyOn(f.runtime.store, "mapsCharge").mockResolvedValue();
+    (f.runtime as any).maps = { run };
+    await f.runtime.dispatch("u", "c", "s", "r", { context: () => "road miles", thinking() {} }); await drain();
+    expect(run).toHaveBeenCalled(); expect(fee).toHaveBeenCalled();
+    expect(f.provider.generate).not.toHaveBeenCalled();
+    expect(f.runtime.store.finish).toHaveBeenCalledWith(expect.anything(), "Road miles computed", undefined, false, true);
+  });
   it("runs the read-only documents helper, not the Katya/text provider, and returns the common ready signal", async () => {
     const f = setup(), run = vi.fn(async () => ({ text: "Pickup 0008172", question: false }));
     mock.create.mockResolvedValue({ output_text: JSON.stringify({ operation: "dispatch_case", assistant: "documents" }),
