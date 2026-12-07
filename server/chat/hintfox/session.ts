@@ -3,7 +3,7 @@ import type WebSocket from "ws";
 import { z } from "zod";
 import { LiveTransport, type LiveConfig } from "../../voice/liveTransport";
 import { ChatError } from "../contracts";
-import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced, conversationLanguage } from "./policy";
+import { IDLE_MS, MAX_SECONDS, MODEL, VOICE, liveConfig, pcm, voiced } from "./policy";
 import type { HintFoxStore } from "./store";
 import { hintFoxDiagnostic } from "./diagnostics";
 
@@ -112,7 +112,7 @@ export class HintFoxSession {
     if (this.closing) return;
     await this.store.markAttempt(this.row.user_id, this.row.id);
     if (this.closing) return;
-    this.ai = this.factory(liveConfig(conversationLanguage(this.row.evidence), context), e => this.provider(e));
+    this.ai = this.factory(liveConfig(context), e => this.provider(e));
     this.stage("connect_start");
     const watchdog = setTimeout(() => void this.stop("duration_limit"), (MAX_SECONDS - 5) * 1000);
     this.timers.push(watchdog); watchdog.unref?.();

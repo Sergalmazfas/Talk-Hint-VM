@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInput, dayKey, latencyInput, limit, liveConfig, measuredDelay,
-  pcm, requireDev, revision, voiced, conversationLanguage, PROMPT } from "./policy";
+  pcm, requireDev, revision, voiced, PROMPT } from "./policy";
 import { releaseReady } from "./release";
 import { digest } from "../agata/policy";
 import { randomUUID } from "node:crypto";
 
 afterEach(() => vi.unstubAllEnvs());
 describe("HintFox policy, no provider or database", () => {
-  it("uses conversational choice, never UI language; defaults to Russian for old clients", () => {
-    expect(conversationLanguage({ language: "en" } as any)).toBe("ru");
-    expect(conversationLanguage({ voiceLanguage: "en" })).toBe("en");
-    expect(conversationLanguage({ voiceLanguage: "xx" })).toBe("ru");
-    const c = liveConfig("ru", {});
-    expect(c.instructions).toContain("Initial language: ru");
-    expect(PROMPT).toContain("Не расслышал, повтори");
+  it("uses automatic speech language only; strips both legacy language selectors", () => {
+    const body = { clientRequestId: randomUUID(), contractVersion: 1 };
+    expect(createInput.parse(body)).toEqual(body);
+    expect(createInput.parse({ ...body, language: "en", voiceLanguage: "ru" })).toEqual(body);
+    const c = liveConfig({});
+    expect(c).toEqual(liveConfig("ru", {}));
+    expect(c).toEqual(liveConfig("en", {}));
+    expect(c.instructions).not.toMatch(/Initial language|Russian by default/);
+    expect(PROMPT).toContain("если он переключился — переключайся");
     expect(PROMPT).toContain("Your name is only HintFox");
     expect(PROMPT).toContain("thinking pauses");
     // These are Realtime-only controls, not supported by the native Live contract.
@@ -57,9 +59,11 @@ describe("HintFox policy, no provider or database", () => {
   it("allows no consent, accepts legacy consent, still rejects unknown fields/models", () => {
     const body = { clientRequestId: randomUUID(), contractVersion: 1, language: "ru",
       consent: { accepted: true, budgetScope: "chat-voice-shared", budgetRevision: revision() } };
-    expect(createInput.parse(body)).toEqual(body);
+    const { language, ...expected } = body;
+    expect(createInput.parse(body)).toEqual(expected);
     const { consent, ...direct } = body;
-    expect(createInput.parse(direct)).toEqual(direct);
+    const { language: ignored, ...expectedDirect } = direct;
+    expect(createInput.parse(direct)).toEqual(expectedDirect);
     for (const value of [{ ...body, model: "other" }, { ...body, consent: {} }, { ...body, language: "xx" }])
       expect(createInput.safeParse(value).success).toBe(false);
   });

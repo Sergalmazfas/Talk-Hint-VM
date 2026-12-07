@@ -38,10 +38,10 @@ function setup(options: { pending?: boolean; known?: boolean; writeFails?: boole
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("HintFox full duplex server, synthetic sockets only", () => {
-  it("ignores legacy UI=en when opening Live and keeps sanitized upstream error details", async () => {
+  it("ignores all persisted language hints when opening Live and keeps sanitized upstream error details", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
-    const f = setup(); f.row.evidence.language = "en"; await f.start();
-    expect(f.factory.mock.calls[0][0].instructions).toContain("Initial language: ru");
+    const f = setup(); f.row.evidence.language = "en"; f.row.evidence.voiceLanguage = "ru"; await f.start();
+    expect(f.factory.mock.calls[0][0].instructions).not.toContain("Initial language");
     f.event({ type: "error", error: { code: "invalid_request_error",
       message: "Unsupported parameter 'audio.input'; token=private-secret" } });
     await drain();

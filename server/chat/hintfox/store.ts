@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { ChatError, hash } from "../contracts";
 import { digest } from "../agata/policy";
-import { LEDGER_AGENT, TOKEN_MS, MAX_SECONDS, measuredDelay, conversationLanguage,
+import { LEDGER_AGENT, TOKEN_MS, MAX_SECONDS, measuredDelay,
   latencyInput } from "./policy";
 import { UserMemory } from "../memory/store";
 import { MonthlyVoiceBudget } from "../voiceMonthly";
@@ -43,7 +43,7 @@ export class HintFoxStore {
   async refreshBudget(user: string) {
     return this.transaction(user, async db => { await this.expire(db, user); return this.budget(user, db); });
   }
-  async prepare(user: string, conversation: string, input: { clientRequestId: string; language: string; contractVersion?: 1 | 2;
+  async prepare(user: string, conversation: string, input: { clientRequestId: string; language?: string; contractVersion?: 1 | 2;
     voiceLanguage?: string;
     consent?: { budgetRevision: string } }) {
     return this.transaction(user, async db => {
@@ -59,8 +59,7 @@ export class HintFoxStore {
         (id,user_id,conversation_id,request_id,ticket_hash,day,state,agent_id,max_seconds,reserve_micro_usd,evidence)
         VALUES($1,$2,$3,$4,$5,$6,'admitting',$7,$8,$9,$10::jsonb)`,
       [id, user, conversation, input.clientRequestId, digest(token), budget.day, LEDGER_AGENT,
-        MAX_SECONDS, 0, JSON.stringify({ persona: "hintfox", phase: "prepared", language: conversationLanguage(input),
-          voiceLanguage: conversationLanguage(input), languageSource: input.voiceLanguage ? "conversation_choice" : "russian_default_not_ui",
+        MAX_SECONDS, 0, JSON.stringify({ persona: "hintfox", phase: "prepared", languageDetection: "auto",
           contractVersion: input.contractVersion ?? 1,
           expiresAt, providerAttempted: false, modelBudgetRevision: 2, modelRounds: {},
           tariff: { rateMicroPerMinute: 50000, kind: "postpaid_usage_or_estimate_not_invoice" } })]);

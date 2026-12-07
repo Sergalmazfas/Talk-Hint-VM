@@ -67,8 +67,9 @@ describe("Shared ledger admission and settlement", () => {
     expect(insert[1][4]).not.toBe(result.token); expect(insert[1][8]).toBe(0);
     expect(insert[1][6]).toBe(LEDGER_AGENT);
     expect(JSON.parse(insert[1][9])).toMatchObject({ persona: "hintfox", providerAttempted: false,
-      phase: "prepared", modelBudgetRevision: 2, language: "ru", voiceLanguage: "ru",
-      languageSource: "russian_default_not_ui" });
+      phase: "prepared", modelBudgetRevision: 2, languageDetection: "auto" });
+    expect(JSON.parse(insert[1][9])).not.toHaveProperty("language");
+    expect(JSON.parse(insert[1][9])).not.toHaveProperty("voiceLanguage");
     expect(result.budget.reservedSessionMicroUsd).toBe(0);
   });
   it("admits beyond the monthly notification threshold without a provider attempt", async () => {
