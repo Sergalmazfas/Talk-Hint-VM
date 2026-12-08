@@ -1,4 +1,4 @@
-import { callPlanSchema, checklistCallPlan, legacySecretaryTextPlan, secretaryInstruction, secretaryPlanFromInstruction, type CallPlan } from "../../shared/callPlan";
+import { callPlanSchema, checklistCallPlan, legacySecretaryTextPlan, secretaryPlanFromInstruction, type CallPlan } from "../../shared/callPlan";
 
 const CYRILLIC_RE = /[А-Яа-яЁё]/;
 const UK_RE = /[ЇїІіЄєҐґ]/;
@@ -24,6 +24,10 @@ function extractContactName(text: string): string | null {
   return m ? m[1].trim() : null;
 }
 
+function isLatinOnly(s: string): boolean {
+  return !CYRILLIC_RE.test(s) && /[A-Za-z]/.test(s);
+}
+
 function composeFirstPhrase(goal: string, recipient: string | null, contactName: string | null, callLang: CallPlan["language"]): string {
   const cleanGoal = goal.trim().replace(/[.\s]+$/, "");
   if (callLang === "ru") {
@@ -34,14 +38,23 @@ function composeFirstPhrase(goal: string, recipient: string | null, contactName:
     const who = contactName ? `¿Puedo hablar con ${contactName}? ` : "";
     return `Hola, ${who}llamo sobre: ${cleanGoal}.`.slice(0, 500);
   }
-  const who = contactName ? `May I speak with ${contactName}? ` : "";
-  return `Hello, ${who}I'm calling regarding: ${cleanGoal}.`.slice(0, 500);
+  // English call (US): NEVER mix Russian/Cyrillic words into the spoken English first phrase.
+  const enContact = contactName && isLatinOnly(contactName) ? contactName : null;
+  const who = enContact ? `May I speak with ${enContact}? ` : "";
+  if (isLatinOnly(cleanGoal)) {
+    return `Hello, ${who}I'm calling regarding: ${cleanGoal}.`.slice(0, 500);
+  }
+  const enRecipient = recipient && isLatinOnly(recipient) ? recipient : null;
+  if (enRecipient) {
+    return `Hello, is this ${enRecipient}? ${who}I'm calling on behalf of my client with a quick question.`.slice(0, 500);
+  }
+  return `Hello, ${who}I'm calling on behalf of my client with a quick question.`.slice(0, 500);
 }
 
 /**
  * Turns manual free-text input from the Secretary screen into a full structured CallPlan
  * compatible with the unified ChatGPT/Katya socket (`secretaryInstruction`).
- * Already structured plans are preserved verbatim.
+ * Used ONLY before signing (e.g., `/api/secretary/prepare-card`), NEVER to rewrite a signed instruction.
  */
 export function manualSecretaryPlan(rawInstruction: string, targetPhone: string): CallPlan {
   const existing = secretaryPlanFromInstruction(rawInstruction, targetPhone);
@@ -62,6 +75,9 @@ export function manualSecretaryPlan(rawInstruction: string, targetPhone: string)
   const hasFamiliarity = /(?:уже\s+знаем|знаком|постоянн|новый\s+контакт|впервые|never called|existing client|we know)/i.test(text);
 
   const unknowns: string[] = [];
+  if (!recipient) {
+    unknowns.push("Адресат (кому звоним) — чем грозит: Катя не сможет назвать компанию или имя при приветствии.");
+  }
   if (!contactName) {
     unknowns.push("Имя контактного лица — чем грозит: Катя будет говорить с тем, кто снимет трубку.");
   }
@@ -97,15 +113,9 @@ export function manualSecretaryPlan(rawInstruction: string, targetPhone: string)
     },
     secretaryOpening: {
       firstPhrase,
-      recipient: recipient ?? "Получатель",
+      recipient: recipient ?? "",
       address: null,
       phoneSource: "manual_secretary_screen",
     },
   });
-}
-
-export function normalizeManualSecretaryInstruction(rawInstruction: string, targetPhone: string): string {
-  const existing = secretaryPlanFromInstruction(rawInstruction, targetPhone);
-  if (existing) return rawInstruction;
-  return secretaryInstruction(manualSecretaryPlan(rawInstruction, targetPhone));
 }

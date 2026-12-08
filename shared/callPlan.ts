@@ -26,7 +26,7 @@ export const callPlanSchema = z.object({
   /** Owner-reviewed first phrase and destination provenance, never dialing authority. */
   secretaryOpening: z.object({
     firstPhrase: text,
-    recipient: z.string().trim().min(1).max(450),
+    recipient: z.string().trim().max(450),
     address: z.string().trim().min(1).max(450).nullable(),
     phoneSource: z.string().trim().min(1).max(450).nullable(),
   }).strict().optional(),

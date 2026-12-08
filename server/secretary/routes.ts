@@ -153,13 +153,9 @@ export function registerSecretaryRoutes(app: Express, deps: SecretaryWorkerDepen
         throw Object.assign(new Error("Secretary conversation service is not configured."), { status: 503 });
       }
       if (live) {
-        const { normalizeManualSecretaryInstruction } = await import("../callPlans/manualSecretary");
-        const structuredInstruction = typeof req.body?.instruction === "string" && typeof req.body?.phoneNumber === "string"
-          ? normalizeManualSecretaryInstruction(req.body.instruction, req.body.phoneNumber)
-          : req.body?.instruction;
         const result = await createLiveSecretaryTask(userId, {
           phoneNumber: req.body?.phoneNumber,
-          instruction: structuredInstruction,
+          instruction: req.body?.instruction,
           voiceProvider: provider,
           clientRequestId: req.body?.clientRequestId,
           translationLanguage,

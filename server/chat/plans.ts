@@ -19,11 +19,29 @@ export type ChatPlanAction = {
   voiceTransport?: "agata";
   result?: { id?: string; status?: string; expiresAt?: string; taskId?: string };
 };
+const EXPLICIT_NON_EN_CALL_RE = /(?:говори(?:ть)?\s+по-русски|звон(?:ок|ить)\s+на\s+русском|на\s+русском\s+языке|in\s+russian|по-испански|на\s+испанском|in\s+spanish|en\s+español|по-украински|по-казахски)/i;
+const PLACEHOLDER_RECIPIENT_RE = /^(?:получатель|адресат|recipient|unknown|неизвестно|n\/a)$/i;
+
+function isExplicitNonEnglishCall(history: { role?: string; text: string }[], plan: CallPlan): boolean {
+  const combined = [...history.filter(m => m.role === "user").map(m => m.text), plan.goal, ...plan.ownerFacts].join(" ");
+  return EXPLICIT_NON_EN_CALL_RE.test(combined);
+}
+
+function isUsCall(plan: CallPlan): boolean {
+  if (plan.targetPhone) return plan.targetPhone.startsWith("+1");
+  // Hint without an explicit non-US phone defaults to a US call unless the owner asked for another call language.
+  return plan.executor === "hint";
+}
+
 export function proposedPlan(raw: unknown, history: { role?: string; text: string }[] = []): ChatPlanAction {
   const parsed = callPlanSchema.safeParse(raw);
   if (!parsed.success) throw new PlanValidationError(planValidation("schema", parsed.error.issues));
   const checklist = checklistCallPlan(parsed.data);
   let plan = withHintTarget(checklist, history);
+  // Call language != owner conversation language: US calls default to "en" unless owner explicitly requested otherwise.
+  if (plan.language !== "en" && isUsCall(plan) && !isExplicitNonEnglishCall(history, plan)) {
+    plan = callPlanSchema.parse({ ...plan, language: "en" });
+  }
   if (plan.executor === "hint") {
     const ownerSources = [
       ...history.filter(m => m.role === "user").map(m => m.text),
@@ -42,22 +60,37 @@ export function proposedPlan(raw: unknown, history: { role?: string; text: strin
   if (!plan.sayAsk.length) {
     plan = callPlanSchema.parse({ ...plan, sayAsk: [plan.goal.slice(0, 500)] });
   }
+  const hadExplicitOpening = !!plan.secretaryOpening;
   if (plan.executor === "secretary" && !plan.secretaryOpening) {
     const firstPhrase = plan.sayAsk[0] || plan.goal.slice(0, 500);
     const recipientFact = plan.ownerFacts.find(f => /^(?:Адресат|Получатель|Recipient|Company|Компания):/i.test(f));
-    const recipient = recipientFact ? recipientFact.replace(/^[^:]+:\s*/, "").trim().slice(0, 450) : "Получатель";
+    const rawRecipient = recipientFact ? recipientFact.replace(/^[^:]+:\s*/, "").trim().slice(0, 450) : "";
+    const recipient = PLACEHOLDER_RECIPIENT_RE.test(rawRecipient) ? "" : rawRecipient;
+    const unknowns = !recipient && !plan.unknowns.some(u => /адресат|получател|кому звон|recipient/i.test(u))
+      ? [...plan.unknowns, "Адресат (кому звоним) — чем грозит: Катя не сможет назвать компанию или имя при приветствии."]
+      : plan.unknowns;
     plan = callPlanSchema.parse({
       ...plan,
-      secretaryOpening: { firstPhrase, recipient: recipient || "Получатель", address: null, phoneSource: null },
+      unknowns,
+      sayAsk: [firstPhrase, ...plan.sayAsk.filter(s => s !== firstPhrase)],
+      secretaryOpening: { firstPhrase, recipient, address: null, phoneSource: null },
     });
   }
-  if (plan.executor === "secretary" && plan.secretaryOpening) {
-    const o = plan.secretaryOpening;
+  if (plan.executor === "secretary" && hadExplicitOpening && plan.secretaryOpening) {
+    const rawRecipient = plan.secretaryOpening.recipient.trim();
+    const cleanRecipient = PLACEHOLDER_RECIPIENT_RE.test(rawRecipient) ? "" : rawRecipient;
+    const o = { ...plan.secretaryOpening, recipient: cleanRecipient };
+    const unknowns = !cleanRecipient && !plan.unknowns.some(u => /адресат|получател|кому звон|recipient/i.test(u))
+      ? [...plan.unknowns, "Адресат (кому звоним) — чем грозит: Катя не сможет назвать компанию или имя при приветствии."]
+      : plan.unknowns;
     // Existing iOS renders these signed fields; no unknown native field is needed to read the card.
     const presented = callPlanSchema.safeParse({ ...plan,
+      secretaryOpening: o,
+      unknowns,
       sayAsk: [o.firstPhrase, ...plan.sayAsk.filter(s => s !== o.firstPhrase)],
       ownerFacts: [...plan.ownerFacts,
-        `Адресат: ${o.recipient}`, `Адрес: ${o.address ?? "неизвестно"}`,
+        ...(o.recipient ? [`Адресат: ${o.recipient}`] : []),
+        `Адрес: ${o.address ?? "неизвестно"}`,
         `Источник номера: ${o.phoneSource ?? "неизвестно"}`].filter((s, i, all) => all.indexOf(s) === i),
     });
     if (!presented.success) throw new PlanValidationError(planValidation("schema", presented.error.issues));

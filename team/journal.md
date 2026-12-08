@@ -1,3 +1,11 @@
+# 08.12.2026 — Исправление трёх ошибок ночной очереди (`a18c8cc4`, `76d62b63`) в Dev
+
+Исправлены три ошибки без изменений БД и без Publish:
+- Язык звонка ≠ язык разговора с владельцем: `questionnaire.ts` вернул `language: "en"` по умолчанию; `front.ts` и `plans.ts` фиксируют `language: "en"` и чисто английские `sayAsk`/первую фразу для звонков в США (перевод — отдельно владельцу).
+- `/api/secretary/tasks` исполняет ровно подписанный `instruction` без пост-переписывания; `manualSecretaryPlan` используется только в `/api/secretary/prepare-card` до подписи и формирует английскую первую фразу без кириллицы.
+- Убрана заглушка «Получатель» из `plans.ts` и `manualSecretary.ts` (`shared/callPlan.ts` допускает `recipient: ""` + запись в `unknowns`).
+Проверка: `tsc` PASS, 32/32 тестов PASS, 5 живых звонков в Dev + `prepare-card` + опросник Hint. Созданы `team/experiments.md` и `team/architecture/tech-passport.md`.
+
 # 08.12.2026 — Ночная очередь 07→08.12: Шаги 1–2 DONE (Dev), Шаг 3 → Mac `032.md`, Шаг 4 STOP (UDP)
 
 Создан план очереди `team/queue/night-2026-12-08.md` и выполнены шаги по порядку (без DDL, без правок таблиц/движка Кати, без Publish):

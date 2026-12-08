@@ -3,6 +3,16 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-08-night-queue-3-fixes"></a>
+
+## 08.12.2026 — Исправление трёх ошибок ночной очереди (`a18c8cc4`, `76d62b63`)
+
+По замечаниям владельца исправлены в Dev (без изменений БД, Publish владельца):
+1. **Язык звонка ≠ язык разговора с владельцем:** в `server/callPlans/questionnaire.ts` возвращён `language: "en"` по умолчанию; в `server/assistants/front.ts` и `server/chat/plans.ts` для звонков в США (`+1` и Hint без не-US номера, если не просили иначе) `language = "en"`, а `sayAsk` и первая фраза — целиком на английском (перевод отдельно владельцу).
+2. **`/api/secretary/tasks` не переписывает `instruction` после подписи:** удалена `normalizeManualSecretaryInstruction` из `/tasks` (`server/secretary/routes.ts`); структурированная карточка готовится только до подписи в `/api/secretary/prepare-card`, а в `server/callPlans/manualSecretary.ts` английская первая фраза больше не вставляет русский `goal`.
+3. **Пустой `recipient` вместо «Получатель»:** `shared/callPlan.ts` разрешает `recipient: ""`; `plans.ts` и `manualSecretary.ts` при неизвестном адресате оставляют `recipient: ""` и добавляют запись в `unknowns`.
+Проверка: `tsc` PASS, `vitest` 32/32 PASS, 5 живых звонков Dev + `prepare-card` + опросник Hint — везде `language: "en"`, первая фраза 100% EN, `SIGNED_EQUALS_EXEC: true`, без «Получатель». Обновлены `team/experiments.md` и `team/architecture/tech-passport.md`.
+
 <a id="d-2026-12-08-night-queue-unified-socket"></a>
 
 ## 08.12.2026 — Ночная очередь 07→08.12: Шаги 1 и 2 DONE (Dev), Шаг 3 → Mac `032.md`, Шаг 4 STOP (UDP)

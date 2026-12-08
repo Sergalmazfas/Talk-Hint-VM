@@ -66,7 +66,11 @@ export function questionnairePlan(input: HintPreparation, targetPhone?: string) 
     }
   }
   const conversationText = [...userTexts, input.goal].join(" ");
-  const language: CallPlan["language"] = detectTextLanguage(conversationText);
+  const ownerLang = detectTextLanguage(conversationText);
+  // Language in CallPlan is the CALL language (default "en" for US calls unless explicitly requested otherwise).
+  const explicitRu = /(?:говори(?:ть)?\s+по-русски|звон(?:ок|ить)\s+на\s+русском|на\s+русском\s+языке|in\s+russian)/i.test(conversationText);
+  const explicitEs = /(?:говори(?:ть)?\s+по-испански|звон(?:ок|ить)\s+на\s+испанском|in\s+spanish|en\s+español)/i.test(conversationText);
+  const language: CallPlan["language"] = explicitRu ? "ru" : explicitEs ? "es" : "en";
   const unknowns: string[] = (input.unknowns ?? [])
     .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
     .map(u => u.trim().slice(0, 500))
@@ -75,7 +79,7 @@ export function questionnairePlan(input: HintPreparation, targetPhone?: string) 
     const joined = conversationText.toLowerCase();
     const mentionedTried = /(?:пробовал|перезагруж|сбрасыв|проверял|already tried|restarted|checked|reset)/i.test(joined);
     if (!mentionedTried) {
-      unknowns.push(language === "ru"
+      unknowns.push(ownerLang === "ru"
         ? "Что уже пробовал — чем грозит: собеседник может начать с базовых шагов."
         : "What was already tried — risk: recipient may start with basic troubleshooting.");
     }

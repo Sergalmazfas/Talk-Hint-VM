@@ -1,5 +1,12 @@
 # Состояние команды и проекта
 
+## 08.12.2026 — Исправлены 3 ошибки ночной очереди (`a18c8cc4`, `76d62b63`) в Dev
+
+- Язык звонка отделён от языка чата: для США и опросника Hint `language = "en"` по умолчанию, `sayAsk` и первая фраза 100% EN (`questionnaire.ts`, `front.ts`, `plans.ts`).
+- `/api/secretary/tasks` больше не переписывает подписанный `instruction`; структурированная карточка только в `/api/secretary/prepare-card` до подписи; английская первая фраза без русского `goal` (`routes.ts`, `manualSecretary.ts`).
+- `plans.ts` и `manualSecretary.ts` не подставляют «Получатель» в `recipient` (пусто + запись в `unknowns`).
+- Проверка в Dev: `tsc` PASS, 32/32 тестов PASS, 5 живых звонков + `prepare-card` + опросник Hint PASS. Созданы `team/experiments.md` и `team/architecture/tech-passport.md`. Без DDL и без Publish.
+
 ## 08.12.2026 — Ночная очередь 07→08.12: Шаги 1–2 DONE (Dev), Шаг 3 → Mac `032.md`, Шаг 4 STOP (UDP)
 
 - **Шаг 1 (🟢 DONE, `a18c8cc4`):** Агата и текстовый чат ведут сбор звонка сами и отдают карточку через `propose_call_plan` напрямую в общую розетку; не-звонковые дела (`tables/documents/maps/memory/web`) идут напрямую без модели-диспетчера. Убраны блокировки Hint без `targetPhone`, `taskGap` и `bundled_questions`/длинных `expectedQuestions`. Проверены все 6 сценариев в Dev (`gpt-6-sol`, без набора), включая Excel Grace → `DISPATCHED_DIRECT: tables`.
