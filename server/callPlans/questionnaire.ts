@@ -1,16 +1,52 @@
-import { callPlanSchema } from "../../shared/callPlan";
-import { confirmedHintOwnerFacts } from "../../shared/hintOwnerFacts";
+import { callPlanSchema, type CallPlan } from "../../shared/callPlan";
+import { confirmedHintOwnerFacts, type HintOwnerFact } from "../../shared/hintOwnerFacts";
 import { withHintTarget } from "./target";
+import { detectTextLanguage } from "./manualSecretary";
 
 type Turn = { role: string; content: string };
 export type HintPreparation = {
-  goal: string; history: Turn[]; opening: { phraseEn: string; translation: string };
+  goal: string;
+  history: Turn[];
+  opening: { phraseEn: string; translation: string };
   ownerAnswerFacts?: unknown;
+  unknowns?: string[];
 };
+
+function extractDeterministicOwnerFacts(userTexts: string[], targetPhone?: string): HintOwnerFact[] {
+  const extracted: HintOwnerFact[] = [];
+  const targetDigits = targetPhone ? targetPhone.replace(/\D/g, "") : "";
+  for (const text of userTexts) {
+    // Owner's own phone explicitly marked as theirs
+    const phoneMatch = text.match(/(?:мой\s+(?:номер|телефон)|my\s+(?:phone|number)(?:\s+is)?)\s*[:\-]?\s*(\+?1?[\s\-().]?\d{3}[\s\-().]?\d{3}[\s\-().]?\d{4})/i);
+    if (phoneMatch) {
+      const value = phoneMatch[1].trim();
+      const digits = value.replace(/\D/g, "");
+      if (!targetDigits || digits !== targetDigits) {
+        extracted.push({ kind: "phone", value, sourceQuote: phoneMatch[0].trim(), disclosure: "on_request" });
+      }
+    }
+    // Owner's name
+    const nameMatch = text.match(/(?:меня\s+зовут|мо[её]\s+имя|my\s+name\s+is)\s+([A-ZА-ЯЁ][a-zа-яёA-ZА-ЯЁ\-]{1,40})/i);
+    if (nameMatch) {
+      extracted.push({ kind: "name", value: nameMatch[1].trim(), sourceQuote: nameMatch[0].trim(), disclosure: "on_request" });
+    }
+    // Phone/device model
+    const deviceMatch = text.match(/\b(iPhone(?:\s+\d+(?:\s+(?:Pro|Max|Plus|Mini))*)?|Samsung\s+Galaxy(?:\s+[A-Z0-9]+)?|Google\s+Pixel(?:\s+\d+(?:\s+Pro)?)?)\b/i);
+    if (deviceMatch) {
+      extracted.push({ kind: "device", value: deviceMatch[1].trim(), sourceQuote: deviceMatch[0].trim(), disclosure: "on_request" });
+    }
+  }
+  return extracted;
+}
+
 /** Preserve answers WITH their questions; never silently truncate facts to fit. */
 export function questionnairePlan(input: HintPreparation, targetPhone?: string) {
-  const ownerAnswerFacts = confirmedHintOwnerFacts(input.ownerAnswerFacts,
-    input.history.filter(t => t.role === "user").map(t => t.content));
+  const userTexts = input.history.filter(t => t.role === "user").map(t => t.content);
+  const combinedRawFacts = [
+    ...(Array.isArray(input.ownerAnswerFacts) ? input.ownerAnswerFacts : []),
+    ...extractDeterministicOwnerFacts(userTexts, targetPhone),
+  ];
+  const ownerAnswerFacts = confirmedHintOwnerFacts(combinedRawFacts, userTexts);
   const ownerFacts: string[] = [];
   let question = "";
   for (const turn of input.history) {
@@ -29,13 +65,28 @@ export function questionnairePlan(input: HintPreparation, targetPhone?: string) 
       if (fact) ownerFacts.push(fact);
     }
   }
+  const conversationText = [...userTexts, input.goal].join(" ");
+  const language: CallPlan["language"] = detectTextLanguage(conversationText);
+  const unknowns: string[] = (input.unknowns ?? [])
+    .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+    .map(u => u.trim().slice(0, 500))
+    .slice(0, 20);
+  if (!unknowns.length) {
+    const joined = conversationText.toLowerCase();
+    const mentionedTried = /(?:пробовал|перезагруж|сбрасыв|проверял|already tried|restarted|checked|reset)/i.test(joined);
+    if (!mentionedTried) {
+      unknowns.push(language === "ru"
+        ? "Что уже пробовал — чем грозит: собеседник может начать с базовых шагов."
+        : "What was already tried — risk: recipient may start with basic troubleshooting.");
+    }
+  }
   const plan = callPlanSchema.parse({
     goal: input.goal, ownerFacts, ownerAnswerFacts, sayAsk: [input.opening.phraseEn],
-    expectedQuestions: [], unknowns: [], disclosurePolicy: {
+    expectedQuestions: [], unknowns, disclosurePolicy: {
       allowed: ["Confirmed owner's phone, name, address, phone model and truck, when asked."],
       forbidden: ["Passwords, PINs, one-time codes, card and financial account numbers must not be disclosed."],
     },
-    language: "en", executor: "hint", intakeOrigin: "preparation",
+    language, executor: "hint", intakeOrigin: "preparation",
     ...(targetPhone ? { targetPhone } : {}),
   });
   return callPlanSchema.parse(withHintTarget(plan));

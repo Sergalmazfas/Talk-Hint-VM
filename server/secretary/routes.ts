@@ -67,6 +67,37 @@ export function registerSecretaryRoutes(app: Express, deps: SecretaryWorkerDepen
     }
   });
 
+  app.post("/api/secretary/prepare-card", authMiddleware, async (req, res) => {
+    const userId = ownerId(req);
+    if (!userId) return res.status(401).json({ error: "Unauthorized" });
+    const phoneNumber = typeof req.body?.phoneNumber === "string" ? req.body.phoneNumber.trim() : "";
+    const rawInstruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
+    if (!/^\+1\d{10}$/.test(phoneNumber)) {
+      return res.status(422).json({ code: "SECRETARY_PHONE_REQUIRED", error: "Укажите номер США в формате +1XXXXXXXXXX." });
+    }
+    if (!rawInstruction) {
+      return res.status(422).json({ code: "SECRETARY_INSTRUCTION_REQUIRED", error: "Опишите, что нужно сделать Кате." });
+    }
+    try {
+      const { manualSecretaryPlan } = await import("../callPlans/manualSecretary");
+      const { secretaryInstruction } = await import("../../shared/callPlan");
+      const { planHash } = await import("../callPlans/store");
+      const { signSecretaryConfirmation } = await import("./confirmation");
+      const plan = manualSecretaryPlan(rawInstruction, phoneNumber);
+      const instruction = secretaryInstruction(plan);
+      const confirmationToken = signSecretaryConfirmation(userId, instruction);
+      return res.status(200).json({
+        plan,
+        planHash: planHash(plan),
+        phoneNumber,
+        instruction,
+        confirmationToken,
+      });
+    } catch (error) {
+      sendError(res, error, "Could not prepare Secretary card.");
+    }
+  });
+
   app.post("/api/secretary/tasks", authMiddleware, async (req, res) => {
     const userId = ownerId(req);
     if (!userId) return res.status(401).json({ error: "Unauthorized" });
@@ -122,9 +153,13 @@ export function registerSecretaryRoutes(app: Express, deps: SecretaryWorkerDepen
         throw Object.assign(new Error("Secretary conversation service is not configured."), { status: 503 });
       }
       if (live) {
+        const { normalizeManualSecretaryInstruction } = await import("../callPlans/manualSecretary");
+        const structuredInstruction = typeof req.body?.instruction === "string" && typeof req.body?.phoneNumber === "string"
+          ? normalizeManualSecretaryInstruction(req.body.instruction, req.body.phoneNumber)
+          : req.body?.instruction;
         const result = await createLiveSecretaryTask(userId, {
           phoneNumber: req.body?.phoneNumber,
-          instruction: req.body?.instruction,
+          instruction: structuredInstruction,
           voiceProvider: provider,
           clientRequestId: req.body?.clientRequestId,
           translationLanguage,

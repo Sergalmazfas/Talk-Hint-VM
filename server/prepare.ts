@@ -415,8 +415,11 @@ export function prepareOpeningPhrase(
     // Persist before clearing the only source of questionnaire facts. Failure keeps it retryable.
     const ownerAnswerFacts = confirmedHintOwnerFacts(parsed.ownerAnswerFacts,
       history.filter(t => t.role === "user").map(t => t.content));
+    const unknowns = Array.isArray(parsed.unknowns)
+      ? parsed.unknowns.filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0).map((u: string) => u.trim())
+      : undefined;
     const hintPlan = persistHint ? await persistHint({ goal: confirmedGoal,
-      history: [...history], opening, ownerAnswerFacts }) : undefined;
+      history: [...history], opening, ownerAnswerFacts, unknowns }) : undefined;
     // Goal confirmed and opening delivered — preparation is done.
     clearPrepareState(userId);
     return {
