@@ -87,7 +87,11 @@ struct ChatHintFoxVAD {
     var threshold = 0.02
     var hangoverMs: Int64 = 600
     var minVoicedMs: Int64 = 100
+    /// 031: stricter energy for barge-in over Bluetooth playback (echo leaks through HFP).
+    var loudThreshold = ChatHintFoxBargeIn.bluetoothThreshold
     private(set) var voicedRunMs: Int64 = 0
+    /// 031: continuous run of frames at or above `loudThreshold`.
+    private(set) var loudRunMs: Int64 = 0
     private(set) var inSpeech = false
     private(set) var lastLevel = 0.0
     private var lastVoicedEnd: Int64?
@@ -95,6 +99,7 @@ struct ChatHintFoxVAD {
     mutating func process(frame: Data, endMono: Int64) -> Event? {
         let duration = Int64(frame.count / 2) * 1000 / Int64(ChatHintFoxContract.sampleRate)
         lastLevel = ChatHintFoxPCM.rms(frame)
+        loudRunMs = lastLevel >= loudThreshold ? loudRunMs + duration : 0
         if lastLevel >= threshold {
             voicedRunMs += duration
             lastVoicedEnd = endMono
@@ -110,6 +115,36 @@ struct ChatHintFoxVAD {
     }
 }
 
+/// 031: barge-in decision during active playback. Speaker / receiver / wired keep the
+/// 300 ms responsiveness; Bluetooth needs louder (≥ 0.045 RMS) and longer (≥ 500 ms) voice,
+/// and loud frames inside the 400 ms hold-off after playback start / the last
+/// `playback.reset` do not count (echo of the first frames over Bluetooth).
+enum ChatHintFoxBargeIn {
+    static let baseRunMs: Int64 = 300
+    static let bluetoothThreshold = 0.045
+    static let bluetoothRunMs: Int64 = 500
+    static let bluetoothHoldoffMs: Int64 = 400
+
+    static func isBluetooth(_ route: String?) -> Bool { route == "bluetooth" }
+
+    /// `sincePlaybackStartMs`: time since playback became active or since the last reset.
+    static func shouldInterrupt(route: String?, voicedRunMs: Int64, loudRunMs: Int64,
+                                sincePlaybackStartMs: Int64) -> Bool {
+        guard isBluetooth(route) else { return voicedRunMs >= baseRunMs }
+        let afterHoldoff = max(0, sincePlaybackStartMs - bluetoothHoldoffMs)
+        return min(loudRunMs, afterHoldoff) >= bluetoothRunMs
+    }
+
+    /// Stage-log route name: bluetooth / speaker / receiver / wired / unknown.
+    static func logRoute(_ route: String?) -> String {
+        switch route {
+        case "bluetooth", "speaker", "receiver": return route!
+        case "headphones", "wired": return "wired"
+        default: return "unknown"
+        }
+    }
+}
+
 /// Lock-protected flag read on the audio thread: capture frames leave the tap only
 /// while the session that issued the permit is alive and `ready`.
 final class ChatHintFoxCapturePermit: @unchecked Sendable {
@@ -121,8 +156,17 @@ final class ChatHintFoxCapturePermit: @unchecked Sendable {
 
 /// Bounded (≤ 60 s) playback queue pulled by the real render callback.
 /// Records the first non-zero rendered sample after `arm()` on the monotonic clock.
+///
+/// 031: start jitter buffer. After `flush()` or once the queue ran dry, rendering stays
+/// silent (without consuming anything) until `preRollSamples` (80 ms) are queued, or until
+/// queued audio has waited `preRollTimeoutSamples` (120 ms of rendered time) so a short
+/// reply never hangs. Then everything queued plays back to back.
 final class ChatHintFoxPlaybackBuffer: @unchecked Sendable {
+    static let defaultPreRollSamples = ChatHintFoxContract.sampleRate * 80 / 1000      // 1920
+    static let defaultPreRollTimeoutSamples = ChatHintFoxContract.sampleRate * 120 / 1000 // 2880
     let capacity: Int
+    let preRollSamples: Int
+    let preRollTimeoutSamples: Int
     private let lock = NSLock()
     private var ring: [Int16]
     private var head = 0
@@ -131,11 +175,20 @@ final class ChatHintFoxPlaybackBuffer: @unchecked Sendable {
     private var firstRender: Int64?
     private var lastNonZero: Int64?
     private var level: Float = 0
+    private var preRolling = true
+    private var preRollWaited = 0
 
-    init(capacitySamples: Int = ChatHintFoxContract.playbackLimitBytes / 2) {
+    init(capacitySamples: Int = ChatHintFoxContract.playbackLimitBytes / 2,
+         preRollSamples: Int = ChatHintFoxPlaybackBuffer.defaultPreRollSamples,
+         preRollTimeoutSamples: Int = ChatHintFoxPlaybackBuffer.defaultPreRollTimeoutSamples) {
         capacity = capacitySamples
+        self.preRollSamples = max(0, preRollSamples)
+        self.preRollTimeoutSamples = max(0, preRollTimeoutSamples)
         ring = [Int16](repeating: 0, count: capacitySamples)
     }
+
+    /// true while the start jitter buffer is still filling (render outputs silence).
+    var isPreRolling: Bool { lock.lock(); defer { lock.unlock() }; return preRolling }
 
     /// false = overflow; nothing is silently dropped, the caller must stop visibly.
     func enqueue(_ data: Data) -> Bool {
@@ -148,7 +201,9 @@ final class ChatHintFoxPlaybackBuffer: @unchecked Sendable {
         }
         return true
     }
-    func flush() { lock.lock(); head = 0; count = 0; level = 0; lock.unlock() }
+    func flush() {
+        lock.lock(); head = 0; count = 0; level = 0; preRolling = true; preRollWaited = 0; lock.unlock()
+    }
     var queuedSamples: Int { lock.lock(); defer { lock.unlock() }; return count }
     func arm() { lock.lock(); armed = true; firstRender = nil; lock.unlock() }
     func takeFirstRender() -> Int64? {
@@ -167,9 +222,21 @@ final class ChatHintFoxPlaybackBuffer: @unchecked Sendable {
         var firstNonZero: Int?
         var lastIndex: Int?
         for i in 0..<frames {
+            if preRolling {
+                if count > 0, count >= preRollSamples || preRollWaited >= preRollTimeoutSamples {
+                    preRolling = false; preRollWaited = 0
+                } else {
+                    // Jitter buffer still filling: silence, nothing consumed.
+                    if count > 0 { preRollWaited += 1 }
+                    out[i] = 0
+                    continue
+                }
+            }
             if count > 0 {
                 let value = ring[head]
                 head = (head + 1) % capacity; count -= 1
+                // Ran dry: the next reply starts with a fresh jitter buffer.
+                if count == 0 { preRolling = true; preRollWaited = 0 }
                 let sample = Float(value) / 32767
                 out[i] = sample
                 if value != 0 {

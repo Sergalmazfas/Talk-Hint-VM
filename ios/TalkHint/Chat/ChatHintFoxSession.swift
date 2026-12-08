@@ -103,6 +103,10 @@ final class ChatHintFoxSession {
     private var timers: [Task<Void, Never>] = []
     private var meter: Task<Void, Never>?
     private var reportedLevel = 0.0
+    /// 031: monotonic ms when playback last became active / the last valid playback.reset
+    /// (start of the Bluetooth barge-in hold-off).
+    private var playbackSinceMs: Int64?
+    private var lastResetAtMs: Int64?
     private var maxSeconds = 300
     private var readyAtMs: Int64?
     private(set) var firstFrameAtMs: Int64?
@@ -410,6 +414,7 @@ final class ChatHintFoxSession {
         guard let next = object["epoch"] as? Int else { return }
         epoch = next
         awaitingReset = false
+        lastResetAtMs = deps.clock()
         audio?.flush()
         pendingDeltas.removeAll { $0.epoch != next }
         pendingDeltaBytes = pendingDeltas.reduce(0) { $0 + $1.pcm.count }
@@ -498,6 +503,8 @@ final class ChatHintFoxSession {
         }
         outSeq += 1
         let activePlayback = playbackActive
+        let now = deps.clock()
+        if activePlayback { if playbackSinceMs == nil { playbackSinceMs = now } } else { playbackSinceMs = nil }
         switch vad.process(frame: frame, endMono: end) {
         case .speechStarted?:
             if !activePlayback { waitingForAnswer = false }
@@ -508,12 +515,23 @@ final class ChatHintFoxSession {
         case nil: break
         }
         // Barge-in: sustained voice over our own playback (echo-cancelled input).
-        if activePlayback, !awaitingReset, vad.voicedRunMs >= 300 { interrupt() }
+        // 031: Bluetooth needs louder, longer voice after a hold-off (ChatHintFoxBargeIn).
+        guard activePlayback, !awaitingReset else { return }
+        let since = now - max(playbackSinceMs ?? now, lastResetAtMs ?? Int64.min)
+        if ChatHintFoxBargeIn.shouldInterrupt(route: audio?.route, voicedRunMs: vad.voicedRunMs,
+                                              loudRunMs: vad.loudRunMs, sincePlaybackStartMs: since) {
+            interrupt(trigger: "barge_in")
+        }
     }
 
     /// Mute and drop our queue at once, then tell the server. Connection stays unless it refuses.
-    func interrupt() {
+    /// 031: every interrupt logs its trigger, route and levels (numbers only, no audio/text).
+    func interrupt(trigger: String = "manual") {
         guard live, ready, !awaitingReset else { return }
+        let input = String(format: "%.4f", vad.lastLevel)
+        let output = String(format: "%.4f", audio?.outputLevel ?? 0)
+        log.record("interrupt", "trigger=\(trigger) route=\(ChatHintFoxBargeIn.logRoute(audio?.route)) "
+                   + "voicedRunMs=\(vad.voicedRunMs) inputRms=\(input) outputLevel=\(output) queuedMs=\(audio?.queuedMs ?? 0)")
         audio?.flush()
         clearPendingDeltas()
         awaitingReset = true

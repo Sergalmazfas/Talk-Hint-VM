@@ -127,6 +127,7 @@
 		86107904652A528FED8B045A /* HintDtmfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47B555F4630C4376889E5368 /* HintDtmfTests.swift */; };
 		8680A8303457434C694972B1 /* ChatLocalDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8A9D96E5DF70277F28A960 /* ChatLocalDictation.swift */; };
 		87A253F775C941D13082D555 /* ChatCopyPhoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A6AF65017354B413F67B484 /* ChatCopyPhoneTests.swift */; };
+		8F67939014BDA0DE32C9C281 /* ChatHintFoxBluetoothTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7437140ADD063DD67B1D0D2 /* ChatHintFoxBluetoothTests.swift */; };
 		90699B98A31BA3AB31A53D6C /* ChatHintFoxAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD8D154C6833C75448B2BD44 /* ChatHintFoxAudio.swift */; };
 		92E17031952E55D916FE61E0 /* NativeSessionStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 795B594D4DF66FEC44F626EF /* NativeSessionStorageTests.swift */; };
 		93E34C23AE7AE189EE7ADCFE /* TemplatesViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12659A5E900AE9A9E068AF9E /* TemplatesViewController.swift */; };
@@ -433,6 +434,7 @@
 		E5674B3633C24B93A0DB6380 /* ChatHintFoxMicStartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHintFoxMicStartTests.swift; sourceTree = "<group>"; };
 		E6225B295352F43D12D50C90 /* CopilotCloneSpeechOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopilotCloneSpeechOutput.swift; sourceTree = "<group>"; };
 		E680CBBFB545D2CCE907EA06 /* ChatAgataAudioRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAgataAudioRoutingTests.swift; sourceTree = "<group>"; };
+		E7437140ADD063DD67B1D0D2 /* ChatHintFoxBluetoothTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHintFoxBluetoothTests.swift; sourceTree = "<group>"; };
 		EBB7937840B084AB2BA9705D /* SecretaryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretaryViewController.swift; sourceTree = "<group>"; };
 		EC5D9E14E441E6F289E1FAB0 /* ChatMenuButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMenuButton.swift; sourceTree = "<group>"; };
 		ED95137AE4CAE8153633C96F /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/Agata.strings; sourceTree = "<group>"; };
@@ -534,6 +536,7 @@
 				62E45A4659A83039E0830EAE /* ChatDictationTests.swift */,
 				4B1C27FE2D15A539A2F57D91 /* ChatDocumentsTests.swift */,
 				0E6A3C80ED64E8D9893ACBC4 /* ChatFileCardTests.swift */,
+				E7437140ADD063DD67B1D0D2 /* ChatHintFoxBluetoothTests.swift */,
 				8289EB7D1EBD839F16D31F94 /* ChatHintFoxCaseTests.swift */,
 				8F12B23F24D98EB7B0AF0EF6 /* ChatHintFoxContextFeedTests.swift */,
 				930AE3C3F0F05A3446F5BE32 /* ChatHintFoxDirectStartTests.swift */,
@@ -1054,6 +1057,7 @@
 				2CA52A1769E82F90CE97D67B /* ChatDictationTests.swift in Sources */,
 				C21FF8E553A715A0BEBBD961 /* ChatDocumentsTests.swift in Sources */,
 				EDBBFB0BF2456A62CC3C38C5 /* ChatFileCardTests.swift in Sources */,
+				8F67939014BDA0DE32C9C281 /* ChatHintFoxBluetoothTests.swift in Sources */,
 				5B72FD585E539B49E947314C /* ChatHintFoxCaseTests.swift in Sources */,
 				9FF92CAD3323B08E843FF402 /* ChatHintFoxContextFeedTests.swift in Sources */,
 				3C3DDAD2CA07881F5D9DB922 /* ChatHintFoxDirectStartTests.swift in Sources */,

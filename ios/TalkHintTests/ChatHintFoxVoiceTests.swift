@@ -587,7 +587,8 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         XCTAssertFalse(box.run.phases.contains(.speaking))
         // Non-zero audio rendered → speaking.
         socket.server(delta(1))
-        audio.render(frames: 480, at: harness.now + 20)
+        // 031: 40 ms < the 80 ms jitter buffer → released by the 120 ms pre-roll timeout.
+        audio.render(frames: 3_360, at: harness.now + 20)
         harness.now += 40
         await HintFoxHarness.settle(4)
         XCTAssertEqual(box.run.phases.last, .speaking)
@@ -1001,6 +1002,8 @@ final class ChatHintFoxVoiceTests: XCTestCase {
         let speechEnd = t - 20
         for _ in 0..<31 { audio.capture(HintFoxFixture.pcm(0), end: t); t += 20 }    // 620 ms silence
         socket.server(delta(0, HintFoxFixture.pcm(0, samples: 240) + HintFoxFixture.pcm(800, samples: 240)))
+        // 031: fill the 80 ms jitter buffer so the render below plays at once.
+        for seq in 1...3 { socket.server(delta(seq)) }
         // Arrival of audio.delta is NOT the measurement; only rendering is.
         await HintFoxHarness.settle(3)
         XCTAssertTrue(box.run.latency.isEmpty)
