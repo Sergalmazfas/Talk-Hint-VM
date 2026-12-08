@@ -22,6 +22,7 @@ export type CaseRecord = {
   tableWork?: TableWork;
   evidence?: Record<string, unknown>;
   sourceSequence?: number;
+  sourceAttachmentIds?: string[];
 };
 const decode = (row: any): CaseRecord => ({ ...row.usage.assistantCase, id: row.id });
 /** Durable chat-scoped work/outbox in existing JSONB, NOT workbook jobs or new DDL.
@@ -98,8 +99,10 @@ export class AssistantStore {
     try { await db.query("BEGIN"); const r = await fn(db); await db.query("COMMIT"); return r; }
     catch (e) { await db.query("ROLLBACK"); throw e; } finally { db.release(); }
   }
-  async accept(user: string, conversation: string, session: string, request: string, text: string, sourceSequence?: number) {
+  async accept(user: string, conversation: string, session: string, request: string, text: string,
+    sourceSequence?: number, sourceAttachmentIds?: string[]) {
     stableCaseText(text);
+    const attIds = Array.from(new Set((sourceAttachmentIds ?? []).filter(Boolean)));
     return this.tx(async db => {
       const conv = (await db.query("SELECT next_sequence FROM chat_conversations WHERE id=$1 AND user_id=$2 FOR UPDATE",
         [conversation, user])).rows[0];
@@ -110,23 +113,51 @@ export class AssistantStore {
       if (old) {
         return decode(old);
       }
+      // One attachment -> one active case (prevent duplicate parallel cases for the same file).
+      if (attIds.length) {
+        const activeDup = (await db.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+          AND usage->'assistantCase'->>'state' IN ('accepted','running','waiting_jobs')
+          AND COALESCE(usage->'assistantCase'->'sourceAttachmentIds','[]'::jsonb) ?| $3::text[]
+          ORDER BY sequence DESC LIMIT 1`,
+        [user, conversation, attIds])).rows[0];
+        if (activeDup) return decode(activeDup);
+      }
       const prior = (await db.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
         AND usage->'assistantCase'->>'state'='needs_input' ORDER BY sequence DESC LIMIT 1 FOR UPDATE`,
       [user, conversation])).rows[0];
       if (prior) {
         const task = decode(prior);
-        if ((task.requests?.length ?? 0) >= 32) throw Error("CASE_TOO_MANY_UPDATES");
-        task.requests = [...(task.requests ?? [task.request]), request];
-        task.generation++; task.state = "accepted"; task.text = text;
-        task.updatedAt = Date.now(); task.deliveries = {}; task.session = session; task.evidence ??= {};
-        task.sourceSequence = sourceSequence;
-        await db.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase}',$2::jsonb),
-          action=NULL,text='Продолжаю подготовку поручения.',updated_at=now() WHERE id=$1`,
-        [task.id, JSON.stringify(task)]);
-        return task;
+        let compatible = true;
+        if (attIds.length && task.assistant) {
+          const attRows = (await db.query(`SELECT mime_type, name FROM chat_attachments WHERE user_id=$1 AND id = ANY($2::text[])`,
+            [user, attIds])).rows as Array<{ mime_type: string; name: string }>;
+          const hasSpreadsheet = attRows.some(a =>
+            ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv"].includes(a.mime_type)
+            || /\.(?:xlsx|xls|csv)$/i.test(a.name || ""));
+          const hasNonTable = attRows.some(a =>
+            !["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv"].includes(a.mime_type)
+            && !/\.(?:xlsx|xls|csv)$/i.test(a.name || ""));
+          // Never mix a newly attached file into an open case of a different type.
+          if (task.assistant === "tables" && hasNonTable && !hasSpreadsheet) compatible = false;
+          else if (task.assistant === "documents" && hasSpreadsheet && !hasNonTable) compatible = false;
+          else if (!["tables", "documents"].includes(task.assistant)) compatible = false;
+        }
+        if (compatible) {
+          if ((task.requests?.length ?? 0) >= 32) throw Error("CASE_TOO_MANY_UPDATES");
+          task.requests = [...(task.requests ?? [task.request]), request];
+          task.generation++; task.state = "accepted"; task.text = text;
+          task.updatedAt = Date.now(); task.deliveries = {}; task.session = session; task.evidence ??= {};
+          task.sourceSequence = sourceSequence;
+          if (attIds.length) task.sourceAttachmentIds = Array.from(new Set([...(task.sourceAttachmentIds ?? []), ...attIds]));
+          await db.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase}',$2::jsonb),
+            action=NULL,text='Продолжаю подготовку поручения.',updated_at=now() WHERE id=$1`,
+          [task.id, JSON.stringify(task)]);
+          return task;
+        }
       }
       const id = randomUUID(), task: CaseRecord = { id, user, conversation, session, request,
-        generation: 1, state: "accepted", text, updatedAt: Date.now(), deliveries: {}, requests: [request], evidence: {}, sourceSequence };
+        generation: 1, state: "accepted", text, updatedAt: Date.now(), deliveries: {}, requests: [request],
+        evidence: {}, sourceSequence, ...(attIds.length ? { sourceAttachmentIds: attIds } : {}) };
       await db.query(`INSERT INTO chat_messages
         (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,usage)
         VALUES($1,$2,$3,$4,$5,$6,'assistant',$7,'complete','[]',$8)`,
@@ -252,7 +283,7 @@ export class AssistantStore {
       tariff: "Google public list2026-12-07 Routes EssentialsUSD5/1000; TextSearch EnterpriseUSD35/1000; not invoice" }, state === "attempt");
     if (!r.rowCount) throw Error("MAPS_LEDGER_OR_REPEAT_REJECTED");
   }
-  async pythonFailure(task: CaseRecord, details: { status?: number; code?: string; param?: string; requestId?: string; errorClass?: string }) {
+  async pythonFailure(task: CaseRecord, details: { status?: number; code?: string; param?: string; requestId?: string; errorClass?: string; stage?: string; reason?: string }) {
     await this.pool.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase,pythonFailure}',$4::jsonb)
       WHERE id=$1 AND user_id=$2 AND (usage->'assistantCase'->>'generation')::int=$3`,
     [task.id, task.user, task.generation, JSON.stringify(details)]);

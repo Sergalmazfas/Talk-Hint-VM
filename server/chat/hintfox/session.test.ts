@@ -288,4 +288,24 @@ describe("HintFox full duplex server, synthetic sockets only", () => {
     await vi.advanceTimersByTimeAsync(1001);
     expect(f.store.finish).toHaveBeenCalledWith("owner", f.row.id, "silence_limit", 10, expect.any(Object));
   });
+  it("does not swallow a new phrase with stale tailEpoch after interrupt", async () => {
+    const f = setup(); await f.start();
+    const tone = Buffer.alloc(960);
+    for (let i = 0; i < tone.length; i += 2) tone.writeInt16LE(1200, i);
+    const b64 = tone.toString("base64");
+    // Interrupt while provider is silent: next output audio must use the NEW epoch immediately.
+    f.ws.event({ type: "interrupt" });
+    f.event({ type: "session.output_audio.delta", delta: b64 });
+    const afterSilentInterrupt = f.ws.sent.filter(e => e.type === "audio.delta").at(-1);
+    expect(afterSilentInterrupt?.epoch).toBe(1);
+    // Interrupt while provider is actively speaking: tailEpoch expires after 500ms so new phrase is not dropped.
+    f.ws.event({ type: "interrupt" });
+    f.event({ type: "session.output_audio.delta", delta: b64 });
+    const duringTail = f.ws.sent.filter(e => e.type === "audio.delta").at(-1);
+    expect(duringTail?.epoch).toBe(1);
+    await vi.advanceTimersByTimeAsync(501);
+    f.event({ type: "session.output_audio.delta", delta: b64 });
+    const afterTailCap = f.ws.sent.filter(e => e.type === "audio.delta").at(-1);
+    expect(afterTailCap?.epoch).toBe(2);
+  });
 });

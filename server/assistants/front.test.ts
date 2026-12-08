@@ -50,7 +50,8 @@ it.each(["text", "agata"] as const)("routes all five approved requests through t
     let result = "";
     for await (const e of generateAssistantFront("gpt-6-sol", request(phrase),
       new AbortController().signal, "ru", frontName === "agata", front)) result += e.text ?? "";
-    expect(result).toContain("Занимаюсь");
+    expect(result).toMatch(/^(Да, смотрю\.|Секунду\.|Хорошо, проверяю\.)$/);
+    expect(result).not.toContain("Результат появится в чате");
   }
   expect(chosen).toEqual(scenarios.map(([, helper]) => helper));
   expect(dispatch).toHaveBeenCalledTimes(5);
@@ -69,7 +70,8 @@ it("keeps model speech and task acceptance independent, with no implicit dial or
   const words: string[] = [];
   for await (const e of generateAssistantFront("gpt-6-sol", request("Дело и разговор"),
     new AbortController().signal, "ru", true, control)) if (e.text) words.push(e.text);
-  expect(words).toEqual(["Занимаюсь. Результат появится в чате."]);
+  expect(words).toEqual(["Продолжим разговор."]);
+  expect(words.join(" ")).not.toContain("Результат появится в чате");
   expect(control.dispatch).toHaveBeenCalledOnce();
 });
 it("resolves conversation language from owner speech even when UI language is en", () => {
@@ -230,5 +232,81 @@ it("speaks completed work ONLY on a Retell-requested turn and never claims playb
   expect(JSON.stringify(socket.send.mock.calls)).toContain("кнопкой");
   expect(JSON.stringify(socket.send.mock.calls)).not.toContain('"end_call"');
   // Do not call start/finish: this is a synthetic Retell protocol frame, no actual provider.
+  clearTimeout((bridge as any).idle); clearTimeout((bridge as any).deadline);
+});
+
+it("keeps conversation language from Russian turns when latest message is only an English filename", () => {
+  const history: Message[] = [
+    { ...request("Посмотри этот файл")[0], sequence: 1 },
+    { ...request("Grace_v71.xlsx")[0], id: "file-only", sequence: 2, attachmentIds: ["a1"] },
+  ];
+  expect(resolveConversationLanguage(history, "en")).toBe("ru");
+});
+
+it("does not misroute a new PDF attachment to tables when an older xlsx is in history", () => {
+  const meta = [
+    { id: "old-x", name: "Grace_v71.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+    { id: "new-p", name: "confirmation.pdf", mimeType: "application/pdf" },
+  ];
+  const decision = applySpreadsheetDispatchRule(
+    { operation: "dispatch_case", assistant: "documents", historyQuery: "" },
+    { text: "Прочитай этот pdf", attachmentIds: ["new-p"] },
+    meta,
+  );
+  expect(decision.assistant).toBe("documents");
+});
+
+it("passes reasoning: none in fast front routing and maps OpenAI 400 codes to clear Russian reasons", async () => {
+  const front = { dispatch: vi.fn(), status: vi.fn() };
+  calls.create.mockReturnValueOnce({ withResponse: async () => ({
+    data: (async function* () {
+      yield { type: "response.output_text.delta", delta: "Слушаю." };
+      yield { type: "response.completed", response: { status: "completed" } };
+    })(), request_id: "req_fast",
+  }) });
+  for await (const _e of generateAssistantFront("gpt-6-sol", request("Привет"),
+    new AbortController().signal, "ru", true, front)) { /* consume */ }
+  expect(calls.create.mock.calls[0][0].reasoning).toEqual({ effort: "none" });
+  expect(formatAssistantFailure("hint_prep", "MODEL_HTTP_400")).toContain("HTTP 400");
+  expect(formatAssistantFailure("tables", "PYTHON_OUTPUT_FILES_REQUIRED")).toContain("итоговый файл");
+});
+
+it("AgataBridge streams directly from ChatService.subscribeVoice without polling repo.one", async () => {
+  const socket = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn() });
+  const origin = request("Привет Агата");
+  const reply = { ...origin[0], id: "reply-stream", role: "assistant" as const, status: "queued" as const, sequence: 9 };
+  const repo = {
+    accept: vi.fn(async () => ({ created: true, reply, message: origin[0] })),
+    claim: vi.fn(async () => true),
+    messages: vi.fn(async () => ({ messages: origin })),
+    save: vi.fn(async () => {}),
+    one: vi.fn(async () => { throw Error("SHOULD_NOT_POLL_DB"); }),
+    professionCard: vi.fn(async () => null),
+  };
+  const provider = {
+    available: () => true,
+    generate: vi.fn(async function* () {
+      yield { text: "Привет! " };
+      yield { text: "Слушаю тебя." };
+      yield { complete: true };
+    }),
+  };
+  const chat = new ChatService(repo as any, provider as any);
+  const store = {
+    own: vi.fn(async () => ({ evidence: { joined: true } })),
+    evidence: vi.fn(async () => {}),
+    modelMeter: vi.fn(() => undefined),
+  };
+  const bridge = new AgataBridge(socket as any, {
+    user_id: "owner", conversation_id: "conversation", id: "retell-stream",
+    max_seconds: 180, created_at: new Date().toISOString(), evidence: { language: "ru", joined: true },
+  }, chat as any, store as any, {} as any);
+  await bridge.event({ interaction_type: "response_required", response_id: 1,
+    transcript: [{ role: "user", content: "Привет Агата" }] });
+  for (let i = 0; i < 100 && !socket.send.mock.calls.some(c => String(c[0]).includes('"content_complete":true')); i++)
+    await new Promise(r => setTimeout(r, 5));
+  const frames = socket.send.mock.calls.map(c => JSON.parse(String(c[0])));
+  expect(frames.filter(f => f.response_type === "response").map(f => f.content).join("")).toBe("Привет! Слушаю тебя.");
+  expect(repo.one).not.toHaveBeenCalled();
   clearTimeout((bridge as any).idle); clearTimeout((bridge as any).deadline);
 });

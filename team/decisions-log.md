@@ -3,6 +3,18 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-07-prod-5-fixes-ios031"></a>
+
+## 07.12.2026 — 5 исправлений по разбору production 07.12 (Dev) + задание Mac `tasks/ios/031.md`
+
+Решение владельца: без отката, без DDL/изменений схемы БД, без Publish (Publish делает владелец) исправить по порядку все 5 пунктов разбора production 07.12:
+1. **Карточка звонка (`hint_prep` HTTP 400):** найдена первопричина — при размере `source-${task.id}` > 18 000 символов `limitedHistory()` в `server/chat/provider.ts` возвращала `[]`, отправляя `input: []` в OpenAI (`400 missing_required_parameter`). Исправлено в `provider.ts` (никогда не возвращает `[]` при наличии сообщений; безопасный лог `status/code/param/requestId` без текста), `modelFailure.ts` (allowlist 400-кодов и безопасный `param`), `runtime.ts` (`boundHintEvidence` 9 000 симв., `classifyAssistantFailure` без схлопывания в `ASSISTANT_FAILED`, короткие русские причины).
+2. **Убран шаблон «Результат появится в чате»:** удалён из `front.ts`/`runtime.ts`, запрещён в `FRONT_INSTRUCTIONS`, заменён живыми короткими фразами (`Да, смотрю.`, `Секунду.`, `Хорошо, проверяю.`, `Принял файл, смотрю.`); «Готово, в чате.» — только при реально готовом результате; язык определяется по речи чата, имена файлов (`Grace_v71.xlsx`) не переключают русский чат на английский.
+3. **Excel/PDF:** добавлено правило быстрого ответа на простые вопросы о файле через `preview_table_import` без Python-контейнера (`tables.ts`); конкретная причина падения песочницы сохраняется на всех путях (`tablePython.ts`); новые вложения не смешиваются с открытым делом другого типа, дедупликация активного дела по `sourceAttachmentIds` (`store.ts`/`runtime.ts`).
+4. **Ускорение Агаты:** убран 80-мс DB-polling в `AgataBridge.respond` (прямой стрим через `ChatService.subscribeVoice`), включён `reasoning: { effort: "none" }` в `generateAssistantFront` и прямой стрим текстовых дельт голоса.
+5. **HintFox Bluetooth:** `tailEpoch` в `server/chat/hintfox/session.ts` ограничен 500 мс, сбрасывается на паузе 180 мс / новом не прерванном `output_transcript.delta` и не включается, если провайдер молчал при `interrupt`. Написано задание `tasks/ios/031.md` для Mac (порог/гистерезис Bluetooth barge-in, лог причины `interrupt`, стартовый jitter-буфер 60–100 мс).
+**Проверка (Dev):** `tsc` PASS; `vitest` 18 passed / 318 passed / 0 failed (по затронутым модулям). Сквозной Dev-прогон: текст Агате про Mint → «Да, смотрю.» (1.48 с) → карточка `hint_prep` за 6.1 с → `confirmPlan` «Использовать» (`confirmed`, `dialed: false`); HintFox tool → карточка `hint_prep` за 9.7 с; Excel `Grace_v71.xlsx` «видишь файл?» → «Принял файл, смотрю.» (1.08 с) → ответ с листом и колонками за 7.7 с, `containerCharges: null` (без Python-контейнера); Агата было/стало на `FRONT_INSTRUCTIONS` + `FRONT_TOOLS`: первый фрагмент до голоса 911 мс → 496 мс (-415 мс в среднем; на развёрнутом вопросе до -789 мс). Publish — владельца.
+
 <a id="d-2026-12-07-chat-file-cards-ios030"></a>
 
 ## 07.12.2026 — Файлы в сообщениях чата как в ChatGPT: сервер `attachments` + задание Mac `tasks/ios/030.md`

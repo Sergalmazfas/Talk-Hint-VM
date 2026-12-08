@@ -1,5 +1,15 @@
 # Состояние команды и проекта
 
+## 07.12.2026 — 5 исправлений по разбору production 07.12 (Dev) + `tasks/ios/031.md`
+
+Исправлены в Dev все 5 пунктов по итогам разбора production 07.12 (без DDL и без Publish):
+1. `hint_prep` HTTP 400 (`limitedHistory` не возвращает `[]` при >18 000 симв.; `boundHintEvidence`; безопасные логи `status/code/param/requestId`; понятные русские ошибки без схлопывания в `ASSISTANT_FAILED`).
+2. Убран шаблон «Результат появится в чате», заменен короткими живыми ответами; язык по речи чата (имена файлов не переключают язык).
+3. Excel/PDF: простые вопросы по файлу отвечаются через `preview_table_import` без Python-контейнера; сохраняются конкретные причины сбоя песочницы; исключены дубликаты и смешивание вложений разных типов в одно дело.
+4. Агата: прямой стрим из `ChatService.subscribeVoice` (убран 80-мс DB-polling) + `reasoning: { effort: "none" }`; первый фрагмент до голоса 911 мс → 496 мс (-415 мс в среднем).
+5. HintFox Bluetooth: `tailEpoch` ограничен 500 мс и не съедает новую фразу после `interrupt`; задание для Mac передано в `tasks/ios/031.md`.
+Проверка: `tsc` PASS, 318/318 целевых тестов PASS, 4/4 живых Dev-сценария (Mint текст + «Использовать», HintFox tool → Mint карточка, Excel Grace без контейнера за 7.7 с, замер Агаты). Publish — владельца; #721 открыта до Publish.
+
 ## 07.12.2026 — Файлы в чате как в ChatGPT: сервер `attachments` готов (Dev), Mac ждёт `030.md`
 
 Сервер: `ChatRepository.messages`/`one` и `publicAttachment` отдают `attachments` (`downloadUrl`, `name`, `mimeType`, `size`) для Агаты, текстового чата и HintFox; `documents` и `export_user_table` прикрепляют файлы к сообщению; `TablePython` поддерживает `xlsx/csv/pdf/docx/png/jpg` и fallback на `containers.files.list`.

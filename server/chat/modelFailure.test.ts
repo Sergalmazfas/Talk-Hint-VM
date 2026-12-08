@@ -112,4 +112,16 @@ describe("safe model failure evidence without network or retry", () => {
       expect(JSON.stringify(saved)).not.toContain("PRIVATE_BODY");
     } finally { transaction.mockRestore(); }
   });
+  it("preserves safe OpenAI 400 code and snake_case param without leaking arbitrary text", () => {
+    const err = Object.assign(new Error("Missing required parameter: 'input'"), {
+      status: 400, code: "missing_required_parameter", param: "input", request_id: "req_400_test",
+    });
+    expect(modelFailure("request_error", err)).toMatchObject({
+      kind: "request_error", httpStatus: 400, providerCode: "missing_required_parameter", param: "input",
+    });
+    const unsafe = Object.assign(new Error("bad"), {
+      status: 400, code: "missing_required_parameter", param: "PRIVATE_SECRET_VALUE",
+    });
+    expect(modelFailure("request_error", unsafe).param).toBeUndefined();
+  });
 });

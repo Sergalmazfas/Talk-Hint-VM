@@ -134,9 +134,17 @@ export function limitedHistory(history: Message[]): Message[] {
   let remaining = 18_000;
   const chosen: Message[] = [];
   for (const m of history.filter(m => m.status === "complete").slice(-24).reverse()) {
-    const size = m.text.length + (m.action ? JSON.stringify(m.action).length + 32 : 0)
+    const metaSize = (m.action ? JSON.stringify(m.action).length + 32 : 0)
       + (m.context ? JSON.stringify(m.context).length + 80 : 0);
-    if (size > remaining) break;
+    const size = m.text.length + metaSize;
+    if (size > remaining) {
+      // Never return an empty input array when complete messages exist (OpenAI 400 missing_required_parameter).
+      if (chosen.length === 0) {
+        const textBudget = Math.max(1000, remaining - metaSize);
+        chosen.push({ ...m, text: m.text.slice(0, textBudget) });
+      }
+      break;
+    }
     chosen.push(m); remaining -= size;
   }
   return chosen.reverse();
@@ -476,6 +484,13 @@ Do not restart the interview: ask only one missing essential if needed.`;
       if (signal.aborted || error instanceof ChatError && !(error instanceof ChatModelResponseError)) throw error;
       const failure = error instanceof ChatModelResponseError ? error
         : new ChatModelResponseError(modelFailure("request_error", error), receipt?.requestId);
+      console.warn("[ChatProvider] model request failed", {
+        kind: failure.failure.kind,
+        status: failure.failure.httpStatus,
+        code: failure.failure.providerCode,
+        param: failure.failure.param,
+        requestId: failure.request_id,
+      });
       receipt = {...receipt, failure: failure.failure,
         responseState: receipt?.responseState ?? failure.failure.kind};
       throw failure;

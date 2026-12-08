@@ -37,6 +37,7 @@ export class HintFoxSession {
   private wireSeq = 0;
   private wireCounts: Record<string, number> = {};
   private tailEpoch: number | undefined;
+  private tailUntil = 0;
   private lastProviderVoice = 0;
   private closing?: Promise<void>;
   private inputSeq = 0;
@@ -150,10 +151,16 @@ export class HintFoxSession {
       // verified response IDs / cancel acknowledgement in our current contract.
       if (this.segments.assistant) this.segments.assistant.interrupted = true;
       this.pendingAudio = []; this.pendingBytes = 0;
-      // No native response.cancel contract. Keep continuous old output in its old
-      // epoch until an observed 250 ms voiced-output gap, so the phone discards the tail.
-      // This is a gap heuristic, not a provider cancellation acknowledgement.
-      this.tailEpoch ??= this.epoch;
+      // Only mark an old tail if the provider was actively speaking right now,
+      // and cap tailEpoch at 500 ms so a new phrase is never silently dropped.
+      const now = Date.now();
+      if (now - this.lastProviderVoice < 180) {
+        this.tailEpoch ??= this.epoch;
+        this.tailUntil = now + 500;
+      } else {
+        this.tailEpoch = undefined;
+        this.tailUntil = 0;
+      }
       this.send({ type: "playback.reset", epoch: ++this.epoch });
       this.send({ type: "state", state: "listening" });
       return;
@@ -293,14 +300,26 @@ export class HintFoxSession {
       }
       if (e.type === "session.output_audio.delta") {
         const bytes = pcm(e.delta, 65536);
+        const now = Date.now();
+        if (this.tailEpoch !== undefined && now >= this.tailUntil) {
+          this.tailEpoch = undefined;
+          this.tailUntil = 0;
+        }
         if (voiced(bytes)) {
-          if (Date.now() - this.lastProviderVoice >= 250) this.tailEpoch = undefined;
-          this.lastProviderVoice = Date.now();
+          if (now - this.lastProviderVoice >= 180) {
+            this.tailEpoch = undefined;
+            this.tailUntil = 0;
+          }
+          this.lastProviderVoice = now;
           this.stage("first_nonzero_output");
         }
         this.output(bytes, this.tailEpoch ?? this.epoch);
       } else if (e.type === "session.input_transcript.delta" || e.type === "session.output_transcript.delta") {
         if (typeof e.delta !== "string") throw new ChatError("LIVE_INVALID_TRANSCRIPT", 502);
+        if (e.type === "session.output_transcript.delta" && this.tailEpoch !== undefined && !this.segments.assistant?.interrupted) {
+          this.tailEpoch = undefined;
+          this.tailUntil = 0;
+        }
         if (this.assistants) {
           const role = e.type === "session.input_transcript.delta" ? "user" : "assistant";
           const last = this.assistantTurns.at(-1);

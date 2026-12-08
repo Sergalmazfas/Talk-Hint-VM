@@ -1,3 +1,13 @@
+# 07.12.2026 — 5 исправлений по разбору production 07.12 (Dev) + `tasks/ios/031.md`
+
+Выполнены все 5 пунктов по порядку (без отката, без DDL, без Publish):
+- Карточка звонка (`hint_prep` HTTP 400): устранена первопричина (`limitedHistory()` возвращала `[]` при `source` > 18 000 симв. → `400 missing_required_parameter`), добавлены `boundHintEvidence`, безопасный лог `status/code/param/requestId` и русские причины без схлопывания в `ASSISTANT_FAILED`.
+- Фронт: убран шаблон «Результат появится в чате», добавлены короткие живые ack-фразы, имена файлов (`Grace_v71.xlsx`) больше не переключают русский чат на английский.
+- Excel/PDF: простые вопросы по файлу идут через `preview_table_import` без Python-контейнера; конкретные причины падения песочницы сохраняются; активные дела дедуплицируются по `sourceAttachmentIds` и не смешивают несовместимые типы вложений.
+- Агата: убран 80-мс DB-polling в `AgataBridge` (прямой стрим через `ChatService.subscribeVoice`), включён `reasoning: { effort: "none" }` для быстрого фронта; первый фрагмент до голоса сократился с 911 мс до 496 мс (-415 мс).
+- HintFox Bluetooth: серверный `tailEpoch` ограничен 500 мс и не режет новую фразу после `interrupt`; iOS-часть передана Mac в `tasks/ios/031.md`.
+- Проверка: `tsc` PASS, 318/318 целевых тестов PASS, Dev end-to-end пройден (Mint текст + «Использовать» за 6.1 с, HintFox tool → Mint карточка за 9.7 с, Excel Grace «видишь файл?» за 7.7 с с `containerCharges: null`). Publish — владельца.
+
 # 07.12.2026 — Файлы в сообщениях чата: серверный `attachments` (`downloadUrl`) + `tasks/ios/030.md`
 
 По решению владельца (файлы в чате как в ChatGPT: карточка с именем и меткой типа, тап → QuickLook + «Поделиться»):

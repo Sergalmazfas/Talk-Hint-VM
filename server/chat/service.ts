@@ -28,6 +28,12 @@ import { defaultDocumentSummaryRequest } from "../documents/presentation";
 import { documentRemindersEnabled } from "./documentReminders";
 import { VehicleSearch } from "./vehicles";
 
+export type VoiceStreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "complete"; text: string; action?: ChatPlanAction; messageId: string }
+  | { type: "failed"; code: string }
+  | { type: "interrupted" };
+
 export class ChatService {
   assistants?: import("../assistants/runtime").AssistantsRuntime;
   hintfox?: HintFoxRuntime;
@@ -39,6 +45,13 @@ export class ChatService {
   tables?: Tables;
   async syncDocumentReminders(user: string, conversation: string) { await this.repo.syncDocumentReminders?.(user, conversation); }
   private voiceRuns = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  private voiceListeners = new Map<string, (event: VoiceStreamEvent) => void>();
+  subscribeVoice(clientRequestId: string, listener: (event: VoiceStreamEvent) => void): () => void {
+    this.voiceListeners.set(clientRequestId, listener);
+    return () => {
+      if (this.voiceListeners.get(clientRequestId) === listener) this.voiceListeners.delete(clientRequestId);
+    };
+  }
   constructor(public repo: ChatRepository, public provider: ChatProvider, private objects = new Client(),
     private planBackend: ChatPlanBackend = nativePlanBackend) {}
   async confirmPlan(user: string, conversation: string, messageId: string, planHash: string, approvalText?: string,
@@ -153,8 +166,11 @@ export class ChatService {
       // Independent of the HTTP socket: losing connection does NOT cancel or duplicate work.
       const abort = new AbortController();
       const key = `${user}:${conversation}:${result.reply.id}`;
+      const onVoiceEvent = input.mode === "voice"
+        ? (ev: VoiceStreamEvent) => this.voiceListeners.get(input.clientRequestId)?.(ev)
+        : undefined;
       const done = this.run(user, conversation, result.reply.id, result.message.sequence,
-        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter, agataCards, false, assistantSession, voiceOwner)
+        input.attachmentIds, input.context, admin, input.mode === "voice", abort, input.language, meter, agataCards, false, assistantSession, voiceOwner, onVoiceEvent)
         .catch(() => console.error("[Chat1A] background persistence unavailable; lease will expire"))
         .finally(() => this.voiceRuns.delete(key));
       if (input.mode === "voice") this.voiceRuns.set(key, { abort, done });
@@ -183,7 +199,7 @@ export class ChatService {
   }
   private async run(user: string, conversation: string, reply: string, userSequence: number, ids: string[], context?: PhoneContext, admin = false,
     voice = false, abort = new AbortController(), language = "en", meter?: ChatRoundMeter, agataCards = false, answerOnly = false,
-    assistantSession?: string, sharedOwner = false) {
+    assistantSession?: string, sharedOwner = false, onVoiceEvent?: (event: VoiceStreamEvent) => void) {
     if (!await this.repo.claim(user, reply)) return;
     let deadline = setTimeout(() => abort.abort(), 85_000);
     deadline.unref();
@@ -277,7 +293,10 @@ export class ChatService {
           if (voice && meter && agataCards) evidence.action.voiceTransport = "agata";
         }
         if (event.memoryAction) evidence.memoryAction = event.memoryAction;
-        if (event.text) text += event.text;
+        if (event.text) {
+          text += event.text;
+          if (!evidence.action) onVoiceEvent?.({ type: "delta", text: event.text });
+        }
         if (text.length > 20_000) throw new ChatError("MODEL_RESPONSE_TOO_LARGE", 502);
         if (event.complete) complete = true;
         if (Date.now() - lastSave > 150 || complete) {
@@ -296,11 +315,14 @@ export class ChatService {
       }
       if (evidence.memoryAction) {
         // Deterministic safe instruction, including old clients which have no button renderer yet.
-        text += voice ? (language === "ru" ? "\nКарточка в чате, нажми Сохранить."
+        const memNote = voice ? (language === "ru" ? "\nКарточка в чате, нажми Сохранить."
           : language === "es" ? "\nLa tarjeta está en el chat. Pulsa Guardar." : "\nThe card is in chat. Tap Save.")
           : "\nПамять: было → станет. Изменение ещё не сохранено. Используйте кнопки карточки; если их нет — требуется обновление приложения.";
+        text += memNote;
+        if (!evidence.action) onVoiceEvent?.({ type: "delta", text: memNote });
       }
       await this.repo.save(user, reply, text, "complete", null, evidence);
+      onVoiceEvent?.({ type: "complete", text, action: evidence.action, messageId: reply });
     } catch (e: any) {
       const wasAborted = abort.signal.aborted;
       abort.abort();
@@ -327,12 +349,15 @@ export class ChatService {
         // Keep the real failure state/code; a legacy client can still display this text.
         text += `${text ? "\n\n" : ""}${planFailureText(language, rejectedPlan, code)}`;
         await this.repo.save(user, reply, text, "failed", code, evidence);
+        onVoiceEvent?.({ type: "failed", code });
         return;
       }
       const status = text ? "interrupted" : "failed";
       if (voice && !wasAborted && recoverableVoiceFailure(code))
         text += `${text ? "\n\n" : ""}${voiceFailureNotice(language)}`;
       await this.repo.save(user, reply, text, status, code, evidence);
+      if (code === "GENERATION_INTERRUPTED") onVoiceEvent?.({ type: "interrupted" });
+      else onVoiceEvent?.({ type: "failed", code });
     } finally { clearTimeout(deadline); }
   }
 }

@@ -1,5 +1,5 @@
 import type WebSocket from "ws";
-import type { ChatService } from "../service";
+import type { ChatService, VoiceStreamEvent } from "../service";
 import type { AgataStore } from "./store";
 import { AgataProvider } from "./provider";
 import { isPlanAcknowledgement } from "../planAcknowledgement";
@@ -11,7 +11,6 @@ import { agataRetryNotice } from "./instructions";
 import { AgataTurnLedger } from "./turns";
 import { caseVoiceNotice } from "../../assistants/notice";
 
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /** No telephone tools, dialer, confirmation or plan backend imports. All generation uses ChatService. */
 export class AgataBridge {
   private stopped = false;
@@ -266,6 +265,61 @@ export class AgataBridge {
     if (!current.evidence?.joined) throw Error("AGATA_CLIENT_NOT_JOINED");
     const seed = digest(this.row.id + this.turnKey);
     const request = `${seed.slice(0, 8)}-${seed.slice(8, 12)}-4${seed.slice(13, 16)}-a${seed.slice(17, 20)}-${seed.slice(20, 32)}`;
+    const canDirectStream = typeof this.chat.subscribeVoice === "function";
+    let resolveStream!: () => void;
+    const streamDone = new Promise<void>(r => { resolveStream = r; });
+    let streamed = false;
+    let settled = false;
+    const finishStream = () => { if (!settled) { settled = true; resolveStream(); } };
+    const unsubscribe = canDirectStream ? this.chat.subscribeVoice(request, (ev: VoiceStreamEvent) => {
+      if (this.stopped || epoch !== this.epoch || settled) { finishStream(); return; }
+      if (ev.type === "delta") {
+        if (ev.text) {
+          streamed = true;
+          this.send({ response_type: "response", response_id: this.responseId, content: ev.text, content_complete: false });
+        }
+        return;
+      }
+      if (ev.type === "interrupted") {
+        this.trace?.event("round_interrupted", { responseId: this.responseId });
+        this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
+        finishStream();
+        return;
+      }
+      if (ev.type === "failed") {
+        void (async () => {
+          if (ev.code.startsWith("AGATA_")) {
+            await this.store.evidence(this.row.id, { budgetExceeded: ev.code === "AGATA_DAILY_BUDGET_REACHED",
+              voiceErrorCode: ev.code, approvalReady: false });
+            await this.finish(ev.code === "AGATA_DAILY_BUDGET_REACHED" ? "daily_budget_reached" : "voice_budget_guard",
+              new ChatError(ev.code, 503), "budget");
+          } else {
+            await this.responseFailed(response, epoch, ev.code);
+          }
+          finishStream();
+        })().catch(() => finishStream());
+        return;
+      }
+      if (ev.type === "complete") {
+        void (async () => {
+          const range = ev.action?.voiceReadback;
+          if (range) {
+            const readbackText = ev.text.slice(range.offset, range.offset + range.length);
+            if (readbackText) {
+              this.send({ response_type: "response", response_id: this.responseId, content: readbackText, content_complete: false });
+            }
+            this.readback = { text: readbackText, start: transcriptStart, interrupted: false };
+            await this.store.evidence(this.row.id, { card: { messageId: ev.messageId, planHash: ev.action!.planHash },
+              readback: this.readback.text, readbackComplete: false, approvalReady: false });
+          } else if (!streamed && ev.text) {
+            this.send({ response_type: "response", response_id: this.responseId, content: ev.text, content_complete: false });
+          }
+          this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
+          finishStream();
+        })().catch(() => finishStream());
+      }
+    }) : () => {};
+    try {
     const admission = (async () => {
       const sent = await this.chat.send(this.row.user_id, this.row.conversation_id, {
         clientRequestId: request, text, attachmentIds: [], mode: "voice", language: this.row.evidence?.language ?? "en",
@@ -274,7 +328,7 @@ export class AgataBridge {
        this.row.evidence?.cardConfirmationVersion === 1, this.row.id);
       const reply = sent.reply.id;
       if (this.stopped || epoch !== this.epoch) {
-        await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); return;
+        await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true); finishStream(); return;
       }
       this.reply = reply;
       this.userMessageId = sent.message.id;
@@ -289,6 +343,14 @@ export class AgataBridge {
     const sent = await admission;
     if (!sent) return;
     const reply = sent.reply.id;
+    // Direct generator streaming on real ChatService (zero DB polling).
+    if (canDirectStream && sent.created && sent.reply.status === "queued") {
+      await streamDone;
+      if (this.stopped || epoch !== this.epoch) {
+        await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true).catch(() => {});
+      }
+      return;
+    }
     let offset = 0;
     let readingCard = false;
     while (!this.stopped && epoch === this.epoch) {
@@ -310,8 +372,6 @@ export class AgataBridge {
         await this.responseFailed(response, epoch, message.errorCode ?? "AGATA_ROUND_FAILED");
         return;
       }
-      // A plan's regular text can contain its goal, followed by the deterministic
-      // readback containing the same goal. Speak the readback ONCE, not both copies.
       const range = message.action?.voiceReadback;
       if (range && !readingCard) { readingCard = true; offset = 0; }
       const spoken = range ? message.text.slice(range.offset, range.offset + range.length)
@@ -330,9 +390,10 @@ export class AgataBridge {
         this.send({ response_type: "response", response_id: this.responseId, content: "", content_complete: true });
         return;
       }
-      await wait(80);
+      await new Promise(resolve => setTimeout(resolve, 25));
     }
     await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, reply, true).catch(() => {});
+    } finally { unsubscribe(); }
   }
   private async disconnect() {
     if (this.stopped) return;

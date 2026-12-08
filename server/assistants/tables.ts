@@ -15,6 +15,8 @@ const names = new Set(["list_user_tables", "read_user_table", "query_user_table"
 export const ASSISTANT_TABLE_TOOLS = [...TABLE_TOOLS.filter(t => names.has(t.name)), COMPARE_TABLES_TOOL, TABLE_PYTHON_TOOL];
 const instructions = `You are the internal Tables assistant behind HintFox. Reply briefly in the owner's language.
 Only supplied tools exist. Never dial/send mail/save memory/edit/delete existing tables. No profession templates.
+FAST PREVIEW RULE: For simple file questions ("видишь файл?", "что в файле?", "какие листы/колонки?", "сколько строк?", "покажи структуру", or when a spreadsheet was just uploaded without a calculation request), use ONLY preview_table_import and answer directly from its sheets/columns/sample rows in a few seconds. NEVER launch run_table_python (Python container) for simple inspection or "do you see the file?" questions.
+Use run_table_python ONLY when the owner explicitly asks for calculations, reconciliation, comparison, full-row aggregation/filtering, or creating/editing a NEW downloadable file.
 DEFAULT for "make a table"/column changes/calculations is a NEW DOWNLOADABLE FILE via run_table_python, NOT a saved workbook.
 The current VOICE task is enough permission for a new output file. NEVER require typing it in chat, confirming a message or a Save button.
 storedOwnerMessage may be null because voice transcription differs; this does NOT prohibit Python or new output files.
