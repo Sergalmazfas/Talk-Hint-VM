@@ -193,10 +193,13 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         let playback: String?
     }
     var voiceSource: VoiceSource? = nil
+    /// 030: full file metadata (with `downloadUrl`) from the server; old servers send only `attachmentIds`.
+    var attachments: [ChatAttachment]? = nil
 
     init(id: String, conversationId: String, sequence: Int, role: String, text: String, status: String,
          clientRequestId: String?, attachmentIds: [String], createdAt: String, errorCode: String?,
-         action: ChatMessageAction? = nil, memoryAction: ChatMemoryAction? = nil) {
+         action: ChatMessageAction? = nil, memoryAction: ChatMemoryAction? = nil,
+         attachments: [ChatAttachment]? = nil) {
         self.id = id
         self.conversationId = conversationId
         self.sequence = sequence
@@ -209,6 +212,14 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         self.errorCode = errorCode
         self.action = action
         self.memoryAction = memoryAction
+        self.attachments = attachments
+    }
+
+    /// Files shown as cards: the server list first, then any legacy id it did not describe.
+    var displayedAttachmentIds: [String] {
+        var ids = (attachments ?? []).map(\.id)
+        for id in attachmentIds where !ids.contains(id) { ids.append(id) }
+        return ids
     }
 }
 
@@ -229,6 +240,25 @@ struct ChatAttachment: Codable, Identifiable, Equatable {
     let mimeType: String
     let size: Int
     var status: String
+    /// 030: authenticated same-origin path (`/api/chat-v1/attachments/<id>` or a table export).
+    var downloadUrl: String? = nil
+
+    /// Same-origin Bearer download path; falls back to the attachment route on old servers.
+    var downloadPath: String { downloadUrl ?? "/api/chat-v1/attachments/\(id)" }
+}
+
+extension ChatAttachment {
+    private enum CodingKeys: String, CodingKey { case id, name, mimeType, size, status, downloadUrl }
+    /// Tolerant: one odd attachment must not hide the whole chat message.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        mimeType = (try? c.decodeIfPresent(String.self, forKey: .mimeType)) ?? "application/octet-stream"
+        size = (try? c.decodeIfPresent(Int.self, forKey: .size)) ?? 0
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "ready"
+        downloadUrl = (try? c.decodeIfPresent(String.self, forKey: .downloadUrl)) ?? nil
+    }
 }
 
 struct ChatMessagePair: Decodable {

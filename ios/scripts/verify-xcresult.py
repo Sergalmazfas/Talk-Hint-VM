@@ -106,6 +106,14 @@ REQUIRED_TESTS = {
         "testSeveralCopyItemsShowTwoButtonsAndMenu",
         "testLiveVoiceFrameHasNoCopyControls",
     ),
+    "ChatFileCardTests": (
+        "testMessageAttachmentsDecodeWithDownloadUrlAndLegacyIdsFallback",
+        "testChatBinaryAcceptsSafeFileTypesAndRejectsHTMLRedirectsAndForeignURLs",
+        "testPreviewFileHasRealExtensionAndSanitizedName",
+        "testFileCardsShowNameAndTypeForUserAndAssistantMessages",
+        "testTappingCardOpensFullScreenQuickLookWithShareOfRealFile",
+        "testOwnerAttachmentWithoutDownloadUrlUsesAttachmentRoute",
+    ),
     "ChatDeviceAgendaTests": (
         "testOpeningCalendarDoesNotPromptReadWriteOrUseServer",
         "testCalendarPermissionDoesNotGrantRemindersAndGrantDoesNotWrite",

@@ -619,6 +619,7 @@
 "chat.file.retry" = "Retry upload";
 "chat.removeAttachment" = "Remove last attachment";
 "chat.attachment.label" = "Open attachment";
+"chat.attachment.share" = "Share";
 "chat.settings" = "Settings";
 "chat.back" = "Back to TalkHint";
 "chat.menu" = "Open chat menu";

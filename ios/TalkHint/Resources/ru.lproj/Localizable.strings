@@ -619,6 +619,7 @@
 "chat.file.retry" = "Повторить загрузку";
 "chat.removeAttachment" = "Удалить последнее вложение";
 "chat.attachment.label" = "Открыть вложение";
+"chat.attachment.share" = "Поделиться";
 "chat.settings" = "Настройки";
 "chat.back" = "Назад в TalkHint";
 "chat.menu" = "Открыть меню чата";

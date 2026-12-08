@@ -619,6 +619,7 @@
 "chat.file.retry" = "Reintentar carga";
 "chat.removeAttachment" = "Quitar el último archivo";
 "chat.attachment.label" = "Abrir archivo adjunto";
+"chat.attachment.share" = "Compartir";
 "chat.settings" = "Ajustes";
 "chat.back" = "Volver a TalkHint";
 "chat.menu" = "Abrir menú del chat";

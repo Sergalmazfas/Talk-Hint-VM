@@ -619,6 +619,7 @@
 "chat.file.retry" = "Жүктеуді қайталау";
 "chat.removeAttachment" = "Соңғы тіркемені жою";
 "chat.attachment.label" = "Тіркемені ашу";
+"chat.attachment.share" = "Бөлісу";
 "chat.settings" = "Параметрлер";
 "chat.back" = "TalkHint-ке оралу";
 "chat.menu" = "Чат мәзірін ашу";
