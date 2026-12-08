@@ -1,4 +1,5 @@
 import { callPlanSchema, checklistCallPlan, secretaryInstruction, type CallPlan } from "../../shared/callPlan";
+import { confirmedHintOwnerFacts } from "../../shared/hintOwnerFacts";
 import { planHash } from "../callPlans/store";
 import { ChatError } from "./contracts";
 import type { IntakeAssessment, IntakeWarning } from "./intake";
@@ -23,10 +24,32 @@ export function proposedPlan(raw: unknown, history: { role?: string; text: strin
   if (!parsed.success) throw new PlanValidationError(planValidation("schema", parsed.error.issues));
   const checklist = checklistCallPlan(parsed.data);
   let plan = withHintTarget(checklist, history);
+  if (plan.executor === "hint") {
+    const ownerSources = [
+      ...history.filter(m => m.role === "user").map(m => m.text),
+      ...plan.ownerFacts,
+    ];
+    const verifiedFacts = confirmedHintOwnerFacts(plan.ownerAnswerFacts, ownerSources);
+    if (verifiedFacts.length || plan.ownerAnswerFacts !== undefined) {
+      plan = callPlanSchema.parse({ ...plan, ownerAnswerFacts: verifiedFacts });
+    }
+  }
   if (plan !== checklist) {
     const targeted = callPlanSchema.safeParse(plan);
     if (!targeted.success) throw new PlanValidationError(planValidation("schema", targeted.error.issues));
     plan = targeted.data;
+  }
+  if (!plan.sayAsk.length) {
+    plan = callPlanSchema.parse({ ...plan, sayAsk: [plan.goal.slice(0, 500)] });
+  }
+  if (plan.executor === "secretary" && !plan.secretaryOpening) {
+    const firstPhrase = plan.sayAsk[0] || plan.goal.slice(0, 500);
+    const recipientFact = plan.ownerFacts.find(f => /^(?:Адресат|Получатель|Recipient|Company|Компания):/i.test(f));
+    const recipient = recipientFact ? recipientFact.replace(/^[^:]+:\s*/, "").trim().slice(0, 450) : "Получатель";
+    plan = callPlanSchema.parse({
+      ...plan,
+      secretaryOpening: { firstPhrase, recipient: recipient || "Получатель", address: null, phoneSource: null },
+    });
   }
   if (plan.executor === "secretary" && plan.secretaryOpening) {
     const o = plan.secretaryOpening;

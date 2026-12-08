@@ -9,6 +9,20 @@ export const CALL_PLAN_OPENAPI = {
   properties: {
     goal: { type: "string", minLength: 1, maxLength: 1000 },
     ownerFacts: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 500 } },
+    ownerAnswerFacts: {
+      type: "array", maxItems: 20,
+      description: "For Hint calls: confirmed owner facts (own phone, name, address, phone model, truck, details) as ready answers on request, with exact sourceQuote from owner text/profile. Never put targetPhone or passwords/PINs/cards here.",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["kind", "value", "sourceQuote", "disclosure"],
+        properties: {
+          kind: { type: "string", enum: ["phone", "name", "address", "device", "truck", "detail"] },
+          value: { type: "string", minLength: 1, maxLength: 250 },
+          sourceQuote: { type: "string", minLength: 1, maxLength: 500 },
+          disclosure: { type: "string", enum: ["on_request"] },
+        },
+      },
+    },
     sayAsk: { type: "array", maxItems: 15, items: { type: "string", minLength: 1, maxLength: 500 } },
     expectedQuestions: { type: "array", maxItems: 20, items: {
       type: "object", additionalProperties: false, required: ["q", "answer"],

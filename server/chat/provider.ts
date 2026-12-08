@@ -159,7 +159,7 @@ export class ResponsesChatProvider implements ChatProvider {
     if (intakeContext?.assistantFront && !intakeContext.answerOnly) {
       const { generateAssistantFront } = await import("../assistants/front");
       yield* generateAssistantFront(CHAT_MODEL, limitedHistory(history), signal, intakeContext.language,
-        voice, intakeContext.assistantFront, meter);
+        voice, intakeContext.assistantFront, meter, intakeContext.personalHistory);
       return;
     }
     const input: any[] = limitedHistory(history).map(m => ({ role: m.role,
@@ -327,30 +327,52 @@ Do not restart the interview: ask only one missing essential if needed.`;
         if (questionBudget?.remaining === 0)
           proposal = proposedPlan(reviewIntakeAtLimit(proposal.plan, limitedHistory(history),
             JSON.stringify(input.filter(m => m.role === "user" || m.type === "function_call_output"))));
+        const softWarnings: Array<{ field: string; labels: Record<string, string>; reason: "missing" | "ambiguous" | "owner_unknown" }> = [];
         if (conciseTaskIntakeEnabled()) {
           missingTaskFact = taskGap(proposal.plan, limitedHistory(history),
             JSON.stringify(input.filter(m => m.role === "user" || m.type === "function_call_output")), true);
-          if (missingTaskFact) missingTaskQuestion = taskGapQuestion(missingTaskFact, intakeContext?.language, proposal.plan, limitedHistory(history));
           const hours = this.placesEvidence.get(evidenceKey);
           if (hours) hoursWarning = mapsHoursConflict(proposal.plan, hours);
-          if (missingTaskFact) proposal = undefined;
+          if (missingTaskFact) {
+            softWarnings.push({
+              field: missingTaskFact,
+              labels: {
+                ru: `Неизвестно (${missingTaskFact}) — чем грозит: адресат может запросить уточнение во время звонка`,
+                en: `Unknown (${missingTaskFact}) — risk: recipient may ask for this detail during the call`,
+              },
+              reason: "missing",
+            });
+            missingTaskFact = undefined;
+          }
           const speechIssue = proposal?.plan.executor === "secretary" ? taskQuestionIssue(proposal.plan) : undefined;
           if (speechIssue && proposal) {
-            if (!correctionUsed) sayAskRepair = { plan: structuredClone(proposal.plan),
-              index: speechIssue.index, intake: structuredClone(intake) };
-            const { index, ...detail } = speechIssue;
-            throw new PlanValidationError({ phase: "schema", issueCount: 1,
-              issues: [{ path: `sayAsk.${index}`, code: "bundled_questions", ...detail }] });
+            softWarnings.push({
+              field: `sayAsk.${speechIssue.index}`,
+              labels: {
+                ru: "Несколько вопросов в одном пункте sayAsk — лучше разделить на короткие шаги",
+                en: "Multiple questions bundled in one sayAsk item",
+              },
+              reason: "ambiguous",
+            });
           }
-          if (proposal?.plan.executor === "secretary" && overlongTaskAnswer(proposal.plan) >= 0)
-            throw new PlanValidationError({ phase: "schema", issueCount: 1,
-              issues: [{ path: "expectedQuestions", code: "bundled_questions" }] });
+          if (proposal?.plan.executor === "secretary" && overlongTaskAnswer(proposal.plan) >= 0) {
+            softWarnings.push({
+              field: "expectedQuestions",
+              labels: {
+                ru: "Слишком длинный ответ в expectedQuestions — на линии Катя может сократить формулировку",
+                en: "Long expectedQuestions answer may be shortened on the line",
+              },
+              reason: "ambiguous",
+            });
+          }
         }
         const assessment = intake === undefined ? undefined : intakeAssessmentSchema.safeParse(intake);
         if (assessment && !assessment.success) throw new PlanValidationError(planValidation("intake", assessment.error.issues));
-        if (proposal) { proposal.intake = assessment?.data;
-        proposal.warnings = intakeWarnings(proposal.plan, proposal.intake,
-          limitedHistory(history).filter(m => m.role === "user").map(m => m.text), intakeContext?.professionCard);
+        if (proposal) {
+          proposal.intake = assessment?.data;
+          const baseWarnings = intakeWarnings(proposal.plan, proposal.intake,
+            limitedHistory(history).filter(m => m.role === "user").map(m => m.text), intakeContext?.professionCard);
+          proposal.warnings = [...baseWarnings, ...softWarnings];
         }
         } catch (e) {
           proposal = undefined;

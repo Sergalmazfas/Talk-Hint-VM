@@ -234,10 +234,10 @@ export class AssistantsRuntime {
   }
   /** Event admission never waits for a model or helper before returning to audio. */
   async dispatch(user: string, conversation: string, session: string, delegation: string, voice: AssistantVoice,
-    sourceSequence?: number, sourceAttachmentIds?: string[]) {
+    sourceSequence?: number, sourceAttachmentIds?: string[], directAssistant?: CaseRecord["assistant"]) {
     if (!await this.store.authorized(user, conversation, session)) throw Error("ASSISTANTS_OWNER_ONLY");
     const text = voice.context().slice(-12000);
-    const task = await this.store.accept(user, conversation, session, delegation, text, sourceSequence, sourceAttachmentIds);
+    const task = await this.store.accept(user, conversation, session, delegation, text, sourceSequence, sourceAttachmentIds, directAssistant);
     voice.thinking(delegation, `Дело ${task.id} принято, результат пока не готов. Продолжай обычный разговор.`,
       `case-accepted-${task.id}-${task.generation}`);
     void this.work(task).catch(() => console.warn("[Assistants] work unavailable"));
@@ -249,9 +249,11 @@ export class AssistantsRuntime {
     const latest = history.at(-1);
     const sourceAttachmentIds = latest?.role === "user" && latest.attachmentIds?.length ? latest.attachmentIds : undefined;
     return {
-      dispatch: async () => ({ caseId: await this.dispatch(user, conversation, session, request, {
-        context: () => frontConversation(history), thinking: () => {},
-      }, latest?.sequence, sourceAttachmentIds) }),
+      dispatch: async (assistant?: "tables" | "documents" | "maps" | "memory" | "web") => ({
+        caseId: await this.dispatch(user, conversation, session, request, {
+          context: () => frontConversation(history), thinking: () => {},
+        }, latest?.sequence, sourceAttachmentIds, assistant),
+      }),
       status: async (id, cancel) => {
         if (!await this.store.authorized(user, conversation, session)) throw Error("ASSISTANTS_OWNER_ONLY");
         const task = await this.store.get(user, conversation, id ?? undefined);
@@ -297,9 +299,20 @@ export class AssistantsRuntime {
           if (a.status === "ready") attachmentMeta.push({ id: a.id, name: a.name, mimeType: a.mimeType });
         } catch { /* ignore inaccessible or removed attachments */ }
       }
-      const body = {
-        model: CHAT_MODEL, store: false as const, max_output_tokens: 6000, service_tier: "default" as const,
-        instructions: `You dispatch work, not speech. Available assistant catalog DATA: ${JSON.stringify(ASSISTANTS)}.
+      const source = [...history].reverse().find(m => m.role === "user");
+      const meter = this.store.meter(task);
+      let decision: import("./catalog").Decision;
+      if (task.evidence?.directDispatch && task.assistant &&
+          ["tables", "documents", "maps", "memory", "web"].includes(task.assistant)) {
+        decision = applySpreadsheetDispatchRule(
+          { operation: "dispatch_case", assistant: task.assistant, historyQuery: "" },
+          source,
+          attachmentMeta,
+        );
+      } else {
+        const body = {
+          model: CHAT_MODEL, store: false as const, max_output_tokens: 6000, service_tier: "default" as const,
+          instructions: `You dispatch work, not speech. Available assistant catalog DATA: ${JSON.stringify(ASSISTANTS)}.
 Choose dispatch_case for preparing/updating a Katya call card OR the OWNER's Hint call, case_status for its status,
 cancel_case for an explicit cancellation, conversation for a non-task utterance.
 STRICT RULE: For ANY Excel/CSV attachment (.xlsx, .xls, .csv) OR any request to calculate, reconcile, compare or make/edit a table ("посчитай", "сверь", "сравни", "таблица"), ALWAYS choose tables (Python Code Interpreter opens files in code with no text limit), NEVER documents.
@@ -313,23 +326,23 @@ For an owner's own call with suggestions, including a handoff after Katya, selec
 historyQuery: short name/phone/topic for relevant Katya calls and chat; empty if unavailable.
 Current conversation attachments metadata: ${JSON.stringify(attachmentMeta)}.
 Return only JSON {"operation":"dispatch_case|case_status|cancel_case|conversation","assistant":"katya_card|hint_prep|tables|documents|maps|memory|web","historyQuery":""}.${task.assistant
-          ? `\nCurrent unfinished assistant: ${task.assistant}. A short answer to its question continues it; change assistant only for an explicit new owner assignment.`
-          : ""}`,
-        input: [{ role: "user" as const, content: task.text }],
-      };
-      const meter = this.store.meter(task), receipt = await meter.reserve(quoteModelRound(body));
-      let reply: any;
-      try {
-        reply = await new OpenAI({ maxRetries: 0 }).responses.create(body, { signal: abort.signal, timeout: 25000 });
-      } finally {
-        await meter.settle(receipt, reply ? { usage: reply.usage, responseState: reply.status } : undefined);
+            ? `\nCurrent unfinished assistant: ${task.assistant}. A short answer to its question continues it; change assistant only for an explicit new owner assignment.`
+            : ""}`,
+          input: [{ role: "user" as const, content: task.text }],
+        };
+        const receipt = await meter.reserve(quoteModelRound(body));
+        let reply: any;
+        try {
+          reply = await new OpenAI({ maxRetries: 0 }).responses.create(body, { signal: abort.signal, timeout: 25000 });
+        } finally {
+          await meter.settle(receipt, reply ? { usage: reply.usage, responseState: reply.status } : undefined);
+        }
+        decision = applySpreadsheetDispatchRule(
+          dispatchDecision.parse(JSON.parse(reply.output_text)),
+          source,
+          attachmentMeta,
+        );
       }
-      const source = [...history].reverse().find(m => m.role === "user");
-      const decision = applySpreadsheetDispatchRule(
-        dispatchDecision.parse(JSON.parse(reply.output_text)),
-        source,
-        attachmentMeta,
-      );
       if (decision.operation === "conversation") {
         await this.store.finish(task, "Отдельного поручения помощнику в этой реплике не обнаружено.", undefined, false, true); return;
       }
@@ -444,9 +457,6 @@ Return only JSON {"operation":"dispatch_case|case_status|cancel_case|conversatio
         if (e.action) action = e.action;
       }
       abort.signal.throwIfAborted();
-      if (action?.plan.executor === "hint" && !action.plan.targetPhone) {
-        action = undefined; text = "Какой номер адресата привязать к плану Hint?";
-      }
       await this.store.finish(task, text || (action ? "План готов. Проверь его в чате." : "Уточни поручение."), action);
     } catch (e) {
       const { reason, details } = classifyAssistantFailure(e);

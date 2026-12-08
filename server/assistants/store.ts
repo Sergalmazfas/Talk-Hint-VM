@@ -100,7 +100,7 @@ export class AssistantStore {
     catch (e) { await db.query("ROLLBACK"); throw e; } finally { db.release(); }
   }
   async accept(user: string, conversation: string, session: string, request: string, text: string,
-    sourceSequence?: number, sourceAttachmentIds?: string[]) {
+    sourceSequence?: number, sourceAttachmentIds?: string[], directAssistant?: CaseRecord["assistant"]) {
     stableCaseText(text);
     const attIds = Array.from(new Set((sourceAttachmentIds ?? []).filter(Boolean)));
     return this.tx(async db => {
@@ -127,7 +127,7 @@ export class AssistantStore {
       [user, conversation])).rows[0];
       if (prior) {
         const task = decode(prior);
-        let compatible = true;
+        let compatible = !directAssistant || !task.assistant || task.assistant === directAssistant;
         if (attIds.length && task.assistant) {
           const attRows = (await db.query(`SELECT mime_type, name FROM chat_attachments WHERE user_id=$1 AND id = ANY($2::text[])`,
             [user, attIds])).rows as Array<{ mime_type: string; name: string }>;
@@ -147,6 +147,7 @@ export class AssistantStore {
           task.requests = [...(task.requests ?? [task.request]), request];
           task.generation++; task.state = "accepted"; task.text = text;
           task.updatedAt = Date.now(); task.deliveries = {}; task.session = session; task.evidence ??= {};
+          if (directAssistant) { task.assistant = directAssistant; task.evidence.directDispatch = true; }
           task.sourceSequence = sourceSequence;
           if (attIds.length) task.sourceAttachmentIds = Array.from(new Set([...(task.sourceAttachmentIds ?? []), ...attIds]));
           await db.query(`UPDATE chat_messages SET usage=jsonb_set(usage,'{assistantCase}',$2::jsonb),
@@ -157,7 +158,9 @@ export class AssistantStore {
       }
       const id = randomUUID(), task: CaseRecord = { id, user, conversation, session, request,
         generation: 1, state: "accepted", text, updatedAt: Date.now(), deliveries: {}, requests: [request],
-        evidence: {}, sourceSequence, ...(attIds.length ? { sourceAttachmentIds: attIds } : {}) };
+        ...(directAssistant ? { assistant: directAssistant } : {}),
+        evidence: directAssistant ? { directDispatch: true } : {}, sourceSequence,
+        ...(attIds.length ? { sourceAttachmentIds: attIds } : {}) };
       await db.query(`INSERT INTO chat_messages
         (id,user_id,conversation_id,sequence,client_request_id,input_hash,role,text,status,attachment_ids,usage)
         VALUES($1,$2,$3,$4,$5,$6,'assistant',$7,'complete','[]',$8)`,
