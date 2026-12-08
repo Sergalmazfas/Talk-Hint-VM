@@ -5,8 +5,7 @@ import QuickLook
 
 @MainActor
 final class ChatViewController: UIViewController, UITextViewDelegate, UIDocumentPickerDelegate,
-                               UIScrollViewDelegate, QLPreviewControllerDataSource, QLPreviewControllerDelegate,
-                               UIGestureRecognizerDelegate {
+                               UIScrollViewDelegate, UIGestureRecognizerDelegate {
     var onClose: (() -> Void)?
     private let appearance: ChatScreenAppearance
     private let api: APIClient
@@ -90,8 +89,9 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
     private var attachmentContextID = UUID()
     private var confirmingPlanMessageIDs = Set<String>()
     private var decidingMemoryMessageIDs = Set<String>()
-    private var previewURL: URL?
-    private var previewFiles: [ObjectIdentifier: URL] = [:]
+    private var openingAttachmentId: String?
+    /// 030: the last full-screen file preview (QuickLook + Share); weak so dismissal frees it.
+    private(set) weak var lastFilePreview: ChatFilePreviewController?
     private var recordingLimitTask: Task<Void, Never>?
     private var recognitionTask: Task<Void, Never>?
     private var meterTimer: Timer?
@@ -1457,16 +1457,12 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
                 progress.accessibilityIdentifier = "chat-reply-progress-\(message.id)"
                 content.addArrangedSubview(progress)
             }
-            for attachmentId in message.attachmentIds {
-                let file = UIButton(type: .system)
-                let filename = attachmentCache[attachmentId]?.name ?? NSLocalizedString("chat.attachment.label", comment: "")
-                file.setTitle(filename, for: .normal)
-                file.setImage(UIImage(systemName: "doc"), for: .normal)
-                file.tintColor = UIColor(red: 0.34, green: 0.48, blue: 0.39, alpha: 1)
-                file.contentHorizontalAlignment = .leading
-                file.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
-                file.accessibilityLabel = filename
-                file.addAction(UIAction { [weak self] _ in self?.openAttachment(id: attachmentId) }, for: .touchUpInside)
+            for attachmentId in message.displayedAttachmentIds {
+                // 030: same compact file card for owner attachments and assistant results.
+                let known = message.attachments?.first { $0.id == attachmentId } ?? attachmentCache[attachmentId]
+                let file = ChatFileCardView(attachmentId: attachmentId, attachment: known)
+                file.addAction(UIAction { [weak self] _ in self?.openAttachment(id: attachmentId, known: known) },
+                               for: .touchUpInside)
                 content.addArrangedSubview(file)
             }
             let row = UIStackView(arrangedSubviews: isUser ? [UIView(), bubble] : [bubble, UIView()])
@@ -2396,6 +2392,8 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
         updateComposerControls()
     }
     private func loadAttachmentMetadata(in messages: [ChatMessage], conversationId: String) {
+        // 030: the server already describes the files (with downloadUrl); old servers need /info.
+        for attachment in messages.flatMap({ $0.attachments ?? [] }) { attachmentCache[attachment.id] = attachment }
         let ids = Set(messages.flatMap(\.attachmentIds)).filter { attachmentCache[$0] == nil }
         for id in ids {
             Task {
@@ -2410,45 +2408,30 @@ final class ChatViewController: UIViewController, UITextViewDelegate, UIDocument
             }
         }
     }
-    private func openAttachment(id: String) {
+    private func openAttachment(id: String, known: ChatAttachment? = nil) {
+        guard openingAttachmentId == nil else { return }
+        openingAttachmentId = id
         Task {
+            defer { openingAttachmentId = nil }
             do {
                 let attachment: ChatAttachment
-                if let cached = attachmentCache[id] {
+                if let cached = attachmentCache[id] ?? known {
                     attachment = cached
                 } else {
                     attachment = try await api.chatAttachmentInfo(id: id)
                     guard isCurrentOwner else { return }
                     attachmentCache[id] = attachment
                 }
-                let data = try await api.downloadChatAttachment(id: id)
+                // 030: authenticated, same-origin, no-redirect download with a safe MIME allowlist.
+                let data = try await api.chatBinary(attachment.downloadPath)
                 guard isCurrentOwner else { return }
-                // Do not let an untrusted filename select an HTML/script previewer.
-                let ext = ["text/plain": "txt", "image/png": "png", "image/jpeg": "jpg",
-                           "application/pdf": "pdf"][attachment.mimeType] ?? "file"
-                let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("talkhint-\(UUID().uuidString)")
-                    .appendingPathExtension(ext.isEmpty ? "file" : ext)
-                try data.write(to: url, options: .atomic)
-                previewURL = url
-                let preview = QLPreviewController()
-                previewFiles[ObjectIdentifier(preview)] = url
-                preview.dataSource = self
-                preview.delegate = self
-                present(preview, animated: true)
+                // The MIME type picks the extension; the untrusted name is sanitised.
+                let url = try ChatFilePreviewFile.write(data, for: attachment)
+                let preview = ChatFilePreviewController(fileURL: url)
+                lastFilePreview = preview
+                guard presentedViewController == nil else { preview.cleanUp(); return }
+                present(preview.embeddedInNavigation(), animated: true)
             } catch { if isCurrentOwner { showError(error) } }
-        }
-    }
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { previewURL == nil ? 0 : 1 }
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-        previewURL! as NSURL
-    }
-    nonisolated func previewControllerDidDismiss(_ controller: QLPreviewController) {
-        let identifier = ObjectIdentifier(controller)
-        Task { @MainActor [weak self] in
-            guard let self = self, let url = self.previewFiles.removeValue(forKey: identifier) else { return }
-            try? FileManager.default.removeItem(at: url)
-            if self.previewURL == url { self.previewURL = nil }
         }
     }
     @objc private func removeLastAttachment() {

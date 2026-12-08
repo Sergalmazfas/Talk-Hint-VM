@@ -148,7 +148,8 @@ final class APIClient {
         if audio {
             guard ["audio/pcm", "audio/x-pcm", "application/octet-stream"].contains(mime) else { throw APIError.decoding }
         } else {
-            guard mime == ChatTableAttachmentPolicy.xlsx || mime == "application/octet-stream" else { throw APIError.decoding }
+            // 030: chat file cards. Explicit safe allowlist; HTML/SVG/scripts stay rejected.
+            guard ChatFileType.downloadableMimeTypes.contains(mime) else { throw APIError.decoding }
         }
         return data
     }
