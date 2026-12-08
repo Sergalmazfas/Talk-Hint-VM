@@ -1,5 +1,13 @@
 # Состояние команды и проекта
 
+## 08.12.2026 — Ночная очередь 07→08.12: Шаги 1–2 DONE (Dev), Шаг 3 → Mac `032.md`, Шаг 4 STOP (UDP)
+
+- **Шаг 1 (🟢 DONE, `a18c8cc4`):** Агата и текстовый чат ведут сбор звонка сами и отдают карточку через `propose_call_plan` напрямую в общую розетку; не-звонковые дела (`tables/documents/maps/memory/web`) идут напрямую без модели-диспетчера. Убраны блокировки Hint без `targetPhone`, `taskGap` и `bundled_questions`/длинных `expectedQuestions`. Проверены все 6 сценариев в Dev (`gpt-6-sol`, без набора), включая Excel Grace → `DISPATCHED_DIRECT: tables`.
+- **Шаг 2 (🟢 DONE, `76d62b63`):** Экран Секретаря (`manualSecretary.ts`, `/api/secretary/prepare-card`, автоупаковка в `/api/secretary/tasks`) и опросник Hint (`questionnaire.ts`: язык разговора, `unknowns` с «чем грозит», `ownerAnswerFacts`) переведены в ту же розетку.
+- **Шаг 3 (⏳ Mac):** передано задание `tasks/ios/032.md` (только проверка симулятора против Dev без изменения кода).
+- **Шаг 4 (🔴 STOP):** Replit Reserved VM не открывает входящий UDP для WebRTC (только HTTP/HTTPS-прокси и приватный NAT `172.24.0.2/24`). Пакеты LiveKit не ставились.
+- Без изменений БД/DDL и без Publish. #721 открыта до Publish.
+
 ## 07.12.2026 — 5 исправлений по разбору production 07.12 (Dev) + `tasks/ios/031.md`
 
 Исправлены в Dev все 5 пунктов по итогам разбора production 07.12 (без DDL и без Publish):

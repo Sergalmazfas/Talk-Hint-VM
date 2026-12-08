@@ -3,6 +3,16 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-08-night-queue-unified-socket"></a>
+
+## 08.12.2026 — Ночная очередь 07→08.12: Шаги 1 и 2 DONE (Dev), Шаг 3 → Mac `032.md`, Шаг 4 STOP (UDP)
+
+Решение владельца: одна «розетка» на сервере (`save_hint_plan` → `hint_call_plans`, `prepare_secretary_plan` → `secretaryInstruction` + `confirmationToken`), модель-диспетчер для звонков убирается; таблицы/Excel/документы, движок Кати (`purposeFirst`/`conversationEngine`), БД (DDL) и Publish не трогать.
+1. **Шаг 1 (🟢 DONE, `a18c8cc4`):** Агата и текстовый чат (`server/assistants/front.ts`) ведут короткий сбор звонка сами и отдают карточку напрямую через `propose_call_plan`; не-звонковые дела (`tables/documents/maps/memory/web`) передаются в `dispatch_case({ assistant })` напрямую без модели-диспетчера (`server/assistants/runtime.ts`/`store.ts`). Убраны блокировки: Hint без `targetPhone` (`runtime.ts`), обнуление при `taskGap` (`provider.ts`), отказ по `bundled_questions`/длинным `expectedQuestions` (переведены в мягкие предупреждения). Жёсткие блокировки — только номер у Кати и подтверждение владельца. Проверена вся 6-ка сценариев в Dev (`gpt-6-sol`, без набора): Hint Mint 6.1 с (`ownerAnswerFacts` + `targetPhone: null`), Катя шиномонтаж 5.3 с (`firstPhrase`), Катя массаж 5.3 с (`firstPhrase`), Hint врач 4.8 с (`ownerAnswerFacts`), Катя без номера 0.83 с (спросила номер), Excel Grace «видишь файл?» 0.64 с (`DISPATCHED_DIRECT: tables`).
+2. **Шаг 2 (🟢 DONE, `76d62b63`):** Экран Секретаря (`server/callPlans/manualSecretary.ts`, `server/secretary/routes.ts`) упаковывает ручной ввод в структурированный `CallPlan` через `secretaryInstruction` (`firstPhrase`, `recipient`, границы, `unknowns` с «чем грозит») + добавлен `POST /api/secretary/prepare-card`. Опросник Hint (`server/callPlans/questionnaire.ts`, `server/prepare.ts`) определяет язык разговора вместо зашитого `en`, заполняет `unknowns` и `ownerAnswerFacts`.
+3. **Шаг 3 (⏳ Mac, `76d62b63`):** написано задание `tasks/ios/032.md` (только проверка на симуляторе iPhone против Dev без изменения кода, скриншоты и итог в `032.result.md`).
+4. **Шаг 4 (🔴 STOP):** проверка официальной документации Replit (`ports`, `deployment-types`) и сетевого интерфейса контейнера (`eth0` только приватный NAT `172.24.0.2/24`) показала, что Replit Reserved VM не открывает входящий UDP для WebRTC. По правилу владельца пакеты LiveKit не ставились, код не менялся.
+
 <a id="d-2026-12-07-prod-5-fixes-ios031"></a>
 
 ## 07.12.2026 — 5 исправлений по разбору production 07.12 (Dev) + задание Mac `tasks/ios/031.md`
