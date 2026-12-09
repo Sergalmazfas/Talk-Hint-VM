@@ -6711,3 +6711,17 @@ mtime_ms = 1796787944288
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/13366cbb-83b4-4526-92e9-562eeffff275/1f5f46b7-c086-4908-8fbe-188b8398a606"
 storage_version_token = "1796788009086569"
 content_type = "text/html"
+
+[[outputs]]
+id = "W5Dk1xakbg88Dy3ndNZmI"
+uri = "file://generated-artifacts/pacer-verify/compare.html"
+type = "html"
+title = "Переводчик: длинная фраза без разрывов (8 кГц линия, gapsOver40Ms = 0)"
+description = "Запись на принимающей ноге собеседника (guest) в Dev: ElevenLabs (11.70 с, макс пауза 32 мс, gaps>40мс = 0) и Cartesia (12.88 с, макс пауза 37 мс, gaps>40мс = 0)."
+logical_id = "8b706ba2-9ce7-4194-9f52-2ba57eacabc9"
+content_hash = "sha256:650d21475f881d79cbafa13b86cd4a65134565c6f22f364bceb69e796e765aec"
+size = 526155
+mtime_ms = 1796792462194
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/8b706ba2-9ce7-4194-9f52-2ba57eacabc9/15276121-ee4a-40c5-93aa-c535296eccab"
+storage_version_token = "1796792496989234"
+content_type = "text/html"
