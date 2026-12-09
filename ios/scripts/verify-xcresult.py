@@ -437,6 +437,14 @@ REQUIRED_TESTS = {
         "testTimingRecorderWaitsForLateSpeechEndAllowsNegativeAndUsesOneClock",
         "testSecondCallStreamDoesNotInheritHintIdsAndSinkSeesOnlyActualFrames",
     ),
+    # 033: third Hint engine KatHint (katHint) on the v2 shared pipeline.
+    "KatHintProviderTests": (
+        "testSettingsParseKatHintAndFallBackToDeepHintWithoutIt",
+        "testKatHintSaveAndStartSendProviderWithContractV2",
+        "testSettingsShowsThirdKatHintSegmentAndSavesOnlyOn200",
+        "testDecodeLongKatHintPhraseAndFallbackOptionIntoTheCard",
+        "testLongKatHintCardAndFallbackWrapWithoutTruncation",
+    ),
     "HintStaleTranslationTests": (
         "testNewEnglishWithoutRussianClearsPreviousRussianOnSameScreen",
         "testDelegateNilAndEmptyStringTranslationBothClearTheLabel",

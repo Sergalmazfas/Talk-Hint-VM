@@ -9,14 +9,18 @@ import os
 /// that differs only in the model. The wire id `liveHint` stays for 018
 /// compatibility; the user-facing name is "RealHint". The phone never holds
 /// provider keys and never opens a new audio/network path for either engine.
+/// 033: KatHint (`katHint`) is a third engine of the same contract v2 shared
+/// pipeline; it is offered only when a v2 server lists it.
 enum HintProvider: String, CaseIterable {
     case deepHint
     case liveHint
+    case katHint
 
     var displayName: String {
         switch self {
         case .deepHint: return "DeepHint"
         case .liveHint: return "RealHint"
+        case .katHint: return "KatHint"
         }
     }
 }
@@ -55,6 +59,8 @@ struct HintProviderSettings: Equatable {
     var sharedHintAvailable: Bool = false
     var requiresHintRevisions: Bool = false
     var budgetScope: String? = nil
+    /// 033: `katHintAvailable` from a v2 server (missing = false).
+    var katHintAvailable: Bool = false
     /// The server answered with an unknown provider id (never trusted).
     var unknownProvider: Bool = false
 
@@ -80,6 +86,16 @@ struct HintProviderSettings: Equatable {
         return isSupportedContract && liveHintAvailable && providers.contains(.liveHint)
     }
 
+    /// 033: KatHint exists only on the v2 shared pipeline, when the server
+    /// lists it and says it is available.
+    var canActivateKatHint: Bool {
+        isSharedContract && katHintAvailable && providers.contains(.katHint)
+    }
+
+    /// 033: a stored KatHint is honoured only by a v2 server that lists it;
+    /// otherwise the phone falls back to DeepHint.
+    var offersKatHint: Bool { isSharedContract && providers.contains(.katHint) }
+
     /// The selection the phone may act on. A stored LiveHint on an unsupported
     /// server is never treated as active.
     var effectiveProvider: HintProvider { launchPlan.provider }
@@ -93,6 +109,7 @@ struct HintProviderSettings: Equatable {
     var launchPlan: HintLaunchPlan {
         if isSharedContract {
             if provider == .liveHint { return HintLaunchPlan(provider: .liveHint, contractVersion: 2) }
+            if provider == .katHint, offersKatHint { return HintLaunchPlan(provider: .katHint, contractVersion: 2) }
             return sharedHintAvailable ? HintLaunchPlan(provider: .deepHint, contractVersion: 2) : .legacyDeepHint
         }
         if isSupportedContract, provider == .liveHint, !unknownProvider {
@@ -123,6 +140,7 @@ struct HintProviderSettings: Equatable {
         settings.sharedHintAvailable = bool("sharedHintAvailable")
         settings.requiresHintRevisions = bool("requiresHintRevisions")
         settings.budgetScope = obj["budgetScope"] as? String
+        settings.katHintAvailable = bool("katHintAvailable")
         settings.unknownProvider = rawProvider != nil && HintProvider(rawValue: rawProvider!) == nil
         return settings
     }

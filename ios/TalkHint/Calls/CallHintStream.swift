@@ -948,6 +948,7 @@ final class CallHintStream: NSObject {
         let origin = HintFrameOrigin.parse(obj)
         guard origin.isValidSharedSuggestion else { return nil }
         let hintType = (obj["hintType"] as? String) ?? (obj["hint_type"] as? String)
+        if origin.knownProvider == .katHint { return decodeKatHintSuggestion(obj, hintType: hintType) }
         var options: [ChoiceOption]?
         if hintType == "CHOICE" {
             guard let raw = obj["options"] as? [[String: Any]], raw.count == 2 else { return nil }
@@ -963,6 +964,35 @@ final class CallHintStream: NSObject {
         if en.isEmpty, let options { en = options.map(\.en).joined(separator: " / ") }
         guard !en.isEmpty else { return nil }
         return .suggestion(en: en, translation: nonEmpty(obj["translation"]), options: options)
+    }
+
+    /// 033: KatHint v2 card (identity already validated). Same card shapes —
+    /// SAY or CHOICE — but the server writes the type as `SAY`/`choice` and a
+    /// CHOICE may carry 1–2 options: `options[0]` is the main phrase (up to ~15–20
+    /// words), `options[1]` the optional fallback. Two options → the usual two
+    /// pills; one option → the plain-text card. Texts are never shortened here.
+    private static func decodeKatHintSuggestion(_ obj: [String: Any], hintType: String?) -> CallHintEvent? {
+        var options: [ChoiceOption]?
+        var en = (obj["en"] as? String) ?? ""
+        var translation = nonEmpty(obj["translation"])
+        if hintType?.uppercased() == "CHOICE" {
+            guard let raw = obj["options"] as? [[String: Any]], (1...2).contains(raw.count) else { return nil }
+            let parsed: [ChoiceOption] = raw.compactMap { o in
+                guard let oEn = o["en"] as? String, !oEn.isEmpty else { return nil }
+                return ChoiceOption(label: (o["label"] as? String) ?? "", en: oEn,
+                                    translation: (o["translation"] as? String) ?? "")
+            }
+            guard parsed.count == raw.count else { return nil }
+            if parsed.count == 2 {
+                options = parsed
+                if en.isEmpty { en = parsed.map(\.en).joined(separator: " / ") }
+            } else if en.isEmpty {
+                en = parsed[0].en
+                translation = nonEmpty(parsed[0].translation)
+            }
+        }
+        guard !en.isEmpty else { return nil }
+        return .suggestion(en: en, translation: translation, options: options)
     }
 
     private static func nonEmpty(_ value: Any?) -> String? {

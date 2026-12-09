@@ -104,6 +104,7 @@ final class SettingsViewController: UITableViewController {
         guard let settings = hintProviderSettings else { return .legacyDeepHint }
         if settings.isSharedContract {
             if provider == .liveHint { return HintLaunchPlan(provider: .liveHint, contractVersion: 2) }
+            if provider == .katHint { return HintLaunchPlan(provider: .katHint, contractVersion: 2) }
             return settings.sharedHintAvailable ? HintLaunchPlan(provider: .deepHint, contractVersion: 2)
                                                 : .legacyDeepHint
         }
@@ -119,6 +120,9 @@ final class SettingsViewController: UITableViewController {
             reloadFeatures(); return
         }
         if provider == .liveHint, hintProviderSettings?.canActivateLiveHint != true {
+            reloadFeatures(); return
+        }
+        if provider == .katHint, hintProviderSettings?.canActivateKatHint != true {
             reloadFeatures(); return
         }
         isSavingHintProvider = true
@@ -157,9 +161,12 @@ final class SettingsViewController: UITableViewController {
         cell.textLabel?.text = NSLocalizedString("settings.hint_provider.title", comment: "")
         let confirmed = SessionStore.shared.confirmedHintProvider
         let control = UISegmentedControl(items: HintProvider.allCases.map(\.displayName))
-        control.selectedSegmentIndex = confirmed == .liveHint ? 1 : 0
+        control.selectedSegmentIndex = Self.segmentIndex(for: confirmed)
         control.setEnabled(hintProviderSettings?.canActivateLiveHint == true || confirmed == .liveHint,
-                           forSegmentAt: 1)
+                           forSegmentAt: Self.segmentIndex(for: .liveHint))
+        // 033: KatHint only when the v2 server offers it (or it is already confirmed).
+        control.setEnabled(hintProviderSettings?.canActivateKatHint == true || confirmed == .katHint,
+                           forSegmentAt: Self.segmentIndex(for: .katHint))
         control.isEnabled = !isSavingHintProvider
         control.accessibilityIdentifier = "segmented-hint-provider"
         control.addTarget(self, action: #selector(hintProviderChanged(_:)), for: .valueChanged)
@@ -169,10 +176,17 @@ final class SettingsViewController: UITableViewController {
     }
 
     @objc private func hintProviderChanged(_ sender: UISegmentedControl) {
-        let requested: HintProvider = sender.selectedSegmentIndex == 1 ? .liveHint : .deepHint
+        let cases = HintProvider.allCases
+        let requested: HintProvider = cases.indices.contains(sender.selectedSegmentIndex)
+            ? cases[sender.selectedSegmentIndex] : .deepHint
         // Keep showing the confirmed value until the server accepts the change.
-        sender.selectedSegmentIndex = SessionStore.shared.confirmedHintProvider == .liveHint ? 1 : 0
+        sender.selectedSegmentIndex = Self.segmentIndex(for: SessionStore.shared.confirmedHintProvider)
         Task { @MainActor in await applyHintProvider(requested) }
+    }
+
+    /// Segment order: DeepHint, RealHint, KatHint (`HintProvider.allCases`).
+    static func segmentIndex(for provider: HintProvider) -> Int {
+        HintProvider.allCases.firstIndex(of: provider) ?? 0
     }
 
     /// Note under the Live call section explaining why LiveHint is unavailable.

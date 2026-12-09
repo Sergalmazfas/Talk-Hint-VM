@@ -240,9 +240,10 @@ final class SharedHintPipelineTests: XCTestCase {
             }
             XCTAssertEqual(decision, .proceed(provider))
         }
-        XCTAssertEqual(seen.map(\.0), [.deepHint, .liveHint])
-        XCTAssertEqual(seen.map(\.2), [2, 2])
-        XCTAssertNotEqual(seen[0].1, seen[1].1)
+        // 033: KatHint is the third engine of the same v2 start.
+        XCTAssertEqual(seen.map(\.0), [.deepHint, .liveHint, .katHint])
+        XCTAssertEqual(seen.map(\.2), [2, 2, 2])
+        XCTAssertEqual(Set(seen.map(\.1)).count, seen.count, "fresh UUID per tap")
 
         let refusals: [Error] = [
             HintProviderError.from(status: 401, code: ""), HintProviderError.from(status: 403, code: "OWNER_ONLY"),
