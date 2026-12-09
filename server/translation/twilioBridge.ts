@@ -15,6 +15,10 @@ import {
   type CartesiaStreamClient,
   type CartesiaStreamFactory,
 } from "./cartesiaStream";
+import {
+  createElevenLabsStreamClient,
+  type ElevenLabsStreamFactory,
+} from "./elevenLabsStream";
 
 const RATE = 24_000;
 const MODEL = process.env.TRANSLATOR_SPIKE_MODEL || "gpt-realtime";
@@ -156,11 +160,15 @@ const activeCalls = new Map<string, BridgeState>();
 const terminationHandlers = new Map<string, (failed: boolean, reason?: string) => void>();
 const feedSubscribers = new Map<string, Set<WebSocket>>();
 let cloneSynthesizer = synthesizeCloneSpeech;
+let customCloneSynthesizer: typeof synthesizeCloneSpeech | undefined;
 let cartesiaCloneSynthesizer = synthesizeCartesiaCloneSpeech;
 let cartesiaStreamFactory: CartesiaStreamFactory = () => createCartesiaStreamClient();
+let elevenLabsStreamFactory: ElevenLabsStreamFactory = (voiceId, modelId) =>
+  createElevenLabsStreamClient(voiceId, undefined, modelId);
 export function configureTranslatorCloneSynthesizer(
   synthesizer: typeof synthesizeCloneSpeech | undefined,
 ) {
+  customCloneSynthesizer = synthesizer;
   cloneSynthesizer = synthesizer || synthesizeCloneSpeech;
 }
 export function configureTranslatorCartesiaCloneSynthesizer(
@@ -172,6 +180,22 @@ export function configureTranslatorCartesiaStreamFactory(
   factory: CartesiaStreamFactory | undefined,
 ) {
   cartesiaStreamFactory = factory || (() => createCartesiaStreamClient());
+}
+export function configureTranslatorElevenLabsStreamFactory(
+  factory: ElevenLabsStreamFactory | undefined,
+) {
+  elevenLabsStreamFactory = factory || ((voiceId, modelId) => createElevenLabsStreamClient(voiceId, undefined, modelId));
+}
+function useStreamingClone(call: RegisteredTranslatorCall): boolean {
+  if (!call.cloneVoiceId) return false;
+  if (call.cloneProvider === "cartesia") return true;
+  // In real Dev/Prod calls ElevenLabs always uses WebSocket stream-input; legacy buffered
+  // path is only entered if a unit test explicitly injects configureTranslatorCloneSynthesizer.
+  return !customCloneSynthesizer;
+}
+function createStreamingCloneClient(call: RegisteredTranslatorCall): CartesiaStreamClient {
+  if (call.cloneProvider === "cartesia") return cartesiaStreamFactory();
+  return elevenLabsStreamFactory(call.cloneVoiceId!, resolveTranslatorElevenLabsModel());
 }
 export function subscribeTranslatorFeed(userId: string, ws: WebSocket) {
   const set = feedSubscribers.get(userId) || new Set<WebSocket>();
@@ -469,9 +493,10 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
           const firstPacketAtMs = Date.now();
           turn.firstTwilioPacketAtMs = firstPacketAtMs;
           const refBase = turn.speechStoppedAtMs ?? turn.firstDeltaAtMs ?? firstPacketAtMs;
+          const streamModel = call.cloneProvider === "cartesia" ? "sonic-3.6" : resolveTranslatorElevenLabsModel();
           timingEntry = {
-            provider: "cartesia",
-            model: "sonic-3.6",
+            provider: call.cloneProvider,
+            model: streamModel,
             format: "ulaw_8000",
             streaming: true,
             responseId: turn.responseId,
@@ -738,11 +763,11 @@ export function handleTranslatorTwilioStream(
           cartesiaTurnsByResponse: new Map(), cartesiaPlaybackQueue: [], cartesiaPlaybackActive: false };
         activeCalls.set(call.id, state);
       }
-      if (leg === "owner" && call.cloneVoiceId && call.cloneProvider === "cartesia" && !state.cartesiaClient) {
+      if (leg === "owner" && useStreamingClone(call) && !state.cartesiaClient) {
         try {
-          state.cartesiaClient = cartesiaStreamFactory();
+          state.cartesiaClient = createStreamingCloneClient(call);
         } catch (err: any) {
-          finishBridge(true, err?.message || "Cartesia streaming client failed to initialize");
+          finishBridge(true, err?.message || "Cloned voice streaming client failed to initialize");
           try { ws.close(1011, "translator unavailable"); } catch {}
           return;
         }
@@ -829,13 +854,13 @@ export function handleTranslatorTwilioStream(
                 if (oldest) state.cloneSourceByResponse.delete(oldest);
               }
               state.cloneSourceByResponse.set(ev.responseId, ev.sourceItemId);
-              if (call.cloneProvider === "cartesia") {
+              if (useStreamingClone(call)) {
                 const activeCount = state.cartesiaPlaybackQueue.length + (state.cartesiaActivePlaybackTurn ? 1 : 0);
                 if (activeCount >= 3) {
                   finishBridge(true, "Owner cloned voice translation queue is full");
                   return;
                 }
-                if (!state.cartesiaClient) state.cartesiaClient = cartesiaStreamFactory();
+                if (!state.cartesiaClient) state.cartesiaClient = createStreamingCloneClient(call);
                 const turn: CartesiaStreamTurn = {
                   responseId: ev.responseId,
                   sourceItemId: ev.sourceItemId,
@@ -900,7 +925,7 @@ export function handleTranslatorTwilioStream(
               });
             }
           } else if ((ev.type === "translated_transcript_delta" || ev.type === "translated_transcript_done") && call && leg) {
-            if (leg === "owner" && call.cloneVoiceId && call.cloneProvider === "cartesia") {
+            if (leg === "owner" && useStreamingClone(call)) {
               if (!ev.responseId) {
                 finishBridge(true, "Owner cloned voice received text without a response ID");
                 return;
@@ -965,7 +990,7 @@ export function handleTranslatorTwilioStream(
             }
             state.turns.push({ ...ev.metrics, leg }); persist();
             sendFeed(call.ownerId, { type: "turn_completed", callSid: call.ownerCallSid, leg, metrics: ev.metrics });
-            if (leg === "owner" && call.cloneVoiceId && call.cloneProvider === "cartesia") {
+            if (leg === "owner" && useStreamingClone(call)) {
               const metrics = ev.metrics;
               const responseId = metrics.responseId;
               const sourceItemId = metrics.sourceItemId;
@@ -1018,7 +1043,7 @@ export function handleTranslatorTwilioStream(
             }
           } else if (ev.type === "response_cancelled" && leg === "owner" && call?.cloneVoiceId && state) {
             state.cloneCancelledCount += 1;
-            if (call.cloneProvider === "cartesia") {
+            if (useStreamingClone(call)) {
               if (ev.responseId) {
                 state.cloneSourceByResponse.delete(ev.responseId);
                 state.cloneCancelledResponses.add(ev.responseId);
@@ -1089,7 +1114,7 @@ export function handleTranslatorTwilioStream(
           }
         });
         state.legs.set(leg, { ws, streamSid, session });
-        if (call.cloneVoiceId && call.cloneProvider === "cartesia" && state.cartesiaPlaybackQueue.length) {
+        if (useStreamingClone(call) && state.cartesiaPlaybackQueue.length) {
           void drainCartesiaPlaybackQueue(call, state);
         } else if (call.cloneVoiceId && state.cloneQueue.length) {
           void drainCloneQueue(call, state);

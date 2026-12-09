@@ -7,7 +7,7 @@ import {
   getTranslatorCall, resolveTranslatorVoices,
   resolveTranslatorPlayback,
   configureTranslatorCloneSynthesizer, configureTranslatorCartesiaCloneSynthesizer,
-  configureTranslatorCartesiaStreamFactory,
+  configureTranslatorCartesiaStreamFactory, configureTranslatorElevenLabsStreamFactory,
 } from "../translation/twilioBridge";
 import type { RealtimeTranslationProvider } from "../translation/provider";
 
@@ -630,6 +630,73 @@ describe("PSTN translator bridge routing", () => {
       .toBe("Отменено фраз клона: 2 (во время озвучки: 1).");
     owner.emit("close");
     configureTranslatorCartesiaStreamFactory(undefined);
+  });
+
+  it("streams ElevenLabs deltas to Twilio before turn_completed and keeps the call alive on response_cancelled during playback", async () => {
+    const id = "elevenlabs-streaming-ws", sessions: any[] = [];
+    const opened: string[] = [], cancelled: string[] = [];
+    const handlersByCtx = new Map<string, any>();
+    registerTranslatorCall({
+      id, ownerId: "owner-el", ownerCallSid: "CAowner", guestNumber: "+15551234567",
+      callerId: "+15557654321", baseUrl: "https://example.test", cloneProvider: "elevenlabs",
+      cloneVoiceId: "el-owner-voice",
+    });
+    configureTranslatorCloneSynthesizer(undefined);
+    configureTranslatorElevenLabsStreamFactory((voiceId, modelId) => {
+      expect(voiceId).toBe("el-owner-voice");
+      expect(modelId).toBe("eleven_flash_v2_5");
+      return {
+        openContext(ctx, _v, handlers) {
+          opened.push(ctx);
+          handlersByCtx.set(ctx, handlers);
+        },
+        sendDelta(ctx, text, cont) {
+          if (text.trim()) handlersByCtx.get(ctx)?.onChunk(Buffer.alloc(ctx === "r1" ? 640 : 160, 0x7f), Date.now());
+          if (ctx === "r2" && !cont) handlersByCtx.get(ctx)?.onDone();
+        },
+        cancelContext(ctx) { cancelled.push(ctx); },
+        close() {},
+      };
+    });
+    configureTranslatorDialer({ async createGuestLeg() { return { sid: "CAguest" }; } });
+    const owner = new FakeSocket(), guest = new FakeSocket(), provider = fakeProvider(sessions);
+    handleTranslatorTwilioStream(owner as any, provider);
+    handleTranslatorTwilioStream(guest as any, provider);
+    owner.emit("message", start(id, "owner"));
+    await new Promise(resolve => setImmediate(resolve));
+    guest.emit("message", start(id, "guest"));
+    await new Promise(resolve => setImmediate(resolve));
+
+    // r1: audio starts BEFORE turn_completed, then cancelled during playback -> clear, call stays alive
+    sessions[0].emit({ type: "speech_stopped", ts: Date.now() - 80 });
+    sessions[0].emit({ type: "response_created", responseId: "r1", sourceItemId: "i1" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Hello ", responseId: "r1" });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    expect(owner.sent.map(JSON.parse).some(m => m.event === "media")).toBe(true);
+    sessions[0].emit({ type: "response_cancelled", responseId: "r1", sourceItemId: "i1", ts: Date.now(), reason: "pause" });
+    expect(cancelled).toContain("r1");
+    expect(owner.sent.map(JSON.parse).some(m => m.event === "clear")).toBe(true);
+    expect(owner.closed).toBeUndefined();
+
+    // r2: next phrase plays normally
+    const mediaBefore = owner.sent.map(JSON.parse).filter(m => m.event === "media").length;
+    sessions[0].emit({ type: "response_created", responseId: "r2", sourceItemId: "i2" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Next phrase. ", responseId: "r2" });
+    sessions[0].emit({ type: "translated_transcript_done", text: "Next phrase.", responseId: "r2" });
+    sessions[0].emit({ type: "turn_completed", metrics: {
+      turnIndex: 1, provider: "test", model: "test", responseStatus: "completed",
+      translatedTranscript: "Next phrase.", sourceItemId: "i2", responseId: "r2",
+    } });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(opened).toEqual(["r1", "r2"]);
+    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media").length).toBeGreaterThan(mediaBefore);
+
+    // Non-English delta fails closed
+    sessions[0].emit({ type: "response_created", responseId: "r3", sourceItemId: "i3" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Привет ", responseId: "r3" });
+    expect(cancelled).toContain("r3");
+    expect(owner.closed).toBe(1011);
+    configureTranslatorElevenLabsStreamFactory(undefined);
   });
 
   it("does not fall back to ElevenLabs if selected Cartesia synthesis fails", async () => {

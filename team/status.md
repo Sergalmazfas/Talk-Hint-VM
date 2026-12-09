@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — ElevenLabs потоковый WebSocket `stream-input` в Переводчике (Dev)
+
+- Реализован `server/translation/elevenLabsStream.ts` и подключён в общий потоковый конвейер `twilioBridge.ts` (`eleven_flash_v2_5`, `ulaw_8000`, прогретый standby-сокет, `isSafeEnglishDelta`, 20 мс без `Buffer.concat`, отмена без обрыва звонка, 4-точечные замеры p50/p95).
+- Проверка в Dev: `tsc` PASS, 65/65 PASS; живой прогон 4 фраз через `gpt-realtime` + ElevenLabs: от `speech_stopped` до 1-го пакета в Twilio p50 **0.55 с** / p95 **0.76 с**; пауза 0.6 с + продолжение — звонок жив, 168 пакетов. 8 образцов в `generated-artifacts/elevenlabs-streaming-samples/` (не в Git).
+
 ## 09.12.2026 — Фикс отмены озвучки клона без обрыва звонка (Dev)
 
 - Убран `finishBridge` на `response_cancelled` во время воспроизведения клона (Cartesia и ElevenLabs): уходит `clear` обеим ногам, освобождается `ownerPlaybackTokens`, отменяется контекст, звонок жив и продолжает следующей фразой. Добавлен счётчик `translatorCloneCancelled` в `calls.metadata` и строка в разборе (`hintSummary.ts`).

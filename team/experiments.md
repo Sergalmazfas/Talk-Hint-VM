@@ -4,6 +4,21 @@
 
 ---
 
+## 09.12.2026 — ElevenLabs в потоковом режиме WebSocket `stream-input` (как у Cartesia, Dev)
+
+- **Что поменяли (модель `gpt-realtime`, VAD, БД и production не трогали; Publish владельца):**
+  - `server/translation/elevenLabsStream.ts`: WebSocket `stream-input` (`eleven_flash_v2_5` по умолчанию + env `TRANSLATOR_ELEVENLABS_MODEL`, `output_format=ulaw_8000`), заранее прогретый standby-сокет для следующей фразы, проверка `isSafeEnglishDelta` на каждом куске, отмена закрытием сокета без влияния на звонок.
+  - `server/translation/twilioBridge.ts`: ElevenLabs подключён к тому же потоковому конвейеру, что и Cartesia (`translated_transcript_delta` без ожидания `turn_completed`, сразу в Twilio по 160 байт / 20 мс без `Buffer.concat`, параллельный синтез до `mark`, `response_cancelled` без обрыва звонка, 4-точечные замеры в `calls.metadata.translatorCloneTiming` + p50/p95).
+- **Что получили (Dev, `tsc` PASS, `vitest` 65/65 PASS; живой прогон через `gpt-realtime` + клон владельца ElevenLabs, 8 образцов До/После в `generated-artifacts/elevenlabs-streaming-samples/`, не в Git):**
+  - Короткая 1: ДО **0.60 с** → ПОСЛЕ **0.46 с** (текст 0.30 с → 1-й байт 0.46 с → Twilio 0.46 с).
+  - Короткая 2: ДО **0.65 с** → ПОСЛЕ **0.55 с** (текст 0.33 с → 1-й байт 0.55 с → Twilio 0.55 с).
+  - Короткая 3: ДО **0.80 с** → ПОСЛЕ **0.57 с** (текст 0.42 с → 1-й байт 0.57 с → Twilio 0.57 с).
+  - Длинная: ДО **1.11 с** → ПОСЛЕ **0.76 с** (текст 0.58 с → 1-й байт 0.76 с → Twilio 0.76 с; −0.35 с).
+  - **Итог (4 фразы, от `speech_stopped` до 1-го пакета в Twilio):** ДО p50 **0.65 с** / p95 **1.11 с** → ПОСЛЕ p50 **0.55 с** / p95 **0.76 с** (цель ≤ 1.0 с выполнена и по p50, и по p95).
+  - **Пауза 0.6 с + продолжение (`handleTranslatorTwilioStream` + `gpt-realtime` + ElevenLabs WebSocket):** `status=cancelled reason=turn_detected`, звонок остался жив (`alive: true`), новая фраза полностью озвучена (`168` пакетов μ-law 8 кГц = 3.36 с, `mark: translation-owner-2`).
+
+---
+
 ## 09.12.2026 — Фикс перед Publish: `response_cancelled` во время озвучки клона больше не обрывает звонок (Cartesia и ElevenLabs, Dev)
 
 - **Проблема (блокировала Publish `3e05da18`):** при `response_cancelled` во время активного воспроизведения клона (`playbackStarted`) вызывался `finishBridge(true, ...)`, обрывая звонок. При потоковом старте Cartesia через 0.5 с это происходило бы на каждой паузе владельца с продолжением речи.

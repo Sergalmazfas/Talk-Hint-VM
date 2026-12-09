@@ -1,3 +1,7 @@
+# 09.12.2026 — Переводчик (ElevenLabs): потоковый WebSocket `stream-input` (Dev)
+
+ElevenLabs переведён на тот же потоковый WebSocket-конвейер, что и Cartesia (`server/translation/elevenLabsStream.ts`, `twilioBridge.ts`): `eleven_flash_v2_5`, `ulaw_8000`, прогретый standby-сокет, `isSafeEnglishDelta` на каждом куске, 20 мс пакеты без `Buffer.concat`, отмена без обрыва звонка, 4-точечные замеры p50/p95. Живой Dev-прогон (4 фразы + пауза 0.6 с): p50 **0.55 с** / p95 **0.76 с** (цель ≤ 1.0 с выполнена), при паузе 0.6 с звонок жив (168 пакетов).
+
 # 09.12.2026 — Переводчик: `response_cancelled` во время озвучки клона без обрыва звонка (Dev)
 
 Исправлен блокер перед Publish `3e05da18`: при `response_cancelled` во время воспроизведения клона (Cartesia и ElevenLabs) отправляется `clear` обеим ногам, освобождается `ownerPlaybackTokens` и отменяется только текущий контекст — звонок остаётся живым и озвучивает следующую фразу. Добавлен счётчик `translatorCloneCancelled` в `calls.metadata` и строка в `hintSummary.ts`. Проверено в Dev (`tsc` PASS, 64/64 PASS + живой прогон с паузой 0.6 с).

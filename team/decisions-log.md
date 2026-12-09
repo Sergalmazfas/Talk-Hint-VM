@@ -3,6 +3,14 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-elevenlabs-streaming-ws"></a>
+
+## 09.12.2026 — Переводчик (ElevenLabs): потоковый WebSocket `stream-input` (`eleven_flash_v2_5`, `ulaw_8000`)
+
+Решение владельца: перевести ElevenLabs на тот же потоковый режим, что у Cartesia; модель перевода, VAD, БД и production не трогать; Publish владельца.
+- `server/translation/elevenLabsStream.ts` + `twilioBridge.ts`: ElevenLabs подключён к общему потоковому конвейеру (`stream-input`, `eleven_flash_v2_5`, `ulaw_8000`, прогретый standby-сокет, `isSafeEnglishDelta` на каждом куске, 20 мс пакеты без `Buffer.concat`, отмена без обрыва звонка, 4-точечные замеры p50/p95).
+- Проверка в Dev (`tsc` PASS, 65/65 PASS; 4 живые фразы через `gpt-realtime` + клон владельца): от `speech_stopped` до 1-го пакета в Twilio ДО p50 0.65 с / p95 1.11 с → ПОСЛЕ p50 **0.55 с** / p95 **0.76 с** (цель ≤ 1.0 с выполнена). На паузе 0.6 с + продолжении звонок жив (`alive: true`), новая фраза озвучена (168 пакетов).
+
 <a id="d-2026-12-09-clone-cancel-no-hangup"></a>
 
 ## 09.12.2026 — Переводчик: `response_cancelled` во время озвучки клона не обрывает звонок (Cartesia и ElevenLabs)
