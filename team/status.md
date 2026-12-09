@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — Фикс звука «урывками» в Переводчике: монотонный pacer (Dev)
+
+- Убран поштучный `await delay(20)`: внедрён `createTwilioAudioPacer` (залп 1-го чанка, опережение ≥ 250 мс до 1 с по монотонной сетке `nextSendAt += 20`) для ElevenLabs и Cartesia (потокового и прежнего пути), плюс `maxPacketGapMs` / `gapsOver40Ms` в `calls.metadata` и разборе.
+- Проверка в Dev: `tsc` PASS, 65/65 PASS; длинная фраза 3 предложения: ElevenLabs `gapsOver40Ms = 0` (макс 32 мс, ~0.36 с), Cartesia `gapsOver40Ms = 0` (макс 37 мс, ~0.46 с); записи в `generated-artifacts/pacer-verify/` (не в Git).
+
 ## 09.12.2026 — ElevenLabs потоковый WebSocket `stream-input` в Переводчике (Dev)
 
 - Реализован `server/translation/elevenLabsStream.ts` и подключён в общий потоковый конвейер `twilioBridge.ts` (`eleven_flash_v2_5`, `ulaw_8000`, прогретый standby-сокет, `isSafeEnglishDelta`, 20 мс без `Buffer.concat`, отмена без обрыва звонка, 4-точечные замеры p50/p95).

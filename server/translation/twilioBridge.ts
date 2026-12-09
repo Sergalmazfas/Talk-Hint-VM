@@ -1,6 +1,7 @@
 // Isolated PSTN translator bridge.  It intentionally does not import the Hint
 // websocket handler or Deepgram: translator calls have their own media path.
 import type WebSocket from "ws";
+import { performance } from "node:perf_hooks";
 import { openaiRealtimeTranslationProvider } from "./openaiRealtimeTranslator";
 import type { RealtimeTranslationProvider, RealtimeTranslationSession, TranslationTurnMetrics } from "./provider";
 import { storage } from "../storage";
@@ -119,6 +120,8 @@ type CloneTimingEntry = {
   firstByteMs: number | null;
   firstTwilioPacketMs: number;
   audioBytes: number;
+  maxPacketGapMs?: number;
+  gapsOver40Ms?: number;
 };
 type BridgeState = {
   legs: Map<TranslatorLeg, ActiveLeg>;
@@ -261,6 +264,62 @@ export function mulawToPcm24(payload: string): Buffer {
   return out;
 }
 
+const PACER_TARGET_LEAD_MS = 250;
+const PACER_MAX_LEAD_MS = 1_000;
+const PACER_FRAME_MS = 20;
+
+/**
+ * Drift-free monotonic pacer for 20 ms (160-byte) μ-law frames to Twilio.
+ * Sends the first TTS chunk as an immediate burst (up to 1 s max lead) so Twilio's
+ * jitter buffer fills immediately (+0 ms to first packet), then holds >= 250 ms
+ * lead on a monotonic `nextSendAt += 20` grid without setTimeout drift.
+ */
+function createTwilioAudioPacer(signal: AbortSignal) {
+  let originMs: number | null = null;
+  let framesSent = 0;
+  let targetLeadMs = PACER_TARGET_LEAD_MS;
+  let lastSendAtMs: number | null = null;
+  let maxPacketGapMs = 0;
+  let gapsOver40Ms = 0;
+
+  return {
+    async beforeSend(isFirstChunkBurst: boolean) {
+      if (originMs === null) {
+        originMs = performance.now();
+        return;
+      }
+      const audioSentMs = framesSent * PACER_FRAME_MS;
+      const now = performance.now();
+      const currentLeadMs = audioSentMs - (now - originMs);
+
+      if (isFirstChunkBurst && currentLeadMs < PACER_MAX_LEAD_MS) {
+        // Record burst lead so post-burst pacing continues smoothly at 20 ms steps.
+        targetLeadMs = Math.min(PACER_MAX_LEAD_MS, Math.max(PACER_TARGET_LEAD_MS, audioSentMs + PACER_FRAME_MS));
+        return;
+      }
+
+      const nextSendAt = originMs + audioSentMs - targetLeadMs;
+      const waitMs = nextSendAt - now;
+      if (waitMs > 1) {
+        await delay(Math.ceil(waitMs), signal);
+      }
+    },
+    recordSent() {
+      const now = performance.now();
+      if (lastSendAtMs !== null) {
+        const gap = Math.round(now - lastSendAtMs);
+        if (gap > maxPacketGapMs) maxPacketGapMs = gap;
+        if (gap > 40) gapsOver40Ms += 1;
+      }
+      lastSendAtMs = now;
+      framesSent += 1;
+    },
+    stats() {
+      return { maxPacketGapMs, gapsOver40Ms, framesSent };
+    },
+  };
+}
+
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error("Clone playback aborted"));
@@ -343,11 +402,16 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
       if (!ulaw.length) throw new Error("Invalid cloned speech audio");
       const token = `translation-owner-${++state.playbackSequence}`;
       let started = false;
+      const pacer = createTwilioAudioPacer(controller.signal);
+      let timingEntry: CloneTimingEntry | undefined;
       // Direct 8 kHz μ-law line format: 160 bytes = 20 ms packet (no local pcm24ToMulaw downsampling).
       for (let offset = 0; offset < ulaw.length; offset += 160) {
         if (controller.signal.aborted || state.finalized || state.failed ||
           activeCalls.get(call.id) !== state || state.cloneCurrentResponseId !== turn.responseId) break;
         await waitForWritable([guest, owner], controller.signal);
+        await pacer.beforeSend(offset < 160 * 13);
+        if (controller.signal.aborted || state.finalized || state.failed ||
+          activeCalls.get(call.id) !== state || state.cloneCurrentResponseId !== turn.responseId) break;
         const packet = ulaw.subarray(offset, Math.min(offset + 160, ulaw.length));
         const payload = packet.toString("base64");
         if (!started) {
@@ -358,7 +422,7 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
           state.clonePlaybackStarted = true;
           started = true;
           const firstPacketAtMs = Date.now();
-          state.cloneTimings.push({
+          timingEntry = {
             provider: call.cloneProvider,
             model,
             format: "ulaw_8000",
@@ -367,7 +431,10 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
             firstByteMs: firstByteAtMs !== null ? Math.max(0, firstByteAtMs - turn.translationDoneAtMs) : null,
             firstTwilioPacketMs: Math.max(0, firstPacketAtMs - turn.translationDoneAtMs),
             audioBytes: ulaw.length,
-          });
+            maxPacketGapMs: 0,
+            gapsOver40Ms: 0,
+          };
+          state.cloneTimings.push(timingEntry);
           if (state.cloneTimings.length > 200) state.cloneTimings.shift();
         }
         for (const target of [guest, owner]) {
@@ -375,7 +442,12 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
             target.ws.send(JSON.stringify({ event: "media", streamSid: target.streamSid, media: { payload } }));
           }
         }
-        await delay(20, controller.signal);
+        pacer.recordSent();
+      }
+      if (timingEntry) {
+        const s = pacer.stats();
+        timingEntry.maxPacketGapMs = s.maxPacketGapMs;
+        timingEntry.gapsOver40Ms = s.gapsOver40Ms;
       }
       if (controller.signal.aborted || state.finalized || state.failed ||
         activeCalls.get(call.id) !== state || state.cloneCurrentResponseId !== turn.responseId) continue;
@@ -479,11 +551,14 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
       const token = `translation-owner-${++state.playbackSequence}`;
       let remainder = Buffer.alloc(0);
       let timingEntry: CloneTimingEntry | undefined;
+      let chunksProcessed = 0;
+      const pacer = createTwilioAudioPacer(controller.signal);
 
-      const sendFrame = async (frame: Buffer) => {
+      const sendFrame = async (frame: Buffer, isFirstChunkBurst: boolean) => {
         if (controller.signal.aborted || turn.cancelled || state.finalized || state.failed ||
           activeCalls.get(call.id) !== state) return;
         await waitForWritable([guest, owner], controller.signal);
+        await pacer.beforeSend(isFirstChunkBurst);
         if (controller.signal.aborted || turn.cancelled || state.finalized || state.failed) return;
         const payload = frame.toString("base64");
         if (!turn.playbackStarted) {
@@ -514,6 +589,8 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
             firstByteMs: turn.firstByteAtMs !== null ? Math.max(0, turn.firstByteAtMs - refBase) : null,
             firstTwilioPacketMs: Math.max(0, firstPacketAtMs - refBase),
             audioBytes: 0,
+            maxPacketGapMs: 0,
+            gapsOver40Ms: 0,
           };
           state.cloneTimings.push(timingEntry);
           if (state.cloneTimings.length > 200) state.cloneTimings.shift();
@@ -523,7 +600,7 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
             target.ws.send(JSON.stringify({ event: "media", streamSid: target.streamSid, media: { payload } }));
           }
         }
-        await delay(20, controller.signal);
+        pacer.recordSent();
       };
 
       while (!turn.cancelled && !controller.signal.aborted && !state.finalized && !state.failed &&
@@ -535,6 +612,8 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
           continue;
         }
         const chunk = turn.audioChunks.shift()!;
+        const isFirstChunk = chunksProcessed === 0;
+        chunksProcessed += 1;
         let offset = 0;
         if (remainder.length > 0) {
           const needed = 160 - remainder.length;
@@ -544,7 +623,7 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
             chunk.copy(combined, remainder.length, 0, needed);
             remainder = Buffer.alloc(0);
             offset = needed;
-            await sendFrame(combined);
+            await sendFrame(combined, isFirstChunk);
           } else {
             const nextRem = Buffer.allocUnsafe(remainder.length + chunk.length);
             remainder.copy(nextRem, 0);
@@ -555,7 +634,7 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
         }
         while (offset + 160 <= chunk.length) {
           if (turn.cancelled || controller.signal.aborted || state.finalized || state.failed) break;
-          await sendFrame(chunk.subarray(offset, offset + 160));
+          await sendFrame(chunk.subarray(offset, offset + 160), isFirstChunk);
           offset += 160;
         }
         if (offset < chunk.length) {
@@ -566,15 +645,26 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
       if (turn.error) throw turn.error;
       if (turn.cancelled || controller.signal.aborted || state.finalized || state.failed ||
         activeCalls.get(call.id) !== state) {
+        if (timingEntry) {
+          const s = pacer.stats();
+          timingEntry.audioBytes = turn.totalAudioBytes;
+          timingEntry.maxPacketGapMs = s.maxPacketGapMs;
+          timingEntry.gapsOver40Ms = s.gapsOver40Ms;
+        }
         state.cartesiaActivePlaybackTurn = undefined;
         state.cartesiaPlaybackAbortController = undefined;
         continue;
       }
       if (remainder.length > 0) {
-        await sendFrame(remainder);
+        await sendFrame(remainder, false);
         remainder = Buffer.alloc(0);
       }
-      if (timingEntry) timingEntry.audioBytes = turn.totalAudioBytes;
+      if (timingEntry) {
+        const s = pacer.stats();
+        timingEntry.audioBytes = turn.totalAudioBytes;
+        timingEntry.maxPacketGapMs = s.maxPacketGapMs;
+        timingEntry.gapsOver40Ms = s.gapsOver40Ms;
+      }
       if (!turn.playbackStarted) {
         throw new Error("Invalid cloned speech audio");
       }
@@ -633,6 +723,9 @@ function summarizeCloneTimings(entries: BridgeState["cloneTimings"]) {
     speechToFirstByteP95Ms?: number | null;
     speechToFirstPacketP50Ms?: number | null;
     speechToFirstPacketP95Ms?: number | null;
+    maxPacketGapP50Ms?: number | null;
+    maxPacketGapP95Ms?: number | null;
+    gapsOver40MsTotal?: number;
   }> = {};
   for (const provider of ["elevenlabs", "cartesia"] as const) {
     const rows = entries.filter(e => e.provider === provider);
@@ -642,6 +735,8 @@ function summarizeCloneTimings(entries: BridgeState["cloneTimings"]) {
     const s2d = rows.map(r => r.speechToFirstDeltaMs).filter((v): v is number => typeof v === "number");
     const s2b = rows.map(r => r.speechToFirstByteMs).filter((v): v is number => typeof v === "number");
     const s2p = rows.map(r => r.speechToFirstPacketMs).filter((v): v is number => typeof v === "number");
+    const maxGaps = rows.map(r => r.maxPacketGapMs).filter((v): v is number => typeof v === "number");
+    const gapsTotal = rows.reduce((sum, r) => sum + (typeof r.gapsOver40Ms === "number" ? r.gapsOver40Ms : 0), 0);
     byProvider[provider] = {
       count: rows.length,
       firstByteP50Ms: pct(fb, 0.5),
@@ -655,6 +750,11 @@ function summarizeCloneTimings(entries: BridgeState["cloneTimings"]) {
         speechToFirstByteP95Ms: pct(s2b, 0.95),
         speechToFirstPacketP50Ms: pct(s2p, 0.5),
         speechToFirstPacketP95Ms: pct(s2p, 0.95),
+      } : {}),
+      ...(maxGaps.length ? {
+        maxPacketGapP50Ms: pct(maxGaps, 0.5),
+        maxPacketGapP95Ms: pct(maxGaps, 0.95),
+        gapsOver40MsTotal: gapsTotal,
       } : {}),
     };
   }

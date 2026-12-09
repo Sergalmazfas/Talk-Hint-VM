@@ -1,3 +1,7 @@
+# 09.12.2026 — Переводчик: фикс звука «урывками» (монотонный pacer, Dev)
+
+По разбору `CAf5e764` / `CA0cd3e4` убран поштучный `await delay(20)` и внедрён `createTwilioAudioPacer` (залп 1-го чанка, опережение ≥ 250 мс до 1 с по монотонной сетке `nextSendAt += 20`) для ElevenLabs и Cartesia (потокового и непотокового пути), добавлены `maxPacketGapMs` и `gapsOver40Ms` в `calls.metadata` и `hintSummary.ts`. Живой Dev-прогон длинной фразы (3 предложения): ElevenLabs `gapsOver40Ms = 0` (макс 32 мс, ~0.36 с), Cartesia `gapsOver40Ms = 0` (макс 37 мс, ~0.46 с).
+
 # 09.12.2026 — Переводчик (ElevenLabs): потоковый WebSocket `stream-input` (Dev)
 
 ElevenLabs переведён на тот же потоковый WebSocket-конвейер, что и Cartesia (`server/translation/elevenLabsStream.ts`, `twilioBridge.ts`): `eleven_flash_v2_5`, `ulaw_8000`, прогретый standby-сокет, `isSafeEnglishDelta` на каждом куске, 20 мс пакеты без `Buffer.concat`, отмена без обрыва звонка, 4-точечные замеры p50/p95. Живой Dev-прогон (4 фразы + пауза 0.6 с): p50 **0.55 с** / p95 **0.76 с** (цель ≤ 1.0 с выполнена), при паузе 0.6 с звонок жив (168 пакетов).

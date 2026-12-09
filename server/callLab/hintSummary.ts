@@ -177,11 +177,17 @@ export function formatTranslatorCloneTimingLine(timing: any): string | null {
     const p = byProvider[key];
     if (!p || !Number.isSafeInteger(p.count) || p.count <= 0) continue;
     if (typeof p.speechToFirstPacketP50Ms === "number") {
+      const gapSuffix = typeof p.gapsOver40MsTotal === "number"
+        ? `, паузы >40мс: ${p.gapsOver40MsTotal} (макс p95 ${p.maxPacketGapP95Ms ?? 0}мс)`
+        : "";
       parts.push(
-        `${label} (${p.count} фраз, поток от конца речи): текст p50 ${sec(p.speechToFirstDeltaP50Ms)} / p95 ${sec(p.speechToFirstDeltaP95Ms)}, 1-й байт p50 ${sec(p.speechToFirstByteP50Ms)} / p95 ${sec(p.speechToFirstByteP95Ms)}, в Twilio p50 ${sec(p.speechToFirstPacketP50Ms)} / p95 ${sec(p.speechToFirstPacketP95Ms)}`,
+        `${label} (${p.count} фраз, поток от конца речи): текст p50 ${sec(p.speechToFirstDeltaP50Ms)} / p95 ${sec(p.speechToFirstDeltaP95Ms)}, 1-й байт p50 ${sec(p.speechToFirstByteP50Ms)} / p95 ${sec(p.speechToFirstByteP95Ms)}, в Twilio p50 ${sec(p.speechToFirstPacketP50Ms)} / p95 ${sec(p.speechToFirstPacketP95Ms)}${gapSuffix}`,
       );
     } else {
-      parts.push(`${label} (${p.count} фраз): 1-й байт p50 ${sec(p.firstByteP50Ms)} / p95 ${sec(p.firstByteP95Ms)}, в Twilio p50 ${sec(p.firstPacketP50Ms)} / p95 ${sec(p.firstPacketP95Ms)}`);
+      const gapSuffix = typeof p.gapsOver40MsTotal === "number"
+        ? `, паузы >40мс: ${p.gapsOver40MsTotal} (макс p95 ${p.maxPacketGapP95Ms ?? 0}мс)`
+        : "";
+      parts.push(`${label} (${p.count} фраз): 1-й байт p50 ${sec(p.firstByteP50Ms)} / p95 ${sec(p.firstByteP95Ms)}, в Twilio p50 ${sec(p.firstPacketP50Ms)} / p95 ${sec(p.firstPacketP95Ms)}${gapSuffix}`);
     }
   }
   return parts.length ? `Клон переводчика: ${parts.join("; ")}.` : null;

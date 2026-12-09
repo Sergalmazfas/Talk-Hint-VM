@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-translator-monotonic-pacer"></a>
+
+## 09.12.2026 — Переводчик: фикс звука «урывками» (монотонный pacer с опережением 250 мс + метрики пауз)
+
+Решение владельца по разбору production-звонков `CAf5e764` / `CA0cd3e4`: убрать поштучный дрейф `await delay(20)`, модель/VAD/провайдеры/форматы/БД не трогать; Publish владельца.
+- `server/translation/twilioBridge.ts`: общий `createTwilioAudioPacer` для ElevenLabs и Cartesia (потоковый и непотоковый путь) — 1-й чанк TTS сразу целиком в Twilio (до 1 с), далее опережение ≥ 250 мс по монотонной сетке `nextSendAt += 20` (`performance.now()`).
+- В `calls.metadata.translatorCloneTiming` и `hintSummary.ts` добавлены `maxPacketGapMs`, `gapsOver40Ms` и их сводка в строке разбора.
+- Проверка в Dev (`tsc` PASS, 65/65 PASS; живой прогон длинной фразы из 3 предложений): ElevenLabs 586 пакетов (11.70 с), ~0.36 с до 1-го звука, `maxPacketGapMs = 32 мс`, `gapsOver40Ms = 0`; Cartesia 644 пакета (12.88 с), ~0.46 с до 1-го звука, `maxPacketGapMs = 37 мс`, `gapsOver40Ms = 0`.
+
 <a id="d-2026-12-09-elevenlabs-streaming-ws"></a>
 
 ## 09.12.2026 — Переводчик (ElevenLabs): потоковый WebSocket `stream-input` (`eleven_flash_v2_5`, `ulaw_8000`)

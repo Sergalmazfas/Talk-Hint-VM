@@ -4,6 +4,19 @@
 
 ---
 
+## 09.12.2026 — Фикс звука «урывками» в Переводчике: монотонный pacer с опережением 250 мс и метрики пауз (Dev)
+
+- **Причина (по разбору production-звонков `CAf5e764`, `CA0cd3e4` после `0f824560`):** `translatorCloneCancelled` = 0 во всех 3 звонках; причиной «урывками» был поштучный `await delay(20)` после каждого 160-байтового пакета (`setTimeout(20)` реально спал 22–26 мс, отдавая звук на 15–30% медленнее реального времени в пустой буфер Twilio).
+- **Что поменяли (`server/translation/twilioBridge.ts`, `server/callLab/hintSummary.ts`; модель, VAD, провайдеры, форматы, БД и production не трогали; Publish владельца):**
+  - Внедрён `createTwilioAudioPacer` (одинаково для ElevenLabs и Cartesia, потокового и непотокового пути): 1-й чанк TTS отдаётся в Twilio целиком по 160 байт подряд (до 1 с опережения), дальше поддерживается опережение ≥ 250 мс (не выше 1 с) по монотонной сетке `nextSendAt += 20` (`performance.now()`, без накопленного дрейфа).
+  - В `calls.metadata.translatorCloneTiming` добавлены `maxPacketGapMs` и `gapsOver40Ms` по каждой фразе + агрегаты `maxPacketGapP50Ms`, `maxPacketGapP95Ms`, `gapsOver40MsTotal` и вывод в `formatTranslatorCloneTimingLine`.
+- **Что получили (Dev, `tsc` PASS, `vitest` 65/65 PASS; живой прогон длинной фразы из 3 предложений через `handleTranslatorTwilioStream` + `gpt-realtime`, записи 8 кГц μ-law в `generated-artifacts/pacer-verify/`, не в Git):**
+  - **ElevenLabs (`eleven_flash_v2_5`):** 586 пакетов (**11.70 с**), до 1-го пакета **~0.36 с**, `maxPacketGapMs = 32 мс`, **`gapsOver40Ms = 0`**.
+  - **Cartesia (`sonic-3.6`):** 644 пакета (**12.88 с**), до 1-го пакета **~0.46 с**, `maxPacketGapMs = 37 мс`, **`gapsOver40Ms = 0`**.
+  - Отмена во время озвучки (`response_cancelled`) по-прежнему шлёт `clear` обеим ногам и не обрывает звонок.
+
+---
+
 ## 09.12.2026 — ElevenLabs в потоковом режиме WebSocket `stream-input` (как у Cartesia, Dev)
 
 - **Что поменяли (модель `gpt-realtime`, VAD, БД и production не трогали; Publish владельца):**
