@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { validHintEnglish, type HintProvider } from "../liveHint/policy";
+import { validHintEnglish, validKatHintEnglish, type HintProvider } from "../liveHint/policy";
 import { normalizeSuggestion } from "../hintShape";
 import { SuggestionDedupGuard } from "../hintDedup";
 import { brainFor, type Brain } from "./brains";
 import type { Charge } from "./budget";
-import { sharedCard, cardReason, repairInstruction } from "./card";
+import { sharedCard, katHintCard, cardReason, repairInstruction, katHintRepairInstruction } from "./card";
 import { PendingHintQuestion } from "./question";
 import { changedMeaning, clearMeaning, legacyChangedMeaning, legacyClearMeaning,
-  eagerPrompt, legacyEagerPrompt, key, models, ownerDataQuestion } from "./policy";
+  eagerPrompt, legacyEagerPrompt, katHintPrompt, key, models, ownerDataQuestion } from "./policy";
 
 type Deps = { context: () => string; emit: (e: any) => void; reserve: (id: string) => Promise<void>;
   settle: (id: string, c: Charge) => Promise<void>; progress?: (id: string, c: Charge) => Promise<void>;
@@ -128,17 +128,18 @@ export class SharedHintSession {
     if (job.sent && !this.closed) this.deps.emit({ type: "hint_invalidated", provider: this.provider, callSid: this.callSid,
       epoch: this.epoch, utteranceId: this.utteranceId, retainUntilReplacement: true, contractVersion: 2 });
   }
-  private options(raw: string, final: boolean) {
+  private options(raw: string, final: boolean, effective: HintProvider) {
     if (final) {
-      return sharedCard(raw).options;
+      return effective === "katHint" ? katHintCard(raw).options : sharedCard(raw).options;
     }
+    const checkEn = effective === "katHint" ? validKatHintEnglish : validHintEnglish;
     const options: { en: string; translation: string }[] = [];
     const rx = /"en"\s*:\s*"((?:[^"\\]|\\.)*)("?)/g;
     let match;
     while ((match = rx.exec(raw)) && options.length < 2) {
       let en: string; try { en = JSON.parse(`"${match[1]}"`); } catch { continue; }
       if (!match[2]) en = en.replace(/\S+$/, "").trimEnd();
-      if (en.split(/\s+/).length < 2 || !validHintEnglish(en)) continue;
+      if (en.split(/\s+/).length < 2 || !checkEn(en)) continue;
       options.push({ en, translation: "" });
     }
     return options;
@@ -148,7 +149,7 @@ export class SharedHintSession {
     if (this.deps.enabled?.() === false) { this.invalidate("hints_disabled"); return; }
     if (!final && job.repairing) return; // retain valid text during the ONE repair
     let options;
-    try { options = this.options(job.raw, final); } catch (error) {
+    try { options = this.options(job.raw, final, job.effective); } catch (error) {
       if (final) this.reject(job, cardReason(job.raw, error));
       return;
     }
@@ -291,8 +292,10 @@ export class SharedHintSession {
         return;
       }
       job.invalid = undefined; job.raw = "";
-      const result = await brain({ system: prompt(this.deps.context(), job.blockedHints, !job.checkAllowed, text) +
-          (round && rejected ? repairInstruction(reason, rejected) : ""),
+      const activePrompt = job.effective === "katHint" ? katHintPrompt : prompt;
+      const activeRepair = job.effective === "katHint" ? katHintRepairInstruction : repairInstruction;
+      const result = await brain({ system: activePrompt(this.deps.context(), job.blockedHints, !job.checkAllowed, text) +
+          (round && rejected ? activeRepair(reason, rejected) : ""),
         cache: this.deps.profile !== "before", text, signal: job.abort.signal,
         progress: charge => {
           this.audit({ stage: "request_estimate", attemptId: requestId, ...charge });
@@ -311,7 +314,7 @@ export class SharedHintSession {
       rejected = result.completed ? result.raw : "";
       reason = job.invalid ?? "generation_incomplete";
       if (round) break;
-      if (!result.completed && this.provider === "liveHint") {
+      if (!result.completed && (this.provider === "liveHint" || this.provider === "katHint")) {
         brain = this.deps.fallbackBrain ?? brainFor("deepHint"); job.effective = "deepHint";
         this.audit({ stage: "fallback_started", parentHintId: job.id, provider: "deepHint" });
       }

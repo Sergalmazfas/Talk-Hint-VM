@@ -1669,6 +1669,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
     // changes); goalType mirrors the GoalEngine's last reported goalType.
     let callGoalText = "";
     let preparedPlanContext = "";
+    let preparedPlanRaw: unknown = null;
     let confirmedPlanReplies: ConfirmedPlanReplies | null = null;
     const savedPlanOpening = new SavedPlanOpening();
     let callGoalType: GoalType = "other";
@@ -3284,6 +3285,7 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                   return;
                 }
                 preparedPlanContext = callPlanContext(parsed.data);
+                preparedPlanRaw = parsed.data;
                 // Do not let a late snapshot overwrite a newer explicit owner goal.
                 if (getUserGoal(streamUserId) === goalBeforePlan) {
                   setUserGoal(streamUserId, parsed.data.goal, parsed.data.intakeOrigin || "app_chat");
@@ -3329,8 +3331,11 @@ NEVER output JSON - only plain text with the phrase and translation.`);
                 if (!streamUserId || !callSid || streamClosed) return;
                 const sid = callSid;
                 liveHint = await startHintProvider(streamUserId, sid,
-                  () => JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
-                    ownerContext, plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
+                  (provider) => provider === "katHint"
+                    ? JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
+                        ownerContext, plan: preparedPlanRaw ?? preparedPlanContext, conversation: fullConversation })
+                    : JSON.stringify({ goal: getUserGoal(streamUserId) || callGoalText,
+                        ownerContext, plan: preparedPlanContext, conversation: fullConversation.slice(-24) }), uiBroadcast,
                     () => callSettings.translationEnabled && callSettings.liveHintsEnabled,
                     () => callSettings.liveHintsEnabled, fallbackHints);
                 if (liveHint && "flux" in liveHint && sttSwapState === "swapped") {

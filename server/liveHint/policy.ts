@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { LiveConfig } from "../voice/liveTransport";
 
-export const providerSchema = z.enum(["deepHint", "liveHint"]);
+export const providerSchema = z.enum(["deepHint", "liveHint", "katHint"]);
 export type HintProvider = z.infer<typeof providerSchema>;
 export const SERIES_LIMIT = 20_000_000;
 export const TURN_HOLD = 500_000; // Standard $0.50; unknown stays held, proven native closures may reconcile.
@@ -38,6 +38,34 @@ export function parseHintCard(raw: string) {
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw Error("LIVEHINT_CARD_JSON_FORMAT"); }
   return cardSchema.parse(value);
+}
+
+/** KatHint English validation: target ~15 words, hard ceiling 20 words, no Cyrillic, no secret gaps. */
+export function validKatHintEnglish(s: string) {
+  if (s.split(/\s+/).length > 20 || /[{}А-Яа-яЁё]/.test(s)) return false;
+  if (/\[[^\]]*\b(?:password|passcode|pin|otp|verification code|activation code|card number|bank account|routing number)\b[^\]]*\]/i.test(s)) return false;
+  return !/[\[\]]/.test(s.replace(/\[[A-Za-z][A-Za-z0-9 /'’?,.-]{0,60}\]/g, ""));
+}
+const katHintOptionSchema = z.object({
+  en: z.string().trim().min(1).max(240).refine(validKatHintEnglish),
+  translation: z.string().trim().min(1).max(360).refine(s => /[А-Яа-яЁё]/.test(s)),
+}).strict();
+export const katHintCardSchema = z.object({
+  en: z.string().trim().min(1).max(240).refine(validKatHintEnglish),
+  translation: z.string().trim().min(1).max(360).refine(s => /[А-Яа-яЁё]/.test(s)),
+  alt: katHintOptionSchema.nullable().optional(),
+}).strict();
+export function parseKatHintCard(raw: string): { options: { en: string; translation: string }[] } {
+  let text = raw.trim();
+  if (text.startsWith("```json\n") && text.endsWith("\n```")) text = text.slice(8, -4).trim();
+  else if (text.startsWith("```") && text.endsWith("```")) text = text.replace(/^```[a-z]*\n?/, "").replace(/\n?```$/, "").trim();
+  if (!text.startsWith("{") || !text.endsWith("}")) throw Error("KATHINT_CARD_JSON_FORMAT");
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { throw Error("KATHINT_CARD_JSON_FORMAT"); }
+  const parsed = katHintCardSchema.parse(value);
+  const options = [{ en: parsed.en, translation: parsed.translation }];
+  if (parsed.alt) options.push({ en: parsed.alt.en, translation: parsed.alt.translation });
+  return { options };
 }
 
 export function config(context: string): LiveConfig {

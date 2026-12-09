@@ -178,4 +178,67 @@ function warmRealtime(): Brain {
   brain.close = () => { closed = true; if (warm) { clearTimeout(warm.timer); warm.ws.terminate(); warm = undefined; } };
   return brain;
 }
-export const brainFor = (p: HintProvider): Brain => p === "deepHint" ? terraBrain : warmRealtime();
+export const katHintBrain: Brain = async r => {
+  let raw = "", usage: any, attempted = false, completed = false, error: string | undefined;
+  let observation: ReturnType<typeof observe> | undefined;
+  let checkpoint = 0;
+  const progress = () => {
+    if (observation && Date.now() - checkpoint >= 100) {
+      checkpoint = Date.now();
+      r.progress?.(chargeFor("katHint", undefined, attempted, r.signal.aborted,
+        { ...observation, outputTokens: tokens(raw), outputBytes: Buffer.byteLength(raw) }));
+    }
+  };
+  try {
+    if (Buffer.byteLength(r.system + r.text) > 60_000) throw Error("HINT_INPUT_BOUND");
+    try { observation = observe(r.system, r.text); } catch {}
+    r.signal.throwIfAborted(); attempted = true;
+    r.progress?.(chargeFor("katHint", undefined, true, false, observation));
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: models.katHint,
+        instructions: r.system,
+        input: [{ role: "user", content: r.text }],
+        reasoning: { effort: "low" },
+        max_output_tokens: 350,
+        stream: true,
+        ...(r.cache === false ? {} : { prompt_cache_key: "talkhint-kathint-v1" }),
+      }),
+      signal: r.signal,
+    });
+    if (!response.ok || !response.body) {
+      const body: any = await response.json().catch(() => ({}));
+      throw Error(`KATHINT_HTTP_${response.status}: ${String(body?.error?.message ?? "").slice(0, 240)}`);
+    }
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let pending = "";
+    while (true) {
+      const chunk = await reader.read(); if (chunk.done) break;
+      pending += decoder.decode(chunk.value, { stream: true });
+      const lines = pending.split("\n"); pending = lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const dataStr = line.slice(6).trim();
+        if (!dataStr || dataStr === "[DONE]") continue;
+        const e = JSON.parse(dataStr);
+        r.trace?.(e);
+        if (e.type === "response.output_text.delta" && typeof e.delta === "string") {
+          raw += e.delta; progress(); if (!r.signal.aborted) r.delta(e.delta);
+        } else if (e.type === "response.completed") {
+          if (e.response?.usage) usage = e.response.usage;
+          completed = e.response?.status === "completed" || !!raw.trim();
+        } else if (e.type === "response.failed" || e.type === "error") {
+          error = String(e.response?.error?.message ?? e.error?.message ?? e.type).slice(0, 300);
+        }
+      }
+    }
+  } catch (e: any) { error = String(e?.message ?? "unknown").slice(0, 300); }
+  return { raw, completed: completed && !r.signal.aborted, error,
+    charge: chargeFor("katHint", usage, attempted, r.signal.aborted,
+      observation ? { ...observation, outputTokens: tokens(raw), outputBytes: Buffer.byteLength(raw) } : undefined) };
+};
+
+export const brainFor = (p: HintProvider): Brain =>
+  p === "deepHint" ? terraBrain : p === "katHint" ? katHintBrain : warmRealtime();

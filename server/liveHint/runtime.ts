@@ -8,7 +8,7 @@ import { LiveHintStore } from "./store";
 import { LiveHintSession } from "./session";
 import { computeHintUsage, type OwnerTurn } from "../hintUsage";
 import { SharedHintSession } from "../hintEager/controller";
-import { eagerAllowed, eagerStart, EAGER_HOLD, production } from "../hintEager/policy";
+import { eagerAllowed, eagerStart, EAGER_HOLD, models, production } from "../hintEager/policy";
 import { hintUsageSnapshots } from "../hintEager/usage";
 import { recordTurnAck } from "../hintEager/evidence";
 import { MonthlyVoiceBudget } from "../chat/voiceMonthly";
@@ -19,7 +19,7 @@ const repository = () => new LiveHintStore();
 async function preference(owner: string): Promise<HintProvider> {
   if (!production()) return repository().preference(owner);
   const row = (await pool!.query(`SELECT metadata->>'hintPreferredProvider' AS provider FROM calls
-    WHERE user_id=$1 AND metadata->>'hintPreferredProvider' IN ('deepHint','liveHint')
+    WHERE user_id=$1 AND metadata->>'hintPreferredProvider' IN ('deepHint','liveHint','katHint')
     ORDER BY started_at DESC,id DESC LIMIT 1`, [owner])).rows[0];
   return providerSchema.catch("deepHint").parse(row?.provider);
 }
@@ -32,7 +32,7 @@ async function savePreference(owner: string, provider: HintProvider) {
   return provider;
 }
 
-export async function startHintProvider(owner: string, callSid: string, context: () => string,
+export async function startHintProvider(owner: string, callSid: string, context: (provider?: HintProvider) => string,
   emit: (frame: Record<string, unknown>) => void, translateEnabled = () => true,
   enabled = () => true, onFallback?: (code: string) => void): Promise<LiveHintSession | SharedHintSession | undefined> {
   if (!liveHintDev() && !eagerAllowed("deepHint")) {
@@ -61,7 +61,7 @@ export async function startHintProvider(owner: string, callSid: string, context:
       return new MonthlyVoiceBudget(pool);
     };
     session = new SharedHintSession(callSid, provider, {
-      context, emit: frame => {
+      context: () => context(provider), emit: frame => {
         if (frame.type === "hint_provider_error") {
           console.warn("[HintFallback]", { callSid, provider, code: frame.code });
           // Running SharedHintSession owns its ONE repair/DeepHint fallback;
@@ -114,7 +114,7 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
         const receipt = events.find(e => e.stage === "request_settled" && e.attemptId === request.attemptId)
           ?? events.filter(e => e.stage === "request_estimate" && e.attemptId === request.attemptId).at(-1);
         await budget.recordHintCharge(bound.owner, callSid, request.attemptId, receipt ?? {
-          microUsd: EAGER_HOLD, estimated: true, model: bound.provider === "deepHint" ? "gpt-5.6-terra" : LIVEHINT_MODEL,
+          microUsd: EAGER_HOLD, estimated: true, model: models[bound.provider],
           cancelled: true,
           basis: "unmeasurable_full_hold", evidenceRank: 0,
         }).catch(() => console.warn("[HintEager] final monthly reconciliation pending"));
@@ -177,10 +177,10 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
     try {
       if (req.query.contractVersion === "2") {
         const available = eagerAllowed("liveHint"), env = production() ? "production" : "development";
-        res.json({ provider: await preference((req.user as any).id), providers: ["deepHint", "liveHint"],
-          labels: { deepHint: "DeepHint", liveHint: "RealHint" }, contractVersion: 2, environment: env,
+        res.json({ provider: await preference((req.user as any).id), providers: ["deepHint", "liveHint", "katHint"],
+          labels: { deepHint: "DeepHint", liveHint: "RealHint", katHint: "KatHint" }, contractVersion: 2, environment: env,
           ownerPilot: production(), sharedHintAvailable: eagerAllowed("deepHint"),
-          liveHintAvailable: available, requiresHintRevisions: true,
+          liveHintAvailable: available, katHintAvailable: eagerAllowed("katHint"), requiresHintRevisions: true,
           budgetScope: "voiceMonthly", budgetEnforced: false }); return;
       }
       // Production never exposes a new transport/streaming protocol to018.
@@ -198,7 +198,8 @@ export function registerLiveHintRoutes(app: Express, auth: RequestHandler) {
   app.post("/api/settings/hint-provider", auth, access, async (req, res) => {
     const p = z.object({ provider: providerSchema, contractVersion: z.literal(2).optional() }).strict().safeParse(req.body);
     if (!p.success) { res.status(400).json({ error: "INVALID_HINT_PROVIDER" }); return; }
-    if (p.data.provider === "liveHint" && !(p.data.contractVersion === 2 ? eagerAllowed("liveHint") : liveHintVerified())) {
+    if ((p.data.provider === "liveHint" || p.data.provider === "katHint") &&
+      !(p.data.contractVersion === 2 ? eagerAllowed(p.data.provider) : p.data.provider === "liveHint" && liveHintVerified())) {
       res.status(503).json({ error: "LIVEHINT_VALIDATION_FAILED" }); return;
     }
     try { res.json({ provider: await savePreference((req.user as any).id, p.data.provider) }); }

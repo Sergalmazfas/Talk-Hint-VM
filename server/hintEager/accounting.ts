@@ -26,7 +26,9 @@ export function chargeFor(provider: HintProvider, usage: any, attempted: boolean
   const valid = (n: any) => Number.isSafeInteger(n) && n >= 0;
   const known = valid(input) && valid(output) && valid(cached) && valid(written) && cached + written <= input;
   const measured = observation && valid(observation.promptTokens) && valid(observation.outputTokens);
-  const base = provider === "deepHint" ? 2 : 4, outRate = provider === "deepHint" ? 12 : 24;
+  const base = provider === "deepHint" ? 2 : provider === "katHint" ? 2.5 : 4;
+  const outRate = provider === "deepHint" ? 12 : provider === "katHint" ? 15 : 24;
+  const cacheRate = provider === "deepHint" ? 0.2 : provider === "katHint" ? 0.625 : 0.4;
   const local = measured ? Math.ceil(observation.promptTokens *
     (provider === "deepHint" && observation.promptTokens >= 1024 ? 2.5 : base) + observation.outputTokens * outRate) : EAGER_HOLD;
   return { model: models[provider], cancelled, usage, observation,
@@ -37,8 +39,8 @@ export function chargeFor(provider: HintProvider, usage: any, attempted: boolean
     // Dev spending safety is distinct from the monthly estimate. Missing usage
     // can hide generated/reasoning tokens; retain a byte-bound + full512 output.
     testCeilingMicroUsd: attempted && !known && measured
-      ? Math.ceil((observation.promptBytes + 2048) * (provider === "deepHint" ? 2.5 : 4) + 512 * outRate) : undefined,
+      ? Math.ceil((observation.promptBytes + 2048) * (provider === "deepHint" ? 2.5 : base) + 512 * outRate) : undefined,
     microUsd: !attempted ? 0 : known ? Math.ceil((input - cached) * base +
-      (provider === "deepHint" ? written * 0.5 : 0) + cached * (provider === "deepHint" ? 0.2 : 0.4) +
+      (provider === "deepHint" ? written * 0.5 : 0) + cached * cacheRate +
       output * outRate) : local };
 }

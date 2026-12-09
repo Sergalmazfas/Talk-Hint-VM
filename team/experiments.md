@@ -4,6 +4,19 @@
 
 ---
 
+## 08.12.2026 — Внедрение KatHint в продукт (Dev) + `tasks/ios/033.md`
+
+- **Что поменяли:**
+  - Добавлен третий провайдер `katHint` (label `"KatHint"`) в `/api/settings/hint-provider` (`contractVersion=2`) и `preference` (`calls.metadata->>'hintPreferredProvider'`, без изменений БД).
+  - Реализованы `katHintBrain` (`gpt-6-sol`, `/v1/responses`, `reasoning: "low"`, `max_output_tokens: 350`, `stream: true`, `prompt_cache_key: "talkhint-kathint-v1"`), `katHintPrompt` (полная карточка с коридором + весь разговор `Guest`/`Owner` без `slice(-24)`), `katHintCardSchema` (EN до ~15 слов, предел 20, обязательный RU, опциональный `alt`, запрет секретов), учёт стоимости в `voiceMonthly` без блокировок (`server/hintEager/accounting.ts`), старт в `SharedHintSession` на раннем конце фразы Flux и fallback на DeepHint при ошибке. DeepHint, RealHint и движок Кати не менялись.
+  - Создано задание для Mac `tasks/ios/033.md` (третья кнопка «KatHint» в «Hint engine», перенос длинной фразы и второго варианта без обрезки, тест в `verify-xcresult.py`).
+- **Что ожидали:** 16/16 валидных карточек на тех же репликах Mint (07.12 и 08.12) уже через продуктовый `SharedHintSession`, сопоставимая скорость, рабочий fallback на DeepHint.
+- **Что получили (Dev, без БД/Publish, `tsc` PASS, 83/83 unit-тестов PASS):**
+  - Продуктовый `SharedHintSession(..., "katHint")` на 16 репликах Mint: **16/16 валидных**, p50 до первой карточки (`firstCard`) **1002 мс**, p50 total **1359 мс** (среднее 1360 мс), расход **$0.4111**. Пойманы ошибки «Mint app» (07.12 G11) и запрет на раскрытие activation code (08.12 G17).
+  - Живой fallback при имитации отказа `katHint` (`SIMULATED_KATHINT_503`): **`ok: true`**, `fallback_started` → реальный DeepHint (`gpt-5.6-terra`) выдал валидную карточку за **909 мс**.
+
+---
+
 ## 08.12.2026 — Стенд KatHint vs DeepHint vs RealHint на записях Mint (07.12 и 08.12)
 
 - **Что поменяли:** код продукта и iOS не менялись; создан автономный стенд `scripts/bench-kathint-mint.ts` (`gpt-6-sol`, `reasoning: low`, полная карточка + полная история с метками `Guest`/`Owner`, фраза EN до ~15 слов + перевод + запасной вариант).

@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-08-kathint-dev"></a>
+
+## 08.12.2026 — Внедрение подсказчика KatHint в Dev (статус «опыт») + задание Mac `tasks/ios/033.md`
+
+Решение владельца: внедрить KatHint по плану `df544f6a` (без изменений БД, без правок движка Кати, DeepHint и RealHint; Publish владельца).
+- Сервер (`server/liveHint/policy.ts`, `server/liveHint/runtime.ts`, `server/hintEager/policy.ts`, `server/hintEager/brains.ts`, `server/hintEager/card.ts`, `server/hintEager/accounting.ts`, `server/hintEager/controller.ts`, `server/websocket.ts`): добавлен провайдер `katHint` (label `"KatHint"`) в `/api/settings/hint-provider` (`contractVersion=2`) и `preference`; `katHintBrain` (`gpt-6-sol`, `reasoning: "low"`, `max_output_tokens: 350`, `stream`, `prompt_cache_key`); `katHintPrompt` получает всю карточку с коридором и весь разговор `Guest`/`Owner` без `slice(-24)`; `katHintCardSchema` (EN до ~15 слов, предел 20, обязательный RU, опциональный `alt`, без секретов); старт в `SharedHintSession` на раннем конце фразы Flux; ошибка KatHint → fallback на DeepHint; учёт в общем `voiceMonthly` без блокировок.
+- Mac: создано задание `tasks/ios/033.md` (третья кнопка «KatHint» в «Hint engine», парсинг, старт с `provider: "katHint"`, перенос длинной фразы и второго варианта без обрезки, тест в `verify-xcresult.py`).
+- Проверка в Dev: `tsc` PASS, 83/83 тестов PASS; продуктовый `SharedHintSession(..., "katHint")` на 16 репликах Mint (07.12 и 08.12) — 16/16 валидных, p50 firstCard 1002 мс, p50 total 1359 мс, $0.4111; живой fallback на DeepHint при ошибке `ok: true` (909 мс). Обновлены `team/architecture/tech-passport.md`, `team/experiments.md`, `team/hint-experiments.md`.
+
 <a id="d-2026-12-08-night-queue-3-fixes"></a>
 
 ## 08.12.2026 — Исправление трёх ошибок ночной очереди (`a18c8cc4`, `76d62b63`)

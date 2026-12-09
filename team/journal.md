@@ -1,3 +1,10 @@
+# 08.12.2026 — Внедрение KatHint в Dev (статус «опыт») + `tasks/ios/033.md`
+
+По решению владельца внедрён третий подсказчик KatHint (без изменений БД, DeepHint, RealHint и движка Кати; Publish владельца):
+- Сервер: `provider: "katHint"` (`"KatHint"`) в `/api/settings/hint-provider` (`contractVersion=2`) и `preference`; `katHintBrain` (`gpt-6-sol`, `reasoning: low`, `max_output_tokens: 350`, `stream`, `prompt_cache_key`); `katHintPrompt` с полной карточкой/коридором и всем разговором без `slice(-24)`; `katHintCardSchema` (EN до ~15 слов, предел 20, RU, опциональный `alt`, без секретов); старт в `SharedHintSession` на раннем конце фразы Flux; fallback на DeepHint при ошибке; учёт в `voiceMonthly`.
+- Mac: создано задание `tasks/ios/033.md` (третья кнопка «KatHint» в «Hint engine», перенос длинной фразы и второго варианта без обрезки, тест в `verify-xcresult.py`).
+- Проверка в Dev: `tsc` PASS, 83/83 тестов PASS; продуктовый `SharedHintSession` на 16 репликах Mint — 16/16 валидных (p50 firstCard 1002 мс, p50 total 1359 мс, $0.4111), живой fallback на DeepHint `ok: true` (909 мс). Обновлены `tech-passport.md`, `experiments.md`, `hint-experiments.md`.
+
 # 08.12.2026 — Исправление трёх ошибок ночной очереди (`a18c8cc4`, `76d62b63`) в Dev
 
 Исправлены три ошибки без изменений БД и без Publish:

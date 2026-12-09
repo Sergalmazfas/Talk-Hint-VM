@@ -1,5 +1,11 @@
 # Состояние команды и проекта
 
+## 08.12.2026 — KatHint внедрён в Dev (статус «опыт») + `tasks/ios/033.md`
+
+- Сервер: добавлен третий провайдер `katHint` (label `"KatHint"`) в `/api/settings/hint-provider` (`contractVersion=2`), `katHintBrain` (`gpt-6-sol`, `reasoning: low`), `katHintPrompt` (вся карточка с коридором + весь разговор без `slice(-24)`), `katHintCardSchema` (EN до ~15 слов, предел 20, RU, опциональный `alt`), fallback на DeepHint при ошибке, учёт в `voiceMonthly` без блокировок. DeepHint, RealHint, движок Кати и БД не менялись.
+- Проверка в Dev: `tsc` PASS, 83/83 тестов PASS; продуктовый `SharedHintSession` на 16 репликах Mint (07.12/08.12) — 16/16 валидных (p50 firstCard 1002 мс, p50 total 1359 мс, $0.4111), живой fallback на DeepHint `ok: true` (909 мс).
+- Mac: передано задание `tasks/ios/033.md`. Обновлены `tech-passport.md`, `experiments.md`, `hint-experiments.md`. Publish — владельца.
+
 ## 08.12.2026 — Исправлены 3 ошибки ночной очереди (`a18c8cc4`, `76d62b63`) в Dev
 
 - Язык звонка отделён от языка чата: для США и опросника Hint `language = "en"` по умолчанию, `sayAsk` и первая фраза 100% EN (`questionnaire.ts`, `front.ts`, `plans.ts`).
