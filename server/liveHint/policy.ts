@@ -112,3 +112,15 @@ export const eagerDeviceTiming = z.object({
   speechEndMonoMs: z.number().finite().nonnegative(), cardVisibleMonoMs: z.number().finite().nonnegative(),
   clockId: z.string().uuid(),
 }).strict().refine(x => Math.abs(x.cardVisibleMonoMs - x.speechEndMonoMs) <= 60_000);
+
+/** iOS 034: phone reports actual on-screen render wall-clock ms with hintId; server computes EndOfTurn -> render. */
+export const renderDeviceTiming = z.object({
+  callSid: z.string().regex(/^CA[a-fA-F0-9]{32}$/), provider: providerSchema,
+  contractVersion: z.literal(2),
+  hintId: z.string().uuid(),
+  utteranceId: z.number().int().positive().optional(),
+  epoch: z.number().int().positive().optional(),
+  hintRevision: z.number().int().positive().optional(),
+  visiblePhase: z.enum(["first_words", "english_complete", "final"]).default("first_words"),
+  renderedAtMs: z.number().finite().positive(),
+}).strict();

@@ -1,5 +1,11 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — Честные цифры подсказок (Dev) + `tasks/ios/034.md`
+
+- В `server/hintUsage.ts`, `server/liveHint/runtime.ts`, `server/callLab/hintSummary.ts` добавлены 3 статуса использования (дословно / по смыслу / не использована), счётчик `[скобок]` и приём `renderedAtMs` с iPhone (`EndOfTurn → показ`, p50/p95). Все 3 цифры — отдельными строками в разборе звонка и в `calls.metadata`.
+- Пересчёт `b6835902`: 8/12 (67%: дословно 3, по смыслу 5, не использована 4), скобки 7/12 (8 пропусков).
+- Создано задание для Mac `tasks/ios/034.md` (отправка `renderedAtMs` после отрисовки карточки, без изменений UI). KatHint, БД и production не трогались.
+
 ## 08.12.2026 — KatHint: fallback на DeepHint выключен флагом `KATHINT_FALLBACK_ENABLED` (Dev)
 
 - Fallback KatHint → DeepHint сохранён в коде и выключен по умолчанию (`KATHINT_FALLBACK_ENABLED=false`). При сбое: без подмены, пометка «KatHint: сбой», счётчик и причины в `calls.metadata.katHint`, отдельная строка `KatHint: подсказок X, сбоев Y` в разборе звонка.

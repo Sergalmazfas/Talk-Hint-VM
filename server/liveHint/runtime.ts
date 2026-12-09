@@ -3,10 +3,10 @@ import { z } from "zod";
 import { pool } from "../db";
 import { storage } from "../storage";
 import { isChatVoiceOwner } from "../chat/voiceAccess";
-import { deviceTiming, eagerDeviceTiming, liveHintDev, liveHintVerified, LIVEHINT_MODEL, TURN_HOLD, providerSchema, type HintProvider } from "./policy";
+import { deviceTiming, eagerDeviceTiming, renderDeviceTiming, liveHintDev, liveHintVerified, LIVEHINT_MODEL, TURN_HOLD, providerSchema, type HintProvider } from "./policy";
 import { LiveHintStore } from "./store";
 import { LiveHintSession } from "./session";
-import { computeHintUsage, type OwnerTurn } from "../hintUsage";
+import { computeHintBrackets, computeHintUsage, type OwnerTurn } from "../hintUsage";
 import { SharedHintSession } from "../hintEager/controller";
 import { eagerAllowed, eagerStart, EAGER_HOLD, models, production } from "../hintEager/policy";
 import { hintUsageSnapshots } from "../hintEager/usage";
@@ -120,14 +120,18 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
       }
       void budget.notify(bound.owner).catch(() => console.warn("[HintEager] monthly warning unavailable"));
     }
+    const hintUsage = computeHintUsage(hints, ownerTurns);
+    const hintBrackets = computeHintBrackets(hints);
     void storage.mergeCallMetadataByCallSid(callSid, {
       hintProvider: bound.provider,
+      hintBrackets,
       ...(bound.provider === "katHint" && bound.session instanceof SharedHintSession
         ? { katHint: bound.session.katHintStats } : {}),
       liveHint: { events, phoneLatencyMs: null,
         basis: bound.session instanceof SharedHintSession ? "flux_shared_not_phone_clock" : "server_energy_endpoint_estimate_not_phone_clock",
         usage: bound.session instanceof SharedHintSession ? "voiceMonthly" : "see_dev_series_ledger",
-        hintUsage: computeHintUsage(hints, ownerTurns),
+        hintUsage,
+        hintBrackets,
         ...(bound.session instanceof SharedHintSession ? { hintSnapshots: hints,
           usageBasis: "one_card_per_hintId_text_overlap_NOT_proof_of_phone_display" } : {}),
         usedBasis: "speech_similarity_not_proof_read_or_use" },
@@ -144,17 +148,47 @@ export function recordLiveHintAck(owner: string | undefined, callSid: unknown, u
   if (b?.owner !== owner || !events) return;
   recordTurnAck(events, utteranceId);
 }
-/** Validate the call binding before accepting phone-monotonic measurements for EITHER provider. */
+/** Validate the call binding before accepting phone timing measurements for any provider. */
 export async function recordHintDeviceTiming(owner: string | undefined, raw: unknown): Promise<boolean> {
-  const parsed = z.union([deviceTiming, eagerDeviceTiming]).safeParse(raw);
+  const parsed = z.union([deviceTiming, eagerDeviceTiming, renderDeviceTiming]).safeParse(raw);
   if (!owner || !parsed.success) return false;
   const x = parsed.data, binding = active.get(x.callSid);
   if (!binding || binding.owner !== owner || binding.provider !== x.provider) return false;
-  if ("contractVersion" in x) {
+
+  let record: Record<string, unknown>;
+  if ("renderedAtMs" in x) {
     if (!(binding.session instanceof SharedHintSession)) return false;
-    if (!binding.session.events.some(e => e.stage === "card_sent" && e.attemptId === x.hintId &&
-      e.epoch === x.epoch && e.utteranceId === x.utteranceId && e.hintRevision === x.hintRevision)) return false;
+    const sentEv = binding.session.events.find(e => e.stage === "card_sent" && e.attemptId === x.hintId);
+    if (!sentEv) return false;
+    const turnIdx = sentEv.sourceTurnIndex;
+    const eotEv = binding.session.events.filter(e => e.stage === "flux" && e.turnIndex === turnIdx && e.event === "EndOfTurn").at(-1)
+      ?? binding.session.events.filter(e => e.stage === "flux" && e.turnIndex === turnIdx && e.event === "EagerEndOfTurn").at(-1)
+      ?? binding.session.events.find(e => e.stage === "request_started" && e.attemptId === x.hintId);
+    const speechEndAtMs = typeof eotEv?.at === "number" ? eotEv.at : null;
+    if (speechEndAtMs === null) return false;
+    const latencyMs = Math.round(x.renderedAtMs - speechEndAtMs);
+    if (Math.abs(latencyMs) > 60_000) return false;
+    record = {
+      ...x,
+      utteranceId: x.utteranceId ?? sentEv.utteranceId,
+      speechEndAtMs,
+      serverReceivedAtMs: Date.now(),
+      latencyMs,
+      basis: "server_eot_to_iphone_render_ms",
+    };
+  } else {
+    if ("contractVersion" in x) {
+      if (!(binding.session instanceof SharedHintSession)) return false;
+      if (!binding.session.events.some(e => e.stage === "card_sent" && e.attemptId === x.hintId &&
+        e.epoch === x.epoch && e.utteranceId === x.utteranceId && e.hintRevision === x.hintRevision)) return false;
+    }
+    record = {
+      ...x,
+      latencyMs: x.cardVisibleMonoMs - x.speechEndMonoMs,
+      basis: "phone_monotonic_client_claim_not_reading_proof",
+    };
   }
+
   if (!pool) return false;
   // Bound append; stale/duplicate payloads cannot inflate coverage.
   const r = await pool.query(`UPDATE calls SET metadata=jsonb_set(metadata,'{hintDeviceTiming,measurements}',
@@ -163,8 +197,7 @@ export async function recordHintDeviceTiming(owner: string | undefined, raw: unk
     AND jsonb_array_length(coalesce(metadata#>'{hintDeviceTiming,measurements}','[]'::jsonb))<200
     AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(metadata#>'{hintDeviceTiming,measurements}','[]'::jsonb)) e
       WHERE COALESCE(e->>'hintId',e->>'utteranceId')=$4 AND COALESCE(e->>'visiblePhase','legacy')=$5) RETURNING id`,
-    [owner, x.callSid, JSON.stringify([{ ...x, latencyMs: x.cardVisibleMonoMs - x.speechEndMonoMs,
-      basis: "phone_monotonic_client_claim_not_reading_proof" }]),
+    [owner, x.callSid, JSON.stringify([record]),
       "hintId" in x ? x.hintId : String(x.utteranceId), "visiblePhase" in x ? x.visiblePhase : "legacy"]);
   return !!r.rowCount;
 }

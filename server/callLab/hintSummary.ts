@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { countBracketGaps } from "../hintUsage";
 
 const array = (v: any): any[] => Array.isArray(v) ? v : [];
 const num = (v: any): number | null => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
@@ -35,15 +36,21 @@ export function hintCallFacts(call: any) {
     failuresCount: count(m.katHint?.failuresCount) ?? katHintFailures.length,
     failureReasons: katHintFailures.map((f: any) => line(f?.reason, "unknown", 120)).slice(0, 20),
   } : null;
-  const measures = array(m.hintDeviceTiming?.measurements).filter(x => (!shared || x.contractVersion === 2) && x.callSid === call.call_sid &&
-    x.provider === wireProvider && typeof x.clockId === "string" && x.clockId.length > 0 &&
-    num(x.speechEndMonoMs) !== null && num(x.cardVisibleMonoMs) !== null &&
-    Math.abs(x.cardVisibleMonoMs - x.speechEndMonoMs) <= 60_000);
+  const measures = array(m.hintDeviceTiming?.measurements).filter(x => {
+    if ((shared && x.contractVersion !== 2) || x.callSid !== call.call_sid || x.provider !== wireProvider) return false;
+    const monoOk = typeof x.clockId === "string" && x.clockId.length > 0 &&
+      num(x.speechEndMonoMs) !== null && num(x.cardVisibleMonoMs) !== null &&
+      Math.abs(x.cardVisibleMonoMs - x.speechEndMonoMs) <= 60_000;
+    const renderOk = x.basis === "server_eot_to_iphone_render_ms" &&
+      typeof x.latencyMs === "number" && Number.isFinite(x.latencyMs) && Math.abs(x.latencyMs) <= 60_000;
+    return monoOk || renderOk;
+  });
   const first = new Map<string, number>();
   for (const x of measures) {
     const id = String(x.hintId ?? x.utteranceId);
     if (shared && (!cardIds.has(id) || x.visiblePhase !== "first_words")) continue;
-    if (!first.has(id)) first.set(id, x.cardVisibleMonoMs - x.speechEndMonoMs);
+    const delta = x.basis === "server_eot_to_iphone_render_ms" ? x.latencyMs : x.cardVisibleMonoMs - x.speechEndMonoMs;
+    if (!first.has(id)) first.set(id, delta);
   }
   const ui = array(m.hintUiVisibility?.events).filter(x => x.kind === "hint" && x.utteranceId != null);
   const commonVisible = new Set(measures.filter(x => cardIds.has(String(x.hintId))).map(x => String(x.hintId))).size;
@@ -57,8 +64,21 @@ export function hintCallFacts(call: any) {
   const usage = mixed ? null : commonCards.length ? m.liveHint?.hintUsage : m.hintUsage;
   const entries = array(usage?.entries);
   const knownUsage = count(usage?.delivered) === ids.length && entries.length === ids.length;
-  const used = knownUsage ? entries.filter(x => (x.verdict === "full" || x.verdict === "partial") &&
+  const usedVerbatim = knownUsage ? entries.filter(x => (x.status === "verbatim" || x.verdict === "full") &&
     typeof x.matchedOwnerText === "string" && x.matchedOwnerText.trim() && num(x.score) !== null && x.score >= .35).length : null;
+  const usedSemantic = knownUsage ? entries.filter(x => (x.status === "semantic" || x.verdict === "partial") &&
+    typeof x.matchedOwnerText === "string" && x.matchedOwnerText.trim() && num(x.score) !== null && x.score >= .35).length : null;
+  const used = usedVerbatim !== null && usedSemantic !== null ? usedVerbatim + usedSemantic : null;
+  const savedBrackets = m.hintBrackets ?? m.liveHint?.hintBrackets;
+  const brackets = count(savedBrackets?.hintsWithBrackets) !== null ? {
+    totalHints: count(savedBrackets.totalHints) ?? ids.length,
+    hintsWithBrackets: savedBrackets.hintsWithBrackets as number,
+    totalBracketGaps: count(savedBrackets.totalBracketGaps) ?? 0,
+  } : cards.length ? {
+    totalHints: cards.length,
+    hintsWithBrackets: cards.filter(c => countBracketGaps(c.text) > 0).length,
+    totalBracketGaps: cards.reduce((sum, c) => sum + countBracketGaps(c.text), 0),
+  } : null;
   const unusedIds = knownUsage ? entries.flatMap((x, i) =>
     x.verdict === "ignored" ? [String(cards[i]?.hintId ?? x.utteranceId)] : []) : [];
   const unknownUsage = !knownUsage || entries.some(x => x.verdict === "unknown" ||
@@ -72,7 +92,8 @@ export function hintCallFacts(call: any) {
     ...(katHint ? { katHint } : {}),
     total: ids.length || (shared || m.hintLatency ? 0 : null),
     // Missing client evidence is unknown, not proof of zero cards on screen.
-    shown: visible || null, used, unused: knownUsage ? unusedIds.length : null,
+    shown: visible || null, used, usedVerbatim, usedSemantic, unused: knownUsage ? unusedIds.length : null,
+    brackets,
     percent: used !== null && ids.length > 0 && !unknownUsage ? Math.round(1000 * used / ids.length) / 10 : null,
     latencySamples: Array.from(first.values()).slice(0, 200),
     costUsd: validCharges.length && validCharges.length === charges.length
@@ -151,17 +172,23 @@ export function renderHintSummary(report: any, privateReportUrl?: string) {
   const katHintLine = s.katHint
     ? `KatHint: подсказок ${s.katHint.hintsGiven}, сбоев ${s.katHint.failuresCount}${s.katHint.failureReasons?.length ? ` (${s.katHint.failureReasons.slice(0, 5).join("; ")})` : ""}.`
     : null;
+  const usageBreakdown = count(s.usedVerbatim) !== null && count(s.usedSemantic) !== null && count(s.unused) !== null
+    ? `Использовано: дословно ${s.usedVerbatim}, по смыслу ${s.usedSemantic}, не использована ${s.unused} (всего ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"})).`
+    : `Подсказок: ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"}).`;
+  const bracketsLine = s.brackets
+    ? `Скобки: подсказок со скобками ${s.brackets.hintsWithBrackets} из ${s.brackets.totalHints} (всего пропусков в [...] — ${s.brackets.totalBracketGaps}).`
+    : "Скобки: нет данных.";
   const body = [
     `Звонок: ${line(s.target)}, ${s.date ?? "дата неизвестна"}, ${s.durationMs === null ? "длительность неизвестна" : (s.durationMs / 60000).toFixed(1) + "мин"}, подсказчик ${s.provider}${s.fallback ? " → прежний DeepHint" : ""}.`,
     ...(katHintLine ? [katHintLine] : []),
-    `Подсказок: ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"}).`,
-    `Скорость: конец фразы собеседника → экран p50 ${seconds(s.p50)}, p95 ${seconds(s.p95)}.`,
+    usageBreakdown,
+    `Время до экрана iPhone (конец фразы → показ): p50 ${seconds(s.p50)}, p95 ${seconds(s.p95)} (замеров ${s.latencySamples.length}).`,
+    bracketsLine,
     `Неиспользованные: ${n(s.unused)} — опоздала ${s.reasons.late}, не по теме ${s.reasons.off_topic}, длинная ${s.reasons.long}, неверный факт ${s.reasons.wrong_fact}, неясно ${s.unused === null ? "неясно" : s.reasons.unclear}.`,
     `Цель звонка: ${s.goal} — ${s.goalDetail}.`,
     `Стоимость: ${s.costUsd === null ? "неизвестна" : "$" + s.costUsd.toFixed(4) + (s.costEstimated ? " (оценка)" : "")} — учтённые Hint-запросы, не весь счёт звонка.`,
     `Предложение команды: ${s.proposals.join("; ")}`,
-    "Использовано = совпадение с речью владельца; «прочитал» напрямую не измеряется.",
-    `${s.synthetic ? "СИНТЕТИЧЕСКИЙ ПРИМЕР. " : ""}Данные: журнал может быть неполным; показ — телеметрия iPhone.${s.mixed ? " Смешанный fallback: использование не подтверждено." : ""} ${s.qa}.${s.qaIssue ? " " + s.qaIssue : ""}`,
+    `${s.synthetic ? "СИНТЕТИЧЕСКИЙ ПРИМЕР. " : ""}Данные: использовано = совпадение с речью владельца; «прочитал» напрямую не измеряется; журнал может быть неполным; показ — iPhone.${s.mixed ? " Смешанный fallback: использование не подтверждено." : ""} ${s.qa}.${s.qaIssue ? " " + s.qaIssue : ""}`,
     ...(privateReportUrl ? [`Полный разбор: ${privateReportUrl} (вход владельца).`] : []),
   ].join("\n");
   return { subject: `${s.synthetic ? "ТЕСТ · " : ""}Hint · ${s.date ?? "дата неизвестна"} · ${s.provider} · сводка звонка`, body };

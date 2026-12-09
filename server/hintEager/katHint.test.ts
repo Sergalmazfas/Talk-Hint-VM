@@ -4,6 +4,8 @@ import { katHintCard } from "./card";
 import { chargeFor } from "./accounting";
 import { katHintPrompt, models } from "./policy";
 import { hintCallFacts, renderHintSummary } from "../callLab/hintSummary";
+import { computeHintBrackets, computeHintUsage } from "../hintUsage";
+import { renderDeviceTiming } from "../liveHint/policy";
 import type { Brain } from "./brains";
 
 describe("KatHint integration in SharedHintSession", () => {
@@ -207,5 +209,77 @@ describe("KatHint integration in SharedHintSession", () => {
     const p = katHintPrompt(JSON.stringify({ goal: "Test", conversation: conv }), [], false, "Line 30");
     expect(p).toContain("Guest: Line 1");
     expect(p).toContain("Guest: Line 30");
+  });
+
+  it("classifies hint usage into verbatim/semantic/unused, counts [...] brackets, and renders all 3 lines + renderDeviceTiming p50/p95", () => {
+    const hints = [
+      { utteranceId: 1, sentAt: 1000, outcome: "sent" as const, text: "Yes, I'm calling about 5551234567." },
+      { utteranceId: 2, sentAt: 5000, outcome: "sent" as const, text: "It stopped [after a change / without changes]." },
+      { utteranceId: 3, sentAt: 9000, outcome: "sent" as const, text: "The ZIP code is [ZIP code]." },
+      { utteranceId: 4, sentAt: 13000, outcome: "sent" as const, text: "I [restarted it / haven't yet]. Data [works / doesn't work]." },
+    ];
+    const ownerTurns = [
+      { ts: 2000, text: "Yes. I'm calling about five five five one two three four five six seven." },
+      { ts: 6000, text: "It's topic without changes. Maybe California is the issue, I don't know." },
+      { ts: 10000, text: "I didn't see any ZIP code, I don't know it." },
+      { ts: 14000, text: "Oh, now it's working. Thanks!" },
+    ];
+    const usage = computeHintUsage(hints, ownerTurns);
+    expect(usage.usedVerbatim).toBe(1);
+    expect(usage.usedSemantic).toBe(2);
+    expect(usage.unused).toBe(1);
+    expect(usage.entries.map(e => e.status)).toEqual(["verbatim", "semantic", "unused", "semantic"]);
+
+    const brackets = computeHintBrackets(hints);
+    expect(brackets.totalHints).toBe(4);
+    expect(brackets.hintsWithBrackets).toBe(3);
+    expect(brackets.totalBracketGaps).toBe(4);
+
+    // renderDeviceTiming schema accepts iOS 034 payload with renderedAtMs
+    const hintUuid = "11111111-1111-4111-8111-111111111111";
+    const parsed = renderDeviceTiming.parse({
+      callSid: "CA" + "d".repeat(32),
+      provider: "katHint",
+      contractVersion: 2,
+      hintId: hintUuid,
+      visiblePhase: "first_words",
+      renderedAtMs: 1796782076500,
+    });
+    expect(parsed.renderedAtMs).toBe(1796782076500);
+
+    // Summary renders all 3 dedicated lines including iPhone render p50/p95
+    const facts = hintCallFacts({
+      call_sid: "CA" + "d".repeat(32),
+      environment: "production",
+      started_at: "2026-12-09T02:00:00Z",
+      ended_at: "2026-12-09T02:02:00Z",
+      metadata: {
+        hintProvider: "katHint",
+        hintPipeline: "flux-eager-shared",
+        katHint: { hintsGiven: 4, failuresCount: 0, failures: [], fallbackEnabled: false },
+        hintBrackets: brackets,
+        hintDeviceTiming: {
+          measurements: [
+            { callSid: "CA" + "d".repeat(32), provider: "katHint", contractVersion: 2, hintId: hintUuid,
+              visiblePhase: "first_words", renderedAtMs: 1796782076500, speechEndAtMs: 1796782075600,
+              latencyMs: 900, basis: "server_eot_to_iphone_render_ms" },
+          ],
+        },
+        liveHint: {
+          hintSnapshots: [
+            { hintId: hintUuid, utteranceId: 1, text: hints[0].text },
+            { hintId: "22222222-2222-4222-8222-222222222222", utteranceId: 2, text: hints[1].text },
+            { hintId: "33333333-3333-4333-8333-333333333333", utteranceId: 3, text: hints[2].text },
+            { hintId: "44444444-4444-4444-8444-444444444444", utteranceId: 4, text: hints[3].text },
+          ],
+          hintUsage: usage,
+          hintBrackets: brackets,
+        },
+      },
+    });
+    const rendered = renderHintSummary({ call_id: facts.callId, environment: "production", hint_call_facts: facts });
+    expect(rendered.body).toContain("Использовано: дословно 1, по смыслу 2, не использована 1");
+    expect(rendered.body).toContain("Время до экрана iPhone (конец фразы → показ): p50 0.90с, p95 0.90с (замеров 1).");
+    expect(rendered.body).toContain("Скобки: подсказок со скобками 3 из 4 (всего пропусков в [...] — 4).");
   });
 });
