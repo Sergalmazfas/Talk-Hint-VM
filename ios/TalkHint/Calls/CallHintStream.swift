@@ -770,11 +770,13 @@ final class CallHintStream: NSObject {
         set { revisionGate.activeCallSid = newValue.flatMap { $0.isEmpty ? nil : $0 } }
     }
 
-    /// 019: sends one validated `hint_device_timing` (built only by
-    /// `HintPhaseTimingRecorder` from two real phone-clock instants).
+    /// 019/034: sends one validated `hint_device_timing` — either the
+    /// monotonic pair from `HintPhaseTimingRecorder` or the `renderedAtMs`
+    /// frame from `HintRenderTimingRecorder`. A broken socket is silent.
     @discardableResult
     func sendHintDeviceTiming(_ payload: [String: Any]) -> Bool {
-        guard HintPhaseTimingRecorder.isValidPayload(payload) else { return false }
+        guard HintPhaseTimingRecorder.isValidPayload(payload) ||
+              HintRenderTimingRecorder.isValidPayload(payload) else { return false }
         return send(payload)
     }
 

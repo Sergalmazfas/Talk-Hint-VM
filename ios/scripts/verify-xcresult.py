@@ -434,6 +434,10 @@ REQUIRED_TESTS = {
         "testRetainedInvalidationNeverFlickersAndStaleTailIsDroppedBeforeAck",
         "testProviderErrorShowsCodeKeepsCallAndTranslation",
         "testRenderHookMarksRealCommittedRevisionAndSendsNothingWithoutSpeechEnd",
+        # 034: renderedAtMs frame (server EndOfTurn -> iPhone render).
+        "testRenderTimingRecorderBuildsKatHintFrameAndDedupsPerHintIdPhase",
+        "testRenderTimingRecorderCapsSendsPerCall",
+        "testCallScreenSendsRenderedAtMsAfterRealRenderForKatHint",
         "testTimingRecorderWaitsForLateSpeechEndAllowsNegativeAndUsesOneClock",
         "testSecondCallStreamDoesNotInheritHintIdsAndSinkSeesOnlyActualFrames",
     ),

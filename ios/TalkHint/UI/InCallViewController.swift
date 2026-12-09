@@ -45,6 +45,9 @@ final class InCallViewController: UIViewController {
     /// 019: phone monotonic render timing. Production source of the remote
     /// speech end is unavailable → no payload is ever sent (see result 019).
     var hintTimingRecorder = HintPhaseTimingRecorder()
+    /// 034: wall-clock render moment per hintId/phase; the server computes
+    /// EndOfTurn → render latency from it.
+    var hintRenderTimingRecorder = HintRenderTimingRecorder()
     /// Test seam: called with every real render mark (origin + mono ms).
     var onHintRendered: ((HintFrameOrigin, Int64) -> Void)?
     /// Vertical stack of tappable pill buttons shown for CHOICE-type hints;
@@ -1021,10 +1024,17 @@ final class InCallViewController: UIViewController {
                   current.hintId == origin.hintId, current.hintRevision == origin.hintRevision,
                   self.isSharedCardVisible() else { return }
             let now = self.hintTimingRecorder.clock.nowMs()
+            let renderedAtMs = self.hintRenderTimingRecorder.nowMs()
             self.onHintRendered?(origin, now)
+            let phases = HintVisiblePhase.proven(by: origin)
             let payloads = self.hintTimingRecorder.cardRendered(
-                origin: origin, phases: HintVisiblePhase.proven(by: origin), cardVisibleMonoMs: now)
+                origin: origin, phases: phases, cardVisibleMonoMs: now)
             for payload in payloads { self.stream.sendHintDeviceTiming(payload) }
+            // 034: real on-screen render moment → server (fire-and-forget).
+            for payload in self.hintRenderTimingRecorder.cardRendered(
+                origin: origin, phases: phases, renderedAtMs: renderedAtMs) {
+                self.stream.sendHintDeviceTiming(payload)
+            }
         }
     }
 

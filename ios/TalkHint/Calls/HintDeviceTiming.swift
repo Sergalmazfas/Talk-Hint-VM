@@ -74,6 +74,79 @@ struct HintDeviceTimingRecorder {
     }
 }
 
+/// 034: `hint_device_timing` v2 with `renderedAtMs` — the wall-clock moment
+/// (ms since 1970) the v2 hint card was really committed to the screen. The
+/// server matches `hintId` to its own EndOfTurn and computes the latency
+/// (`basis: server_eot_to_iphone_render_ms`). Sent once per hintId for
+/// `first_words` (first render of that hintId) and once for `final` (first
+/// render of its final revision); at most `maxSendsPerCall` per call. Works
+/// for every provider (deepHint / liveHint / katHint). Purely local.
+struct HintRenderTimingRecorder {
+    static let maxSendsPerCall = 200
+    static let timedPhases: Set<HintVisiblePhase> = [.firstWords, .final]
+    static let payloadKeys: Set<String> = [
+        "type", "contractVersion", "callSid", "provider", "utteranceId", "hintId", "epoch",
+        "hintRevision", "visiblePhase", "renderedAtMs",
+    ]
+
+    private let wallNowMs: () -> Int64
+    private var sent: Set<String> = []
+    private var perCall: [String: Int] = [:]
+
+    init(wallNowMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.wallNowMs = wallNowMs
+    }
+
+    /// Wall clock reading for "now" (call it inside the post-render hook).
+    func nowMs() -> Int64 { wallNowMs() }
+
+    /// Render hook: `origin`'s revision was really committed to the screen at
+    /// `renderedAtMs`. Returns the frames to send (deduplicated by
+    /// callSid + hintId + phase, capped per call).
+    mutating func cardRendered(origin: HintFrameOrigin, phases: [HintVisiblePhase],
+                               renderedAtMs: Int64) -> [[String: Any]] {
+        guard renderedAtMs > 0, origin.isValidSharedSuggestion, let sid = origin.callSid,
+              let provider = origin.knownProvider, let utterance = origin.utteranceId, utterance > 0,
+              let hintId = origin.hintId, !hintId.isEmpty,
+              let epoch = origin.epoch, let revision = origin.hintRevision else { return [] }
+        var out: [[String: Any]] = []
+        for phase in phases where Self.timedPhases.contains(phase) {
+            guard (perCall[sid] ?? 0) < Self.maxSendsPerCall else { break }
+            guard sent.insert("\(sid)|\(hintId)|\(phase.rawValue)").inserted else { continue }
+            perCall[sid, default: 0] += 1
+            let payload: [String: Any] = [
+                "type": "hint_device_timing", "contractVersion": 2, "callSid": sid,
+                "provider": provider.rawValue, "utteranceId": utterance, "hintId": hintId,
+                "epoch": epoch, "hintRevision": revision, "visiblePhase": phase.rawValue,
+                "renderedAtMs": renderedAtMs,
+            ]
+            if Self.isValidPayload(payload) { out.append(payload) }
+        }
+        return out
+    }
+
+    /// Strict shape of the outgoing render frame (also re-checked by the stream).
+    static func isValidPayload(_ payload: [String: Any]) -> Bool {
+        func int(_ key: String) -> Int64? {
+            guard let n = payload[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+            let d = n.doubleValue
+            guard d.isFinite, d.rounded() == d else { return nil }
+            return n.int64Value
+        }
+        guard Set(payload.keys) == payloadKeys,
+              payload["type"] as? String == "hint_device_timing", int("contractVersion") == 2,
+              let sid = payload["callSid"] as? String, !sid.isEmpty,
+              (payload["provider"] as? String).flatMap(HintProvider.init(rawValue:)) != nil,
+              let utterance = int("utteranceId"), utterance > 0,
+              let hintId = payload["hintId"] as? String, !hintId.isEmpty,
+              let epoch = int("epoch"), epoch > 0, let revision = int("hintRevision"), revision > 0,
+              let phase = (payload["visiblePhase"] as? String).flatMap(HintVisiblePhase.init(rawValue:)),
+              timedPhases.contains(phase),
+              let rendered = int("renderedAtMs"), rendered > 0 else { return false }
+        return true
+    }
+}
+
 /// 019: phases of one updatable card that may be timed. No other values exist.
 enum HintVisiblePhase: String, CaseIterable {
     case firstWords = "first_words"

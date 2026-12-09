@@ -566,8 +566,8 @@ final class SharedHintPipelineTests: XCTestCase {
         XCTAssertEqual(ObjectIdentifier(view(vc.view, id: "card-suggestion")!), bannerIdentity)
         XCTAssertEqual(vc.sharedHintOrigin?.hintRevision, 3)
         XCTAssertEqual(socket.sentTypes("suggestion_ack").count, 1, "one ACK per utterance, not per revision")
-        XCTAssertEqual(socket.sentTypes("hint_device_timing").count, 0,
-                       "no numeric timing without a real remote speech-end source")
+        XCTAssertEqual(socket.sentTypes("hint_device_timing").filter { $0["speechEndMonoMs"] != nil }.count, 0,
+                       "no monotonic delay without a real remote speech-end source")
 
         // A new hintId replaces the text of the SAME card.
         socket.deliver(frame("Sure, go ahead", ru: "Конечно", hintId: Self.hintB, revision: 1, phase: "final",
@@ -689,10 +689,10 @@ final class SharedHintPipelineTests: XCTestCase {
         XCTAssertTrue(vc.hintTimingRecorder.source is UnavailableGuestSpeechEnd, "production source is unavailable")
         XCTAssertEqual(vc.hintTimingRecorder.pending.map(\.phase), [.firstWords, .englishComplete, .final],
                        "phases wait for a real audio end instead of counting from zero")
-        XCTAssertEqual(socket.sentTypes("hint_device_timing").count, 0,
-                       "never a numeric delay without a real remote speech-end source")
+        XCTAssertEqual(socket.sentTypes("hint_device_timing").filter { $0["speechEndMonoMs"] != nil }.count, 0,
+                       "never a monotonic delay without a real remote speech-end source")
         vc.guestSpeechEndDidUpdate()
-        XCTAssertEqual(socket.sentTypes("hint_device_timing").count, 0)
+        XCTAssertEqual(socket.sentTypes("hint_device_timing").filter { $0["speechEndMonoMs"] != nil }.count, 0)
 
         // A superseded revision is never marked.
         marks.removeAll()
@@ -700,6 +700,90 @@ final class SharedHintPipelineTests: XCTestCase {
         socket.deliver(invalidated(epoch: 4))
         pumpMainQueue(0.2)
         XCTAssertTrue(marks.isEmpty, "invalidated before commit → not an actual revision")
+    }
+
+    // MARK: - 034: renderedAtMs (server EndOfTurn → iPhone render)
+
+    func testRenderTimingRecorderBuildsKatHintFrameAndDedupsPerHintIdPhase() throws {
+        var recorder = HintRenderTimingRecorder(wallNowMs: { 1_796_782_075_950 })
+        let partial = origin(frame("What is", provider: "katHint"))
+        let first = recorder.cardRendered(origin: partial, phases: HintVisiblePhase.proven(by: partial),
+                                          renderedAtMs: recorder.nowMs())
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(first[0] as NSDictionary, [
+            "type": "hint_device_timing", "contractVersion": 2, "callSid": Self.sid, "provider": "katHint",
+            "utteranceId": 2_000_001, "hintId": Self.hintA, "epoch": 2, "hintRevision": 1,
+            "visiblePhase": "first_words", "renderedAtMs": 1_796_782_075_950,
+        ] as NSDictionary)
+        XCTAssertTrue(HintRenderTimingRecorder.isValidPayload(first[0]))
+
+        // Repeated / later partial revisions of the same hintId: nothing new.
+        let rev2 = origin(frame("What is the", revision: 2, provider: "katHint"))
+        XCTAssertTrue(recorder.cardRendered(origin: rev2, phases: HintVisiblePhase.proven(by: rev2),
+                                            renderedAtMs: 1_796_782_076_000).isEmpty)
+        // Final revision → exactly one `final` (english_complete is not sent).
+        let final = origin(frame("What is the total?", revision: 3, phase: "final", englishComplete: true,
+                                 provider: "katHint"))
+        let finals = recorder.cardRendered(origin: final, phases: HintVisiblePhase.proven(by: final),
+                                           renderedAtMs: 1_796_782_076_500)
+        XCTAssertEqual(finals.map { $0["visiblePhase"] as? String }, ["final"])
+        XCTAssertEqual(finals.first?["hintRevision"] as? Int, 3)
+        XCTAssertEqual(finals.first?["renderedAtMs"] as? Int64, 1_796_782_076_500)
+        XCTAssertTrue(recorder.cardRendered(origin: final, phases: HintVisiblePhase.proven(by: final),
+                                            renderedAtMs: 1_796_782_077_000).isEmpty, "final once per hintId")
+
+        // A new hintId is timed again.
+        let other = origin(frame("Sure", hintId: Self.hintB, epoch: 3, provider: "katHint", utterance: 2_000_002))
+        XCTAssertEqual(recorder.cardRendered(origin: other, phases: [.firstWords],
+                                             renderedAtMs: 1_796_782_078_000).count, 1)
+
+        // Strict shape: extra keys / unsupported phase / mono keys are refused.
+        var extra = first[0]
+        extra["speechEndMonoMs"] = 1
+        XCTAssertFalse(HintRenderTimingRecorder.isValidPayload(extra))
+        var phase = first[0]
+        phase["visiblePhase"] = "english_complete"
+        XCTAssertFalse(HintRenderTimingRecorder.isValidPayload(phase))
+        var zero = first[0]
+        zero["renderedAtMs"] = 0
+        XCTAssertFalse(HintRenderTimingRecorder.isValidPayload(zero))
+    }
+
+    func testRenderTimingRecorderCapsSendsPerCall() {
+        var recorder = HintRenderTimingRecorder(wallNowMs: { 1 })
+        var sent = 0
+        for i in 0..<(HintRenderTimingRecorder.maxSendsPerCall + 20) {
+            let id = String(format: "6f1c1d2e-0000-4000-8000-%012d", i)
+            let o = origin(frame("x", hintId: id, provider: "katHint"))
+            sent += recorder.cardRendered(origin: o, phases: [.firstWords], renderedAtMs: 1_000 + Int64(i)).count
+        }
+        XCTAssertEqual(sent, HintRenderTimingRecorder.maxSendsPerCall)
+    }
+
+    func testCallScreenSendsRenderedAtMsAfterRealRenderForKatHint() throws {
+        let (vc, socket, stream, window) = makeScreen()
+        defer { stream.disconnect(); window.isHidden = true }
+        vc.hintRenderTimingRecorder = HintRenderTimingRecorder(wallNowMs: { 1_796_782_075_950 })
+        socket.deliver(frame("What is", provider: "katHint"))
+        pumpMainQueue(0.2)
+        socket.deliver(frame("What is the", revision: 2, provider: "katHint"))
+        pumpMainQueue(0.2)
+        socket.deliver(frame("What is the total?", revision: 3, phase: "final", englishComplete: true,
+                             provider: "katHint"))
+        pumpMainQueue(0.2)
+        socket.deliver(frame("What is the total?", revision: 3, phase: "final", englishComplete: true,
+                             provider: "katHint")) // repeated revision
+        pumpMainQueue(0.2)
+        let timings = socket.sentTypes("hint_device_timing").filter { $0["renderedAtMs"] != nil }
+        XCTAssertEqual(timings.map { $0["visiblePhase"] as? String }, ["first_words", "final"],
+                       "one first_words + one final per hintId, revisions deduplicated")
+        XCTAssertTrue(timings.allSatisfy {
+            $0["hintId"] as? String == Self.hintA && $0["provider"] as? String == "katHint" &&
+            ($0["renderedAtMs"] as? NSNumber)?.int64Value == 1_796_782_075_950 &&
+            $0["contractVersion"] as? Int == 2 && $0["callSid"] as? String == Self.sid
+        })
+        XCTAssertEqual(timings.last?["hintRevision"] as? Int, 3)
+        XCTAssertEqual(socket.sentTypes("hint_device_timing").filter { $0["speechEndMonoMs"] != nil }.count, 0)
     }
 
     func testTimingRecorderWaitsForLateSpeechEndAllowsNegativeAndUsesOneClock() throws {
