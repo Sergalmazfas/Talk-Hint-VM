@@ -4,6 +4,20 @@
 
 ---
 
+## 09.12.2026 — Переводчик со своим голосом: прямой формат линии `ulaw_8000` + `eleven_flash_v2_5` + замеры клона (Dev)
+
+- **Что поменяли (модель `gpt-realtime`, VAD, очередь и БД не трогали; Publish владельца):**
+  - `server/translation/cloneSpeech.ts`: добавлена поддержка формата линии 8 кГц μ-law напрямую от провайдера — ElevenLabs `?output_format=ulaw_8000` с моделью `eleven_flash_v2_5` по умолчанию (запасная `eleven_multilingual_v2` через env `TRANSLATOR_ELEVENLABS_MODEL=eleven_multilingual_v2` без правки кода) и Cartesia `encoding: "pcm_mulaw", sample_rate: 8000` (`sonic-3.6`). Путь Секретаря (`pcm_24000` по умолчанию) сохранён без изменений.
+  - `server/translation/twilioBridge.ts`: клон переводчика больше не проходит через `pcm24ToMulaw` (отправка напрямую по 160 байт = 20 мс; `pcm24ToMulaw` оставлен только для голоса модели OpenAI). Для каждой фразы клона в `calls.metadata.translatorCloneTiming` пишутся `firstByteMs` и `firstTwilioPacketMs` отдельно по ElevenLabs и Cartesia.
+  - `server/callLab/hintSummary.ts`: добавлена строка разбора `Клон переводчика: ... p50 / p95`.
+- **Что получили (Dev, `tsc` PASS, `vitest` 62/62 PASS; 3 живые фразы клоном владельца в 8 кГц μ-law, файлы в `generated-artifacts/translator-voice-samples/`, не в Git):**
+  - **ElevenLabs ДО** (`eleven_multilingual_v2` + `pcm24→mulaw`): 1-й байт **598 / 239 / 282 мс** (p50 282 мс), весь буфер **643 / 273 / 344 мс** (p50 344 мс).
+  - **ElevenLabs ПОСЛЕ** (`eleven_flash_v2_5` + нативный `ulaw_8000`): 1-й байт **408 / 111 / 116 мс** (p50 **116 мс**, −59%), весь буфер **512 / 180 / 178 мс** (p50 **180 мс**, −48%).
+  - **Cartesia ДО** (`sonic-3.6` + `pcm24→mulaw`): 1-й байт **988 / 120 / 143 мс** (p50 143 мс), весь буфер **1340 / 590 / 536 мс** (p50 590 мс).
+  - **Cartesia ПОСЛЕ** (`sonic-3.6` + нативный `pcm_mulaw 8000`): 1-й байт **736 / 125 / 139 мс** (p50 **139 мс**), весь буфер **1077 / 630 / 621 мс** (p50 **630 мс**), без алиасинга `pcm24ToMulaw`.
+
+---
+
 ## 09.12.2026 — Честные цифры подсказок (3 статуса использования, `[скобки]`, время до экрана iPhone + `tasks/ios/034.md`)
 
 - **Что поменяли (KatHint мозг/промпт/модель не трогали; без изменений БД; без Publish):**

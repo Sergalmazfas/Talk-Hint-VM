@@ -1,3 +1,7 @@
+# 09.12.2026 — Переводчик со своим голосом: прямой μ-law 8 кГц, `eleven_flash_v2_5` и замеры клона (Dev)
+
+Переводчик со своим голосом переведён на прямой формат линии 8 кГц μ-law от ElevenLabs (`ulaw_8000`, `eleven_flash_v2_5`, запасная `eleven_multilingual_v2` через `TRANSLATOR_ELEVENLABS_MODEL`) и Cartesia (`pcm_mulaw 8000`), без `pcm24ToMulaw` для клона. Добавлены замеры `translatorCloneTiming` (конец перевода → 1-й байт → 1-й пакет в Twilio) в `calls.metadata` и строка p50/p95 в разборе звонка. Проверено в Dev (`tsc` PASS, 62/62 PASS) + 12 живых образцов До/После в `generated-artifacts/translator-voice-samples/`.
+
 # 09.12.2026 — Создано `tasks/ios/035.md`: перевод `HintDeviceTiming` на монотонный `receiveToRenderMs`
 
 Mac выполнил 034 (`2edb3e61`) по старому контракту (`renderedAtMs` по `Date()`), который сервер `32828846` уже отклоняет. Создано задание `tasks/ios/035.md` (монотонный `receiveToRenderMs`, без `Date()`/`renderedAtMs`, без изменений UI, с тестом). Без изменений БД и кода сервера.

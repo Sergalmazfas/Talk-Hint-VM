@@ -2,12 +2,26 @@ const ELEVENLABS_URL = "https://api.elevenlabs.io/v1/text-to-speech";
 const CARTESIA_TTS_URL = "https://api.cartesia.ai/tts/bytes";
 const CARTESIA_VERSION = "2026-08-14";
 export const CLONE_SPEECH_MAX_TEXT_CHARS = 1_500;
-// 15 seconds of mono PCM16 at 24 kHz. Whole-buffer synthesis trades latency
-// for format validation before playback, so bound it tightly before paced send.
+// 15 seconds of mono PCM16 at 24 kHz (720 KB) or mono μ-law at 8 kHz (120 KB).
 export const CLONE_SPEECH_MAX_AUDIO_BYTES = 720_000;
+export const CLONE_SPEECH_MAX_ULAW_BYTES = 120_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export type TranslatorCloneProvider = "elevenlabs" | "cartesia";
+export type CloneAudioFormat = "pcm_24000" | "ulaw_8000";
+export type TranslatorElevenLabsModel = "eleven_flash_v2_5" | "eleven_multilingual_v2";
+export interface CloneSpeechOptions {
+  format?: CloneAudioFormat;
+  modelId?: string;
+  onFirstByte?: (tsMs: number) => void;
+}
+
+/** Translator uses fast eleven_flash_v2_5 by default; eleven_multilingual_v2 is selectable via env without code edit. */
+export function resolveTranslatorElevenLabsModel(env = process.env): TranslatorElevenLabsModel {
+  return env.TRANSLATOR_ELEVENLABS_MODEL === "eleven_multilingual_v2"
+    ? "eleven_multilingual_v2"
+    : "eleven_flash_v2_5";
+}
 
 export function resolveTranslatorCloneProvider(value: unknown): TranslatorCloneProvider {
   return value === "cartesia" ? "cartesia" : "elevenlabs";
@@ -64,6 +78,7 @@ export async function synthesizeCloneSpeech(
   voiceId: string,
   text: string,
   signal?: AbortSignal,
+  options?: CloneSpeechOptions,
 ): Promise<Buffer> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) throw new Error("Owner cloned voice is unavailable: ElevenLabs is not configured");
@@ -72,6 +87,9 @@ export async function synthesizeCloneSpeech(
   }
   if (signal?.aborted) throw new Error("Owner cloned voice synthesis was cancelled");
 
+  const format: CloneAudioFormat = options?.format ?? "pcm_24000";
+  const modelId = options?.modelId ?? (format === "ulaw_8000" ? resolveTranslatorElevenLabsModel() : "eleven_multilingual_v2");
+  const maxBytes = format === "ulaw_8000" ? CLONE_SPEECH_MAX_ULAW_BYTES : CLONE_SPEECH_MAX_AUDIO_BYTES;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timeout.unref?.();
@@ -79,15 +97,15 @@ export async function synthesizeCloneSpeech(
   signal?.addEventListener("abort", abortFromCaller, { once: true });
   try {
     const response = await fetch(
-      `${ELEVENLABS_URL}/${encodeURIComponent(voiceId)}/stream?output_format=pcm_24000`,
+      `${ELEVENLABS_URL}/${encodeURIComponent(voiceId)}/stream?output_format=${format}`,
       {
         method: "POST",
         headers: {
           "xi-api-key": apiKey,
           "Content-Type": "application/json",
-          Accept: "audio/pcm",
+          Accept: format === "ulaw_8000" ? "audio/basic, audio/mulaw, application/octet-stream" : "audio/pcm",
         },
-        body: JSON.stringify({ text: text.trim(), model_id: "eleven_multilingual_v2" }),
+        body: JSON.stringify({ text: text.trim(), model_id: modelId }),
         signal: controller.signal,
       },
     );
@@ -96,7 +114,10 @@ export async function synthesizeCloneSpeech(
       throw new Error(`Owner cloned voice synthesis failed (HTTP ${response.status})`);
     }
     const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-    if (contentType && contentType !== "audio/pcm" && contentType !== "application/octet-stream") {
+    const allowedTypes = format === "ulaw_8000"
+      ? ["audio/basic", "audio/mulaw", "audio/ulaw", "audio/x-mulaw", "audio/pcm", "application/octet-stream"]
+      : ["audio/pcm", "application/octet-stream"];
+    if (contentType && !allowedTypes.includes(contentType)) {
       await response.body?.cancel().catch(() => undefined);
       throw new Error("Owner cloned voice returned an unsupported audio format");
     }
@@ -104,12 +125,17 @@ export async function synthesizeCloneSpeech(
     const reader = response.body.getReader();
     const chunks: Buffer[] = [];
     let byteLength = 0;
+    let firstByteReported = false;
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (value.byteLength > 0 && !firstByteReported) {
+          firstByteReported = true;
+          options?.onFirstByte?.(Date.now());
+        }
         byteLength += value.byteLength;
-        if (byteLength > CLONE_SPEECH_MAX_AUDIO_BYTES) {
+        if (byteLength > maxBytes) {
           await reader.cancel().catch(() => undefined);
           throw new Error("Owner cloned voice audio exceeded the call limit");
         }
@@ -118,11 +144,11 @@ export async function synthesizeCloneSpeech(
     } finally {
       reader.releaseLock();
     }
-    const pcm = Buffer.concat(chunks, byteLength);
-    if (!pcm.length || pcm.length % 2 !== 0) {
+    const audio = Buffer.concat(chunks, byteLength);
+    if (!audio.length || (format === "pcm_24000" && audio.length % 2 !== 0)) {
       throw new Error("Owner cloned voice returned invalid PCM audio");
     }
-    return pcm;
+    return audio;
   } catch (error: any) {
     if (controller.signal.aborted) {
       if (signal?.aborted) throw new Error("Owner cloned voice synthesis was cancelled");
@@ -136,13 +162,14 @@ export async function synthesizeCloneSpeech(
 }
 
 /**
- * Cartesia Translator output uses the same raw mono PCM16/24k format as the
- * existing ElevenLabs path so the Twilio μ-law packetizer remains unchanged.
+ * Cartesia clone synthesis. Supports raw PCM16 24 kHz (Secretary/default) and
+ * direct Twilio line format pcm_mulaw 8 kHz (Translator, no local downsampling).
  */
 export async function synthesizeCartesiaCloneSpeech(
   voiceId: string,
   text: string,
   signal?: AbortSignal,
+  options?: CloneSpeechOptions,
 ): Promise<Buffer> {
   const apiKey = process.env.CARTESIA_API_KEY;
   if (!apiKey) throw new Error("Owner cloned voice is unavailable: Cartesia is not configured");
@@ -151,6 +178,11 @@ export async function synthesizeCartesiaCloneSpeech(
   }
   if (signal?.aborted) throw new Error("Owner cloned voice synthesis was cancelled");
 
+  const format: CloneAudioFormat = options?.format ?? "pcm_24000";
+  const maxBytes = format === "ulaw_8000" ? CLONE_SPEECH_MAX_ULAW_BYTES : CLONE_SPEECH_MAX_AUDIO_BYTES;
+  const outputFormat = format === "ulaw_8000"
+    ? { container: "raw", encoding: "pcm_mulaw", sample_rate: 8_000 }
+    : { container: "raw", encoding: "pcm_s16le", sample_rate: 24_000 };
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   timeout.unref?.();
@@ -163,14 +195,14 @@ export async function synthesizeCartesiaCloneSpeech(
         Authorization: `Bearer ${apiKey}`,
         "Cartesia-Version": CARTESIA_VERSION,
         "Content-Type": "application/json",
-        Accept: "audio/raw",
+        Accept: format === "ulaw_8000" ? "audio/raw, audio/basic, audio/mulaw, application/octet-stream" : "audio/raw",
       },
       body: JSON.stringify({
-        model_id: "sonic-3.6",
+        model_id: options?.modelId ?? "sonic-3.6",
         transcript: text.trim(),
         voice: { mode: "id", id: voiceId },
         locale: "en",
-        output_format: { container: "raw", encoding: "pcm_s16le", sample_rate: 24_000 },
+        output_format: outputFormat,
       }),
       signal: controller.signal,
     });
@@ -179,7 +211,10 @@ export async function synthesizeCartesiaCloneSpeech(
       throw new Error(`Cartesia cloned voice synthesis failed (HTTP ${response.status})`);
     }
     const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-    if (!contentType || !["audio/raw", "audio/pcm", "application/octet-stream"].includes(contentType)) {
+    const allowedTypes = format === "ulaw_8000"
+      ? ["audio/raw", "audio/basic", "audio/mulaw", "audio/ulaw", "audio/x-mulaw", "audio/pcm", "application/octet-stream"]
+      : ["audio/raw", "audio/pcm", "application/octet-stream"];
+    if (!contentType || !allowedTypes.includes(contentType)) {
       await response.body?.cancel().catch(() => undefined);
       throw new Error("Cartesia cloned voice returned an unsupported audio format");
     }
@@ -187,12 +222,17 @@ export async function synthesizeCartesiaCloneSpeech(
     const reader = response.body.getReader();
     const chunks: Buffer[] = [];
     let byteLength = 0;
+    let firstByteReported = false;
     try {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (value.byteLength > 0 && !firstByteReported) {
+          firstByteReported = true;
+          options?.onFirstByte?.(Date.now());
+        }
         byteLength += value.byteLength;
-        if (byteLength > CLONE_SPEECH_MAX_AUDIO_BYTES) {
+        if (byteLength > maxBytes) {
           await reader.cancel().catch(() => undefined);
           throw new Error("Cartesia cloned voice audio exceeded the call limit");
         }
@@ -201,9 +241,11 @@ export async function synthesizeCartesiaCloneSpeech(
     } finally {
       reader.releaseLock();
     }
-    const pcm = Buffer.concat(chunks, byteLength);
-    if (!pcm.length || pcm.length % 2 !== 0) throw new Error("Cartesia cloned voice returned invalid PCM audio");
-    return pcm;
+    const audio = Buffer.concat(chunks, byteLength);
+    if (!audio.length || (format === "pcm_24000" && audio.length % 2 !== 0)) {
+      throw new Error("Cartesia cloned voice returned invalid PCM audio");
+    }
+    return audio;
   } catch (error: any) {
     if (controller.signal.aborted) {
       if (signal?.aborted) throw new Error("Owner cloned voice synthesis was cancelled");

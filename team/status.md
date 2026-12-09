@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — Переводчик со своим голосом: прямой μ-law 8 кГц + `eleven_flash_v2_5` + замеры (Dev)
+
+- ElevenLabs (`ulaw_8000`, `eleven_flash_v2_5` по умолчанию + env `TRANSLATOR_ELEVENLABS_MODEL`) и Cartesia (`pcm_mulaw` 8000) отдают формат линии напрямую; `pcm24ToMulaw` для клона отключён. Замеры `translatorCloneTiming` пишутся в `calls.metadata` и в разбор звонка.
+- Проверка в Dev: `tsc` PASS, 62/62 PASS, собраны 12 образцов До/После в `generated-artifacts/translator-voice-samples/` (не в Git). БД, `gpt-realtime`, VAD, очередь и production не трогались.
+
 ## 09.12.2026 — Честные цифры подсказок (Dev) + `tasks/ios/035.md`
 
 - В `server/hintUsage.ts`, `server/liveHint/runtime.ts`, `server/callLab/hintSummary.ts` добавлены 3 статуса использования (дословно / по смыслу / не использована), счётчик `[скобок]` и расчёт времени до экрана iPhone без смешения часов (`serverMs + deliveryHalfMs + receiveToRenderMs`, p50/p95). Все 3 цифры — отдельными строками в разборе звонка и в `calls.metadata`.

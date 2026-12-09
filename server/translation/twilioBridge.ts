@@ -6,6 +6,7 @@ import type { RealtimeTranslationProvider, RealtimeTranslationSession, Translati
 import { storage } from "../storage";
 import {
   isSafeEnglishTranslation, synthesizeCloneSpeech, synthesizeCartesiaCloneSpeech,
+  resolveTranslatorElevenLabsModel,
   type TranslatorCloneProvider,
 } from "./cloneSpeech";
 
@@ -86,7 +87,17 @@ type BridgeState = {
   translationPlaybackTokenByLeg: Map<TranslatorLeg, string>;
   guestOriginal: { speaking: boolean; preRoll: string[]; playbackToken?: string };
   playbackSequence: number;
-  cloneQueue: Array<{ responseId: string; sourceItemId: string; text: string }>;
+  cloneQueue: Array<{ responseId: string; sourceItemId: string; text: string; translationDoneAtMs: number }>;
+  cloneTimings: Array<{
+    provider: TranslatorCloneProvider;
+    model: string;
+    format: "ulaw_8000";
+    responseId: string;
+    translationDoneAtMs: number;
+    firstByteMs: number | null;
+    firstTwilioPacketMs: number;
+    audioBytes: number;
+  }>;
   cloneSynthesisActive: boolean;
   cloneCurrentResponseId?: string;
   cloneTextByResponse: Map<string, string>;
@@ -242,34 +253,46 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
       const controller = new AbortController();
       state.cloneAbortController = controller;
       const synthesize = call.cloneProvider === "cartesia" ? cartesiaCloneSynthesizer : cloneSynthesizer;
-      const pcm = await synthesize(call.cloneVoiceId!, turn.text, controller.signal);
+      const model = call.cloneProvider === "cartesia" ? "sonic-3.6" : resolveTranslatorElevenLabsModel();
+      let firstByteAtMs: number | null = null;
+      const ulaw = await synthesize(call.cloneVoiceId!, turn.text, controller.signal, {
+        format: "ulaw_8000",
+        modelId: model,
+        onFirstByte: (tsMs) => { if (firstByteAtMs === null) firstByteAtMs = tsMs; },
+      });
       if (controller.signal.aborted || state.finalized || state.failed ||
         activeCalls.get(call.id) !== state || state.cloneCurrentResponseId !== turn.responseId) continue;
       if (owner.ws.readyState !== owner.ws.OPEN || guest.ws.readyState !== guest.ws.OPEN) {
         throw new Error("Translator media leg closed during cloned voice synthesis");
       }
-      if (!pcm.length || pcm.length % 2 !== 0) throw new Error("Invalid cloned speech PCM");
+      if (!ulaw.length) throw new Error("Invalid cloned speech audio");
       const token = `translation-owner-${++state.playbackSequence}`;
       let started = false;
-      for (let offset = 0; offset < pcm.length; offset += 960) {
+      // Direct 8 kHz μ-law line format: 160 bytes = 20 ms packet (no local pcm24ToMulaw downsampling).
+      for (let offset = 0; offset < ulaw.length; offset += 160) {
         if (controller.signal.aborted || state.finalized || state.failed ||
           activeCalls.get(call.id) !== state || state.cloneCurrentResponseId !== turn.responseId) break;
         await waitForWritable([guest, owner], controller.signal);
-        let packet = pcm.subarray(offset, Math.min(offset + 960, pcm.length));
-        if (packet.length % 6) {
-          const padded = Buffer.alloc(Math.ceil(packet.length / 6) * 6);
-          packet.copy(padded);
-          const lastSample = packet.length >= 2 ? packet.readInt16LE(packet.length - 2) : 0;
-          for (let padAt = packet.length; padAt < padded.length; padAt += 2) padded.writeInt16LE(lastSample, padAt);
-          packet = padded;
-        }
-        const payload = pcm24ToMulaw(packet);
+        const packet = ulaw.subarray(offset, Math.min(offset + 160, ulaw.length));
+        const payload = packet.toString("base64");
         if (!started) {
           // Do not gate owner input during the potentially slow TTS request;
           // start the half-duplex gate immediately before the first packet.
           state.ownerPlaybackTokens.add(token);
           state.clonePlaybackStarted = true;
           started = true;
+          const firstPacketAtMs = Date.now();
+          state.cloneTimings.push({
+            provider: call.cloneProvider,
+            model,
+            format: "ulaw_8000",
+            responseId: turn.responseId,
+            translationDoneAtMs: turn.translationDoneAtMs,
+            firstByteMs: firstByteAtMs !== null ? Math.max(0, firstByteAtMs - turn.translationDoneAtMs) : null,
+            firstTwilioPacketMs: Math.max(0, firstPacketAtMs - turn.translationDoneAtMs),
+            audioBytes: ulaw.length,
+          });
+          if (state.cloneTimings.length > 200) state.cloneTimings.shift();
         }
         for (const target of [guest, owner]) {
           if (target.ws.readyState === target.ws.OPEN) {
@@ -315,6 +338,36 @@ function pcm24ToMulaw(pcm: Buffer): string {
   return out.toString("base64");
 }
 
+function pct(values: number[], p: number): number | null {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  return s[Math.ceil(s.length * p) - 1];
+}
+
+function summarizeCloneTimings(entries: BridgeState["cloneTimings"]) {
+  const byProvider: Record<string, {
+    count: number;
+    firstByteP50Ms: number | null;
+    firstByteP95Ms: number | null;
+    firstPacketP50Ms: number | null;
+    firstPacketP95Ms: number | null;
+  }> = {};
+  for (const provider of ["elevenlabs", "cartesia"] as const) {
+    const rows = entries.filter(e => e.provider === provider);
+    if (!rows.length) continue;
+    const fb = rows.map(r => r.firstByteMs).filter((v): v is number => v !== null);
+    const fp = rows.map(r => r.firstTwilioPacketMs);
+    byProvider[provider] = {
+      count: rows.length,
+      firstByteP50Ms: pct(fb, 0.5),
+      firstByteP95Ms: pct(fb, 0.95),
+      firstPacketP50Ms: pct(fp, 0.5),
+      firstPacketP95Ms: pct(fp, 0.95),
+    };
+  }
+  return { entries: entries.slice(-200), byProvider };
+}
+
 /** Pair two independently-streamed Twilio legs with explicit asymmetric routing. */
 export function handleTranslatorTwilioStream(
   ws: WebSocket,
@@ -332,6 +385,7 @@ export function handleTranslatorTwilioStream(
     void storage.mergeCallMetadataByCallSid(call.ownerCallSid, {
       mode: "translator", direction: "ru_en_bidirectional", provider: "openai-realtime",
       model: MODEL, translatorTurns: turns, translatorErrors: state?.errors || [],
+      ...(state?.cloneTimings?.length ? { translatorCloneTiming: summarizeCloneTimings(state.cloneTimings) } : {}),
     });
   };
   const finishBridge = (failed: boolean, reason?: string) => {
@@ -388,7 +442,7 @@ export function handleTranslatorTwilioStream(
           expiresAt: Date.now() + CALL_TTL_MS, startedLegs: new Set(), guestStartRequested: false, transcriptsByItem: new Map(),
           ownerPlaybackTokens: new Set(), translationPlaybackTokenByLeg: new Map(),
           guestOriginal: { speaking: false, preRoll: [] }, playbackSequence: 0,
-          cloneQueue: [], cloneSynthesisActive: false, cloneTextByResponse: new Map(),
+          cloneQueue: [], cloneTimings: [], cloneSynthesisActive: false, cloneTextByResponse: new Map(),
           cloneSourceByResponse: new Map(), cloneCancelledResponses: new Set(),
           clonePlaybackStarted: false, cloneMarkWaiters: new Map() };
         activeCalls.set(call.id, state);
@@ -547,7 +601,7 @@ export function handleTranslatorTwilioStream(
                 finishBridge(true, "Owner cloned voice translation queue is full");
                 return;
               }
-              state.cloneQueue.push({ responseId, sourceItemId, text });
+              state.cloneQueue.push({ responseId, sourceItemId, text, translationDoneAtMs: Date.now() });
               void drainCloneQueue(call, state);
             }
           } else if (ev.type === "response_cancelled" && leg === "owner" && call?.cloneVoiceId && state) {

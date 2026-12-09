@@ -90,6 +90,7 @@ export function hintCallFacts(call: any) {
     date: chicagoDate(call.started_at), target: line(m.contactName ?? call.to_number),
     durationMs: num(duration), provider, fallback: !!m.hintFallback, mixed, ids, unusedIds,
     ...(katHint ? { katHint } : {}),
+    ...(m.translatorCloneTiming ? { translatorCloneTiming: m.translatorCloneTiming } : {}),
     total: ids.length || (shared || m.hintLatency ? 0 : null),
     // Missing client evidence is unknown, not proof of zero cards on screen.
     shown: visible || null, used, usedVerbatim, usedSemantic, unused: knownUsage ? unusedIds.length : null,
@@ -166,12 +167,26 @@ export function summarizeHintCall(report: any, facts = report.hint_call_facts) {
   };
 }
 
+export function formatTranslatorCloneTimingLine(timing: any): string | null {
+  const byProvider = timing?.byProvider;
+  if (!byProvider || typeof byProvider !== "object") return null;
+  const sec = (x: any) => typeof x === "number" && Number.isFinite(x) ? (x / 1000).toFixed(2) + "с" : "—";
+  const parts: string[] = [];
+  for (const [key, label] of [["elevenlabs", "ElevenLabs"], ["cartesia", "Cartesia"]] as const) {
+    const p = byProvider[key];
+    if (!p || !Number.isSafeInteger(p.count) || p.count <= 0) continue;
+    parts.push(`${label} (${p.count} фраз): 1-й байт p50 ${sec(p.firstByteP50Ms)} / p95 ${sec(p.firstByteP95Ms)}, в Twilio p50 ${sec(p.firstPacketP50Ms)} / p95 ${sec(p.firstPacketP95Ms)}`);
+  }
+  return parts.length ? `Клон переводчика: ${parts.join("; ")}.` : null;
+}
+
 export function renderHintSummary(report: any, privateReportUrl?: string) {
   const s = summarizeHintCall(report), n = (x: any) => count(x) === null ? "неясно" : String(x);
   const seconds = (x: number | null) => x === null ? "не измерено" : (x / 1000).toFixed(2) + "с";
   const katHintLine = s.katHint
     ? `KatHint: подсказок ${s.katHint.hintsGiven}, сбоев ${s.katHint.failuresCount}${s.katHint.failureReasons?.length ? ` (${s.katHint.failureReasons.slice(0, 5).join("; ")})` : ""}.`
     : null;
+  const cloneTimingLine = formatTranslatorCloneTimingLine(report?.translator_clone_timing ?? report?.hint_call_facts?.translatorCloneTiming);
   const usageBreakdown = count(s.usedVerbatim) !== null && count(s.usedSemantic) !== null && count(s.unused) !== null
     ? `Использовано: дословно ${s.usedVerbatim}, по смыслу ${s.usedSemantic}, не использована ${s.unused} (всего ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"})).`
     : `Подсказок: ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"}).`;
@@ -181,6 +196,7 @@ export function renderHintSummary(report: any, privateReportUrl?: string) {
   const body = [
     `Звонок: ${line(s.target)}, ${s.date ?? "дата неизвестна"}, ${s.durationMs === null ? "длительность неизвестна" : (s.durationMs / 60000).toFixed(1) + "мин"}, подсказчик ${s.provider}${s.fallback ? " → прежний DeepHint" : ""}.`,
     ...(katHintLine ? [katHintLine] : []),
+    ...(cloneTimingLine ? [cloneTimingLine] : []),
     usageBreakdown,
     `До экрана iPhone: p50 ${seconds(s.p50)}, p95 ${seconds(s.p95)} (сервер + доставка + отрисовка; замеров ${s.latencySamples.length}).`,
     bracketsLine,

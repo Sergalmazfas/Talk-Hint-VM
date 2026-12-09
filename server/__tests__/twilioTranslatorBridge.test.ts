@@ -126,10 +126,12 @@ describe("PSTN translator bridge routing", () => {
 
   it("chunks cloned PCM into identical 20 ms μ-law fanout and marks after the final chunk", async () => {
     const sessions: any[] = [];
-    configureTranslatorCloneSynthesizer(async (voice, text) => {
+    configureTranslatorCloneSynthesizer(async (voice, text, _signal, options) => {
       expect(voice).toBe("server-snapshotted-clone");
       expect(text).toBe("Hello there.");
-      return Buffer.alloc(1_920, 100);
+      expect(options?.format).toBe("ulaw_8000");
+      options?.onFirstByte?.(Date.now());
+      return Buffer.alloc(320, 0x7f);
     });
     const { owner, guest } = await startClonePair("clone-fanout-marks", sessions);
     sessions[0].emit({ type: "response_created", responseId: "response-1", sourceItemId: "item-1" });
@@ -262,7 +264,7 @@ describe("PSTN translator bridge routing", () => {
     const sessions: any[] = [], synthesized: string[] = [];
     configureTranslatorCloneSynthesizer(async (_voice, text) => {
       synthesized.push(text);
-      return Buffer.alloc(960, 100);
+      return Buffer.alloc(160, 0x7f);
     });
     const { owner } = await startClonePair("clone-backpressure-mark-serialization", sessions);
     owner.bufferedAmount = 40 * 1024;

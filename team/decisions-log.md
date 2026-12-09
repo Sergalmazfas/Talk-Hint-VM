@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-translator-ulaw-flash"></a>
+
+## 09.12.2026 — Переводчик со своим голосом: прямой μ-law 8 кГц (`ulaw_8000`), `eleven_flash_v2_5` и замеры клона
+
+Решение владельца (по разбору `3768aac3`): без изменений `gpt-realtime`, VAD, логики очереди и БД; Publish владельца.
+- `server/translation/cloneSpeech.ts` / `twilioBridge.ts`: Переводчик запрашивает μ-law 8 кГц напрямую у ElevenLabs (`output_format=ulaw_8000`, `eleven_flash_v2_5` по умолчанию, запасной `eleven_multilingual_v2` через `TRANSLATOR_ELEVENLABS_MODEL`) и Cartesia (`pcm_mulaw` 8000). `pcm24ToMulaw` для клона больше не используется (сохранён для голоса модели OpenAI).
+- В `calls.metadata.translatorCloneTiming` фиксируются `firstByteMs` и `firstTwilioPacketMs` отдельно по провайдерам; в `server/callLab/hintSummary.ts` добавлена строка p50/p95.
+- Проверка в Dev: `tsc` PASS, 62/62 PASS; на 3 живых фразах клона владельца ElevenLabs ускорился с p50 282→116 мс (1-й байт) и 344→180 мс (весь буфер).
+
 <a id="d-2026-12-09-honest-hint-metrics"></a>
 
 ## 09.12.2026 — Честные цифры подсказок: 3 статуса использования, `[скобки]` и время до экрана iPhone (`tasks/ios/034.md`)
