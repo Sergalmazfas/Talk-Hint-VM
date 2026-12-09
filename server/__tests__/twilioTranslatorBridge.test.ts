@@ -240,9 +240,9 @@ describe("PSTN translator bridge routing", () => {
     configureTranslatorCloneSynthesizer(undefined);
   });
 
-  it("clears both Twilio output queues and terminates on cancellation during paced playback", async () => {
+  it("clears both Twilio output queues on cancellation during paced playback without dropping the call and continues with the next phrase", async () => {
     const sessions: any[] = [];
-    configureTranslatorCloneSynthesizer(async () => Buffer.alloc(1_920, 100));
+    configureTranslatorCloneSynthesizer(async (_v, text) => Buffer.alloc(text === "Hello" ? 1_920 : 160, 0x7f));
     const { owner, guest } = await startClonePair("clone-cancel-playback", sessions);
     sessions[0].emit({ type: "response_created", responseId: "r1", sourceItemId: "i1" });
     sessions[0].emit({ type: "translated_transcript_done", text: "Hello", responseId: "r1" });
@@ -256,8 +256,20 @@ describe("PSTN translator bridge routing", () => {
     const ownerEvents = owner.sent.map(JSON.parse), guestEvents = guest.sent.map(JSON.parse);
     expect(ownerEvents.some(m => m.event === "clear")).toBe(true);
     expect(guestEvents.some(m => m.event === "clear")).toBe(true);
-    expect(owner.closed).toBe(1011);
-    expect(guest.closed).toBe(1011);
+    expect(owner.closed).toBeUndefined();
+    expect(guest.closed).toBeUndefined();
+
+    // Next phrase after cancellation translates and plays normally
+    const mediaBefore = owner.sent.map(JSON.parse).filter(m => m.event === "media").length;
+    sessions[0].emit({ type: "response_created", responseId: "r2", sourceItemId: "i2" });
+    sessions[0].emit({ type: "translated_transcript_done", text: "Second phrase.", responseId: "r2" });
+    sessions[0].emit({ type: "turn_completed", metrics: {
+      turnIndex: 1, provider: "test", model: "test", responseStatus: "completed",
+      sourceItemId: "i2", responseId: "r2",
+    } });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media").length).toBeGreaterThan(mediaBefore);
+    owner.emit("close");
     configureTranslatorCloneSynthesizer(undefined);
   });
 
@@ -554,7 +566,7 @@ describe("PSTN translator bridge routing", () => {
     configureTranslatorCartesiaStreamFactory(undefined);
   });
 
-  it("cancels Cartesia streaming cleanly before playback and clears + terminates if cancelled during playback", async () => {
+  it("cancels Cartesia streaming cleanly before and during playback without dropping the call and continues with the next phrase", async () => {
     const id = "cartesia-cancel-both", sessions: any[] = [];
     const cancelled: string[] = [];
     const handlersByCtx = new Map<string, any>();
@@ -565,8 +577,11 @@ describe("PSTN translator bridge routing", () => {
     });
     configureTranslatorCartesiaStreamFactory(() => ({
       openContext(ctx, _voiceId, handlers) { handlersByCtx.set(ctx, handlers); },
-      sendDelta(ctx, text) {
-        if (ctx === "r2" && text.trim()) handlersByCtx.get(ctx)?.onChunk(Buffer.alloc(320, 0x7f), Date.now());
+      sendDelta(ctx, text, cont) {
+        if ((ctx === "r2" || ctx === "r3") && text.trim()) {
+          handlersByCtx.get(ctx)?.onChunk(Buffer.alloc(ctx === "r2" ? 640 : 160, 0x7f), Date.now());
+        }
+        if (ctx === "r3" && !cont) handlersByCtx.get(ctx)?.onDone();
       },
       cancelContext(ctx) { cancelled.push(ctx); },
       close() {},
@@ -580,23 +595,40 @@ describe("PSTN translator bridge routing", () => {
     guest.emit("message", start(id, "guest"));
     await new Promise(resolve => setImmediate(resolve));
 
-    // r1 cancelled BEFORE any audio chunk -> call stays open!
+    // r1 cancelled BEFORE any audio chunk -> call stays open
     sessions[0].emit({ type: "response_created", responseId: "r1", sourceItemId: "i1" });
     sessions[0].emit({ type: "translated_transcript_delta", text: "Wait ", responseId: "r1" });
     sessions[0].emit({ type: "response_cancelled", responseId: "r1", sourceItemId: "i1", ts: Date.now(), reason: "barge" });
     expect(cancelled).toContain("r1");
     expect(owner.closed).toBeUndefined();
 
-    // r2 cancelled AFTER playback started -> clear both legs + close 1011
+    // r2 cancelled AFTER playback started -> clear both legs, cancel context, call stays ALIVE!
     sessions[0].emit({ type: "response_created", responseId: "r2", sourceItemId: "i2" });
     sessions[0].emit({ type: "translated_transcript_delta", text: "Hello ", responseId: "r2" });
     await new Promise(resolve => setTimeout(resolve, 15));
     expect(owner.sent.map(JSON.parse).some(m => m.event === "media")).toBe(true);
-    sessions[0].emit({ type: "response_cancelled", responseId: "r2", sourceItemId: "i2", ts: Date.now(), reason: "barge" });
+    sessions[0].emit({ type: "response_cancelled", responseId: "r2", sourceItemId: "i2", ts: Date.now(), reason: "pause_continue" });
     expect(cancelled).toContain("r2");
     expect(owner.sent.map(JSON.parse).some(m => m.event === "clear")).toBe(true);
     expect(guest.sent.map(JSON.parse).some(m => m.event === "clear")).toBe(true);
-    expect(owner.closed).toBe(1011);
+    expect(owner.closed).toBeUndefined();
+    expect(guest.closed).toBeUndefined();
+
+    // r3 (owner continues speaking after 0.6s pause) translates and plays normally!
+    const mediaAfterClear = owner.sent.map(JSON.parse).filter(m => m.event === "media").length;
+    sessions[0].emit({ type: "response_created", responseId: "r3", sourceItemId: "i3" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Continued phrase. ", responseId: "r3" });
+    sessions[0].emit({ type: "translated_transcript_done", text: "Continued phrase.", responseId: "r3" });
+    sessions[0].emit({ type: "turn_completed", metrics: {
+      turnIndex: 2, provider: "test", model: "test", responseStatus: "completed",
+      translatedTranscript: "Continued phrase.", sourceItemId: "i3", responseId: "r3",
+    } });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media").length).toBeGreaterThan(mediaAfterClear);
+    const { formatTranslatorCloneCancelledLine } = await import("../callLab/hintSummary");
+    expect(formatTranslatorCloneCancelledLine({ total: 2, duringPlayback: 1 }))
+      .toBe("Отменено фраз клона: 2 (во время озвучки: 1).");
+    owner.emit("close");
     configureTranslatorCartesiaStreamFactory(undefined);
   });
 

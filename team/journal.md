@@ -1,3 +1,7 @@
+# 09.12.2026 — Переводчик: `response_cancelled` во время озвучки клона без обрыва звонка (Dev)
+
+Исправлен блокер перед Publish `3e05da18`: при `response_cancelled` во время воспроизведения клона (Cartesia и ElevenLabs) отправляется `clear` обеим ногам, освобождается `ownerPlaybackTokens` и отменяется только текущий контекст — звонок остаётся живым и озвучивает следующую фразу. Добавлен счётчик `translatorCloneCancelled` в `calls.metadata` и строка в `hintSummary.ts`. Проверено в Dev (`tsc` PASS, 64/64 PASS + живой прогон с паузой 0.6 с).
+
 # 09.12.2026 — Переводчик (только Cartesia): потоковый WebSocket по дельтам (Dev)
 
 Внедрён потоковый WebSocket для Cartesia (`server/translation/cartesiaStream.ts`, `twilioBridge.ts`): `translated_transcript_delta` уходят по границам слов с `continue: true` и проверкой `isSafeEnglishDelta` на каждом куске, звук `pcm_mulaw 8000` сразу подаётся в Twilio по 160 байт (20 мс) без `Buffer.concat`, следующая фраза синтезируется до `mark` предыдущей без наложения. В `calls.metadata` и `hintSummary.ts` добавлены 4-точечные замеры p50/p95 от конца речи владельца. Живой Dev-прогон (3 короткие + 1 длинная): p50 **0.51 с** / p95 **0.53 с** (цель ≤ 1.0 с выполнена). ElevenLabs, `gpt-realtime`, VAD, БД и production не трогались.

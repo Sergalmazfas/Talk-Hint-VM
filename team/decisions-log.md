@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-clone-cancel-no-hangup"></a>
+
+## 09.12.2026 — Переводчик: `response_cancelled` во время озвучки клона не обрывает звонок (Cartesia и ElevenLabs)
+
+Решение владельца (блокер перед Publish `3e05da18`): исправить только обработку отмены, остальное и БД не трогать; Publish владельца.
+- `server/translation/twilioBridge.ts`: при `response_cancelled` во время воспроизведения клона (Cartesia и ElevenLabs) — `clear` обеим ногам, отмена контекста/abort, очистка `ownerPlaybackTokens`/`cloneMarkWaiters`, без `finishBridge`; следующая фраза переводится и озвучивается как обычно.
+- В `calls.metadata` добавлен счётчик `translatorCloneCancelled: { total, duringPlayback }`, в `server/callLab/hintSummary.ts` — строка `Отменено фраз клона: N (во время озвучки: M).`.
+- Проверка в Dev: `tsc` PASS, 64/64 PASS; живой прогон (фраза → пауза 0.6 с → продолжение через `gpt-realtime` + Cartesia): `status=cancelled reason=turn_detected`, звонок жив, новая фраза озвучена (184 пакета, `mark: translation-owner-2`).
+
 <a id="d-2026-12-09-cartesia-streaming-ws"></a>
 
 ## 09.12.2026 — Переводчик (только Cartesia): потоковый WebSocket по `translated_transcript_delta`

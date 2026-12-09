@@ -4,6 +4,18 @@
 
 ---
 
+## 09.12.2026 — Фикс перед Publish: `response_cancelled` во время озвучки клона больше не обрывает звонок (Cartesia и ElevenLabs, Dev)
+
+- **Проблема (блокировала Publish `3e05da18`):** при `response_cancelled` во время активного воспроизведения клона (`playbackStarted`) вызывался `finishBridge(true, ...)`, обрывая звонок. При потоковом старте Cartesia через 0.5 с это происходило бы на каждой паузе владельца с продолжением речи.
+- **Что поменяли (`server/translation/twilioBridge.ts`, `server/callLab/hintSummary.ts`; БД и production не трогали; Publish владельца):**
+  - При `response_cancelled` во время воспроизведения (и для Cartesia, и для ElevenLabs): отправляется `clear` обеим ногам, освобождается `ownerPlaybackTokens` / `cloneMarkWaiters`, отменяется текущий контекст/abort, **звонок НЕ завершается** (`finishBridge` убран), следующая фраза владельца переводится и озвучивается как обычно.
+  - В `calls.metadata` добавлен счётчик `translatorCloneCancelled: { total, duringPlayback }` (и дублируется в `translatorCloneTiming.cancelled`), в разборе звонка (`hintSummary.ts`) — строка `Отменено фраз клона: N (во время озвучки: M).`.
+- **Что получили (Dev, `tsc` PASS, `vitest` 64/64 PASS):**
+  - Юнит-тесты подтвердили сохранение звонка и озвучку следующей фразы после `clear` во время воспроизведения для обоих путей (Cartesia и ElevenLabs).
+  - Живой прогон в Dev (`handleTranslatorTwilioStream` + `gpt-realtime` + Cartesia WebSocket: фраза → пауза 0.6 с → продолжение): `gpt-realtime` выдал `response.done status=cancelled reason=turn_detected`, звонок остался жив (`ownerClosed: undefined, guestClosed: undefined`), новая фраза полностью озвучена (`184` пакета μ-law 8 кГц = 3.68 с, `mark: translation-owner-2`).
+
+---
+
 ## 09.12.2026 — Cartesia в потоковом режиме WebSocket (переводчик начинает говорить во время перевода, только Cartesia, Dev)
 
 - **Гипотеза владельца:** переводчик со своим голосом начинает говорить, пока перевод ещё дописывается. Цель: от конца фразы владельца до 1-го звука Cartesia в линии **p50 ≤ 1.0 с**. ElevenLabs, `gpt-realtime`, VAD, БД и production не трогались; Publish владельца.

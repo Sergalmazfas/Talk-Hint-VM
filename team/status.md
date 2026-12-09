@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — Фикс отмены озвучки клона без обрыва звонка (Dev)
+
+- Убран `finishBridge` на `response_cancelled` во время воспроизведения клона (Cartesia и ElevenLabs): уходит `clear` обеим ногам, освобождается `ownerPlaybackTokens`, отменяется контекст, звонок жив и продолжает следующей фразой. Добавлен счётчик `translatorCloneCancelled` в `calls.metadata` и строка в разборе (`hintSummary.ts`).
+- Проверка в Dev: `tsc` PASS, 64/64 PASS + живой прогон (пауза 0.6 с + продолжение через `gpt-realtime` + Cartesia): звонок жив, новая фраза озвучена (184 пакета).
+
 ## 09.12.2026 — Cartesia потоковый WebSocket в Переводчике (Dev)
 
 - Реализован потоковый WebSocket Cartesia (`cartesiaStream.ts` + `twilioBridge.ts`): подача `translated_transcript_delta` с `continue: true`, проверка `isSafeEnglishDelta` на каждом куске, немедленная отправка 160-байтовых (20 мс) пакетов в Twilio без `Buffer.concat`, параллельный синтез следующей фразы до `mark`, 4-точечный замер p50/p95.

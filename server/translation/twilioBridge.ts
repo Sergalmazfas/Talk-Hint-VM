@@ -92,6 +92,7 @@ type CartesiaStreamTurn = {
   audioDone: boolean;
   cancelled: boolean;
   playbackStarted: boolean;
+  playbackToken?: string;
   audioChunks: Buffer[];
   totalAudioBytes: number;
   error?: Error;
@@ -139,6 +140,9 @@ type BridgeState = {
   cloneSourceByResponse: Map<string, string>;
   cloneCancelledResponses: Set<string>;
   clonePlaybackStarted: boolean;
+  cloneCurrentPlaybackToken?: string;
+  cloneCancelledCount: number;
+  cloneCancelledDuringPlaybackCount: number;
   cloneMarkWaiters: Map<string, () => void>;
   cloneAbortController?: AbortController;
   cartesiaClient?: CartesiaStreamClient;
@@ -326,6 +330,7 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
           // Do not gate owner input during the potentially slow TTS request;
           // start the half-duplex gate immediately before the first packet.
           state.ownerPlaybackTokens.add(token);
+          state.cloneCurrentPlaybackToken = token;
           state.clonePlaybackStarted = true;
           started = true;
           const firstPacketAtMs = Date.now();
@@ -356,18 +361,20 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
         await markAcknowledged;
       }
       state.clonePlaybackStarted = false;
+      state.cloneCurrentPlaybackToken = undefined;
       state.cloneCurrentResponseId = undefined;
       state.cloneAbortController = undefined;
     }
   } catch {
     const wasCancelled = !!state.cloneCurrentResponseId &&
-      state.cloneCancelledResponses.has(state.cloneCurrentResponseId) && !state.clonePlaybackStarted;
+      state.cloneCancelledResponses.has(state.cloneCurrentResponseId);
     if (!wasCancelled && !state.finalized && !state.failed && activeCalls.get(call.id) === state) {
       terminationHandlers.get(call.id)?.(true, "Owner cloned speech or playback failed; translator call ended");
     }
   } finally {
     state.cloneAbortController = undefined;
     state.cloneCurrentResponseId = undefined;
+    state.cloneCurrentPlaybackToken = undefined;
     state.clonePlaybackStarted = false;
     state.cloneSynthesisActive = false;
     if (state.cloneQueue.length && !state.finalized && !state.failed) void drainCloneQueue(call, state);
@@ -457,6 +464,7 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
         const payload = frame.toString("base64");
         if (!turn.playbackStarted) {
           state.ownerPlaybackTokens.add(token);
+          turn.playbackToken = token;
           turn.playbackStarted = true;
           const firstPacketAtMs = Date.now();
           turn.firstTwilioPacketAtMs = firstPacketAtMs;
@@ -556,7 +564,7 @@ async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state:
     }
   } catch {
     const active = state.cartesiaActivePlaybackTurn;
-    const wasCancelled = !!active && active.cancelled && !active.playbackStarted;
+    const wasCancelled = !!active && active.cancelled;
     if (!wasCancelled && !state.finalized && !state.failed && activeCalls.get(call.id) === state) {
       terminationHandlers.get(call.id)?.(true, "Owner cloned speech or playback failed; translator call ended");
     }
@@ -645,7 +653,23 @@ export function handleTranslatorTwilioStream(
     void storage.mergeCallMetadataByCallSid(call.ownerCallSid, {
       mode: "translator", direction: "ru_en_bidirectional", provider: "openai-realtime",
       model: MODEL, translatorTurns: turns, translatorErrors: state?.errors || [],
-      ...(state?.cloneTimings?.length ? { translatorCloneTiming: summarizeCloneTimings(state.cloneTimings) } : {}),
+      ...(state?.cloneTimings?.length ? {
+        translatorCloneTiming: {
+          ...summarizeCloneTimings(state.cloneTimings),
+          ...(state.cloneCancelledCount > 0 ? {
+            cancelled: {
+              total: state.cloneCancelledCount,
+              duringPlayback: state.cloneCancelledDuringPlaybackCount,
+            },
+          } : {}),
+        },
+      } : {}),
+      ...(state?.cloneCancelledCount ? {
+        translatorCloneCancelled: {
+          total: state.cloneCancelledCount,
+          duringPlayback: state.cloneCancelledDuringPlaybackCount,
+        },
+      } : {}),
     });
   };
   const finishBridge = (failed: boolean, reason?: string) => {
@@ -709,7 +733,8 @@ export function handleTranslatorTwilioStream(
           guestOriginal: { speaking: false, preRoll: [] }, playbackSequence: 0,
           cloneQueue: [], cloneTimings: [], cloneSynthesisActive: false, cloneTextByResponse: new Map(),
           cloneSourceByResponse: new Map(), cloneCancelledResponses: new Set(),
-          clonePlaybackStarted: false, cloneMarkWaiters: new Map(),
+          clonePlaybackStarted: false, cloneCancelledCount: 0, cloneCancelledDuringPlaybackCount: 0,
+          cloneMarkWaiters: new Map(),
           cartesiaTurnsByResponse: new Map(), cartesiaPlaybackQueue: [], cartesiaPlaybackActive: false };
         activeCalls.set(call.id, state);
       }
@@ -992,6 +1017,7 @@ export function handleTranslatorTwilioStream(
               void drainCloneQueue(call, state);
             }
           } else if (ev.type === "response_cancelled" && leg === "owner" && call?.cloneVoiceId && state) {
+            state.cloneCancelledCount += 1;
             if (call.cloneProvider === "cartesia") {
               if (ev.responseId) {
                 state.cloneSourceByResponse.delete(ev.responseId);
@@ -1004,14 +1030,19 @@ export function handleTranslatorTwilioStream(
                   turn.cancelled = true;
                   turn.notify?.();
                   if (turn.playbackStarted) {
+                    state.cloneCancelledDuringPlaybackCount += 1;
+                    if (turn.playbackToken) {
+                      state.ownerPlaybackTokens.delete(turn.playbackToken);
+                      state.cloneMarkWaiters.delete(turn.playbackToken);
+                    }
                     for (const destination of ["owner", "guest"] as const) {
                       const target = state.legs.get(destination);
                       if (target && target.ws.readyState === target.ws.OPEN) {
                         target.ws.send(JSON.stringify({ event: "clear", streamSid: target.streamSid }));
                       }
                     }
-                    finishBridge(true, "Owner cloned voice response was cancelled during playback");
-                  } else if (state.cartesiaActivePlaybackTurn === turn) {
+                  }
+                  if (state.cartesiaActivePlaybackTurn === turn) {
                     state.cartesiaPlaybackAbortController?.abort();
                   }
                 }
@@ -1029,18 +1060,22 @@ export function handleTranslatorTwilioStream(
               }
               if (state.cloneAbortController && state.cloneCurrentResponseId === ev.responseId) {
                 if (state.clonePlaybackStarted) {
+                  state.cloneCancelledDuringPlaybackCount += 1;
+                  if (state.cloneCurrentPlaybackToken) {
+                    state.ownerPlaybackTokens.delete(state.cloneCurrentPlaybackToken);
+                    state.cloneMarkWaiters.delete(state.cloneCurrentPlaybackToken);
+                  }
                   for (const destination of ["owner", "guest"] as const) {
                     const target = state.legs.get(destination);
                     if (target && target.ws.readyState === target.ws.OPEN) {
                       target.ws.send(JSON.stringify({ event: "clear", streamSid: target.streamSid }));
                     }
                   }
-                  finishBridge(true, "Owner cloned voice response was cancelled during playback");
-                } else {
-                  state.cloneAbortController.abort();
                 }
+                state.cloneAbortController.abort();
               }
             }
+            persist();
           } else if (ev.type === "invariant_violation" && call) {
             finishBridge(true, `Translator invariant violation: ${ev.code}`);
           } else if (ev.type === "error" && call) {
