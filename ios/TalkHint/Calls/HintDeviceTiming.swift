@@ -74,41 +74,48 @@ struct HintDeviceTimingRecorder {
     }
 }
 
-/// 034: `hint_device_timing` v2 with `renderedAtMs` — the wall-clock moment
-/// (ms since 1970) the v2 hint card was really committed to the screen. The
-/// server matches `hintId` to its own EndOfTurn and computes the latency
-/// (`basis: server_eot_to_iphone_render_ms`). Sent once per hintId for
-/// `first_words` (first render of that hintId) and once for `final` (first
-/// render of its final revision); at most `maxSendsPerCall` per call. Works
-/// for every provider (deepHint / liveHint / katHint). Purely local.
+/// 035: `hint_device_timing` v2 with `receiveToRenderMs` — the duration on the
+/// phone's MONOTONIC clock (`HintMonotonicClock`, kernel uptime, never
+/// `Date()`) from receiving the WebSocket `suggestion` frame of this revision
+/// to the real on-screen commit of the card. The server adds its own
+/// `(card_sent - EndOfTurn)` and half the ACK RTT, so no clocks are mixed.
+/// Sent once per hintId for `first_words` (first render of that hintId) and
+/// once for `final` (first render of its final revision); at most
+/// `maxSendsPerCall` per call. Works for every provider (deepHint / liveHint /
+/// katHint). Purely local; anything unknown or out of range -> nothing sent.
 struct HintRenderTimingRecorder {
     static let maxSendsPerCall = 200
+    static let maxReceiveToRenderMs: Int64 = 30_000
     static let timedPhases: Set<HintVisiblePhase> = [.firstWords, .final]
     static let payloadKeys: Set<String> = [
         "type", "contractVersion", "callSid", "provider", "utteranceId", "hintId", "epoch",
-        "hintRevision", "visiblePhase", "renderedAtMs",
+        "hintRevision", "visiblePhase", "receiveToRenderMs",
     ]
 
-    private let wallNowMs: () -> Int64
+    private let monoNowMs: () -> Int64
     private var sent: Set<String> = []
     private var perCall: [String: Int] = [:]
 
-    init(wallNowMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
-        self.wallNowMs = wallNowMs
+    init(monoNowMs: @escaping () -> Int64 = { HintMonotonicClock.shared.nowMs() }) {
+        self.monoNowMs = monoNowMs
     }
 
-    /// Wall clock reading for "now" (call it inside the post-render hook).
-    func nowMs() -> Int64 { wallNowMs() }
+    /// Monotonic reading for "now" (call it inside the post-render hook).
+    func nowMs() -> Int64 { monoNowMs() }
 
-    /// Render hook: `origin`'s revision was really committed to the screen at
-    /// `renderedAtMs`. Returns the frames to send (deduplicated by
+    /// Render hook: `origin`'s revision, received at `receivedMonoMs`, was
+    /// really committed to the screen at `renderedMonoMs` (both on the same
+    /// monotonic clock). Returns the frames to send (deduplicated by
     /// callSid + hintId + phase, capped per call).
     mutating func cardRendered(origin: HintFrameOrigin, phases: [HintVisiblePhase],
-                               renderedAtMs: Int64) -> [[String: Any]] {
-        guard renderedAtMs > 0, origin.isValidSharedSuggestion, let sid = origin.callSid,
+                               receivedMonoMs: Int64?, renderedMonoMs: Int64) -> [[String: Any]] {
+        guard let receivedMonoMs, receivedMonoMs >= 0, renderedMonoMs >= 0,
+              origin.isValidSharedSuggestion, let sid = origin.callSid,
               let provider = origin.knownProvider, let utterance = origin.utteranceId, utterance > 0,
               let hintId = origin.hintId, !hintId.isEmpty,
               let epoch = origin.epoch, let revision = origin.hintRevision else { return [] }
+        let receiveToRender = max(0, renderedMonoMs - receivedMonoMs)
+        guard receiveToRender <= Self.maxReceiveToRenderMs else { return [] }
         var out: [[String: Any]] = []
         for phase in phases where Self.timedPhases.contains(phase) {
             guard (perCall[sid] ?? 0) < Self.maxSendsPerCall else { break }
@@ -118,7 +125,7 @@ struct HintRenderTimingRecorder {
                 "type": "hint_device_timing", "contractVersion": 2, "callSid": sid,
                 "provider": provider.rawValue, "utteranceId": utterance, "hintId": hintId,
                 "epoch": epoch, "hintRevision": revision, "visiblePhase": phase.rawValue,
-                "renderedAtMs": renderedAtMs,
+                "receiveToRenderMs": receiveToRender,
             ]
             if Self.isValidPayload(payload) { out.append(payload) }
         }
@@ -142,7 +149,8 @@ struct HintRenderTimingRecorder {
               let epoch = int("epoch"), epoch > 0, let revision = int("hintRevision"), revision > 0,
               let phase = (payload["visiblePhase"] as? String).flatMap(HintVisiblePhase.init(rawValue:)),
               timedPhases.contains(phase),
-              let rendered = int("renderedAtMs"), rendered > 0 else { return false }
+              let duration = int("receiveToRenderMs"),
+              (0...maxReceiveToRenderMs).contains(duration) else { return false }
         return true
     }
 }

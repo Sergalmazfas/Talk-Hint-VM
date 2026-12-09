@@ -759,6 +759,11 @@ final class CallHintStream: NSObject {
     /// 019: how the shared-pipeline gate classified the last delivered
     /// suggestion (nil for legacy/018 frames).
     private(set) var lastSuggestionVerdict: HintRevisionGate.Verdict?
+    /// 035: monotonic moment (`HintMonotonicClock`, never `Date()`) the last
+    /// delivered suggestion frame was received from the socket.
+    private(set) var lastSuggestionReceivedMonoMs: Int64?
+    /// 035: monotonic clock for the receive moment (injectable for tests).
+    var monoNowMs: () -> Int64 = { HintMonotonicClock.shared.nowMs() }
     private var epochGate = HintEpochGate()
     private var revisionGate = HintRevisionGate()
     private var reportedSharedVisibility: Set<String> = []
@@ -770,8 +775,8 @@ final class CallHintStream: NSObject {
         set { revisionGate.activeCallSid = newValue.flatMap { $0.isEmpty ? nil : $0 } }
     }
 
-    /// 019/034: sends one validated `hint_device_timing` — either the
-    /// monotonic pair from `HintPhaseTimingRecorder` or the `renderedAtMs`
+    /// 019/035: sends one validated `hint_device_timing` — either the
+    /// monotonic pair from `HintPhaseTimingRecorder` or the `receiveToRenderMs`
     /// frame from `HintRenderTimingRecorder`. A broken socket is silent.
     @discardableResult
     func sendHintDeviceTiming(_ payload: [String: Any]) -> Bool {
@@ -781,6 +786,9 @@ final class CallHintStream: NSObject {
     }
 
     private func handle(text: String) {
+        // 035: monotonic receive moment, taken in the socket callback before
+        // the main-queue hop (never `Date()`).
+        let receivedMonoMs = monoNowMs()
         guard let event = CallHintStream.decode(text) else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
@@ -807,6 +815,7 @@ final class CallHintStream: NSObject {
             if case .suggestion = event {
                 self.lastSuggestionOrigin = origin
                 self.lastSuggestionVerdict = verdict
+                self.lastSuggestionReceivedMonoMs = receivedMonoMs
             }
             self.delegate?.callHintStream(self, didReceive: event)
             // ACK means delegate update completed, not proof of physical display.

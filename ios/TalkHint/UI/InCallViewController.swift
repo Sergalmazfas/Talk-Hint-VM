@@ -1018,21 +1018,23 @@ final class InCallViewController: UIViewController {
     /// revision's text has been committed (i.e. handed to the render server),
     /// on the phone monotonic clock. Only the still-current, not superseded
     /// revision that is really visible is marked — never ACK/WebSocket time.
-    private func scheduleSharedRenderMark(for origin: HintFrameOrigin) {
+    private func scheduleSharedRenderMark(for origin: HintFrameOrigin, receivedMonoMs: Int64?) {
         CATransaction.setCompletionBlock { [weak self] in
             guard let self, let current = self.sharedHintOrigin, !self.sharedHintSuperseded,
                   current.hintId == origin.hintId, current.hintRevision == origin.hintRevision,
                   self.isSharedCardVisible() else { return }
             let now = self.hintTimingRecorder.clock.nowMs()
-            let renderedAtMs = self.hintRenderTimingRecorder.nowMs()
+            let renderedMonoMs = self.hintRenderTimingRecorder.nowMs()
             self.onHintRendered?(origin, now)
             let phases = HintVisiblePhase.proven(by: origin)
             let payloads = self.hintTimingRecorder.cardRendered(
                 origin: origin, phases: phases, cardVisibleMonoMs: now)
             for payload in payloads { self.stream.sendHintDeviceTiming(payload) }
-            // 034: real on-screen render moment → server (fire-and-forget).
+            // 035: monotonic receive → real on-screen render duration → server
+            // (fire-and-forget, never shown in the UI).
             for payload in self.hintRenderTimingRecorder.cardRendered(
-                origin: origin, phases: phases, renderedAtMs: renderedAtMs) {
+                origin: origin, phases: phases, receivedMonoMs: receivedMonoMs,
+                renderedMonoMs: renderedMonoMs) {
                 self.stream.sendHintDeviceTiming(payload)
             }
         }
@@ -1159,7 +1161,7 @@ extension InCallViewController: CallHintStreamDelegate {
                 sharedHintOrigin = origin
                 sharedHintSuperseded = false
                 showSuggestion(en: en, translation: translation, options: options, inPlace: inPlace)
-                scheduleSharedRenderMark(for: origin)
+                scheduleSharedRenderMark(for: origin, receivedMonoMs: stream.lastSuggestionReceivedMonoMs)
                 return
             }
             sharedHintOrigin = nil
