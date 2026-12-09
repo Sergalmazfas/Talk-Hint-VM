@@ -9,7 +9,7 @@
 
 Решение владельца: без изменений KatHint (мозг/промпт/модель), без изменений БД, Publish владельца.
 - `server/hintUsage.ts`: 3 статуса — дословно (`verbatim`), по смыслу (`semantic`, с раскрытием веток `[A / B]`, произнесённых цифр, стеммингом и защитой от инверсии полярности на fill-in пропусках), не использована (`unused`) + подсчёт `[скобок]` (`computeHintBrackets`). Пересчёт живого звонка `b6835902`: было 6/12 (50%), стало 8/12 (67%: дословно 3, по смыслу 5, не использована 4); скобки 7/12 (8 пропусков).
-- `server/liveHint/policy.ts` / `runtime.ts` + `tasks/ios/034.md`: без смешения часов — iPhone шлёт монотонный `receiveToRenderMs` (получение `suggestion` → отрисовка, без `Date()`/`renderedAtMs`), сервер складывает `(card_sent − EndOfTurn)` + половину ACK + `receiveToRenderMs`, записывая все 3 части отдельно и итог.
+- `server/liveHint/policy.ts` / `runtime.ts` + `tasks/ios/035.md` (заменяет 034 `2edb3e61`, выполненный Mac по старому `renderedAtMs`): без смешения часов — iPhone шлёт монотонный `receiveToRenderMs` (получение `suggestion` → отрисовка, `CACurrentMediaTime`/`DispatchTime`, без `Date()`/`renderedAtMs`), сервер складывает `(card_sent − EndOfTurn)` + половину ACK + `receiveToRenderMs`, записывая все 3 части отдельно и итог.
 - `server/callLab/hintSummary.ts`: все три метрики выведены отдельными строками в письме-разборе (`До экрана iPhone: p50/p95 (сервер + доставка + отрисовка; замеров K)`) и сохраняются в `calls.metadata`.
 
 <a id="d-2026-12-08-kathint-fallback-flag"></a>
