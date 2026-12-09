@@ -28,4 +28,4 @@
 - Сроки хранения расшифровок и записей (предложение — 90 дней).
 
 ## Источники
-legal/twilio-sms/requirements.md, current-state.md, checklist.md; legal/twilio-sms/talkhint-client-readiness.md (№7, №8).
+legal/twilio-sms/requirements.md, current-state.md, checklist.md; legal/twilio-sms/talkhint-client-readiness.md (№7, №8); рабочие документы и сравнение с конкурентами — [legal/docs/](docs/).
