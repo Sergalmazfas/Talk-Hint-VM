@@ -156,25 +156,38 @@ export async function recordHintDeviceTiming(owner: string | undefined, raw: unk
   if (!binding || binding.owner !== owner || binding.provider !== x.provider) return false;
 
   let record: Record<string, unknown>;
-  if ("renderedAtMs" in x) {
+  if ("receiveToRenderMs" in x) {
     if (!(binding.session instanceof SharedHintSession)) return false;
-    const sentEv = binding.session.events.find(e => e.stage === "card_sent" && e.attemptId === x.hintId);
-    if (!sentEv) return false;
+    const cardEvents = binding.session.events.filter(e => e.stage === "card_sent" && e.attemptId === x.hintId);
+    const sentEv = x.visiblePhase === "final"
+      ? (cardEvents.filter(e => e.phase === "final").at(-1) ?? cardEvents.at(-1))
+      : cardEvents[0];
+    if (!sentEv || typeof sentEv.at !== "number") return false;
     const turnIdx = sentEv.sourceTurnIndex;
     const eotEv = binding.session.events.filter(e => e.stage === "flux" && e.turnIndex === turnIdx && e.event === "EndOfTurn").at(-1)
       ?? binding.session.events.filter(e => e.stage === "flux" && e.turnIndex === turnIdx && e.event === "EagerEndOfTurn").at(-1)
       ?? binding.session.events.find(e => e.stage === "request_started" && e.attemptId === x.hintId);
     const speechEndAtMs = typeof eotEv?.at === "number" ? eotEv.at : null;
     if (speechEndAtMs === null) return false;
-    const latencyMs = Math.round(x.renderedAtMs - speechEndAtMs);
+    const serverMs = Math.round(sentEv.at - speechEndAtMs);
+    // Half of round-trip delivery time from ACK of the same hintId / utteranceId (all on server clock)
+    const firstSent = cardEvents[0];
+    const ackAt = typeof firstSent?.ackedAt === "number" ? firstSent.ackedAt
+      : binding.session.events.find(e => e.stage === "card_ack" &&
+          (e.hintId === x.hintId || (firstSent?.utteranceId != null && e.utteranceId === firstSent.utteranceId)))?.at;
+    const rttMs = typeof ackAt === "number" && typeof firstSent?.at === "number" ? ackAt - firstSent.at : null;
+    const deliveryHalfMs = rttMs !== null && rttMs >= 0 && rttMs <= 30_000 ? Math.round(rttMs / 2) : null;
+    const receiveToRenderMs = Math.round(x.receiveToRenderMs);
+    const latencyMs = serverMs + (deliveryHalfMs ?? 0) + receiveToRenderMs;
     if (Math.abs(latencyMs) > 60_000) return false;
     record = {
       ...x,
       utteranceId: x.utteranceId ?? sentEv.utteranceId,
-      speechEndAtMs,
-      serverReceivedAtMs: Date.now(),
+      serverMs,
+      deliveryHalfMs,
+      receiveToRenderMs,
       latencyMs,
-      basis: "server_eot_to_iphone_render_ms",
+      basis: "server_plus_half_ack_plus_phone_render_ms",
     };
   } else {
     if ("contractVersion" in x) {

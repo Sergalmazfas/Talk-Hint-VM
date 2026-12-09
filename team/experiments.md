@@ -8,9 +8,9 @@
 
 - **Что поменяли (KatHint мозг/промпт/модель не трогали; без изменений БД; без Publish):**
   - `server/hintUsage.ts`: счётчик «использовано» разделён на 3 статуса — **дословно** (`verbatim`), **по смыслу** (`semantic` — ключевые факты/намерение, выбор ветки `[A / B]`, добавки владельца, стемминг, произнесённые цифры и защита от ложного срабатывания при отрицании fill-in подсказки) и **не использована** (`unused`). Добавлен подсчёт пропусков в `[квадратных скобках]` (`countBracketGaps`, `computeHintBrackets`: число подсказок со скобками и всего пропусков).
-  - `server/liveHint/policy.ts`, `server/liveHint/runtime.ts`: добавлен приём кадра `hint_device_timing` с `renderedAtMs` после отрисовки на iPhone (`renderDeviceTiming`, `basis: "server_eot_to_iphone_render_ms"`), сервер считает «конец фразы собеседника (`EndOfTurn`) → показ на экране» (`latencyMs`, p50/p95). В `calls.metadata` сохраняются `hintUsage` (3 статуса), `hintBrackets` и `hintDeviceTiming`.
-  - `server/callLab/hintSummary.ts`: все три метрики выводятся отдельными строками в разборе звонка (письме владельцу) в рамках лимита ≤10 строк.
-  - Создано задание для Mac `tasks/ios/034.md` (только отправка `renderedAtMs` + `hintId` после реальной отрисовки карточки, без изменений интерфейса).
+  - `server/liveHint/policy.ts`, `server/liveHint/runtime.ts`: добавлен приём кадра `hint_device_timing` с монотонным `receiveToRenderMs` (получение кадра → отрисовка на iPhone, без смешения часов и без `Date()`/`renderedAtMs`); сервер складывает `(card_sent − EndOfTurn)` + половину ACK + `receiveToRenderMs`, записывая все три части отдельно и итог (`basis: "server_plus_half_ack_plus_phone_render_ms"`). В `calls.metadata` сохраняются `hintUsage` (3 статуса), `hintBrackets` и `hintDeviceTiming`.
+  - `server/callLab/hintSummary.ts`: все три метрики выводятся отдельными строками в разборе звонка (письме владельцу) в рамках лимита ≤10 строк; строка экрана — `До экрана iPhone: p50/p95 (сервер + доставка + отрисовка; замеров K).`.
+  - Обновлено задание для Mac `tasks/ios/034.md` (только отправка монотонного `receiveToRenderMs` + `hintId` после реальной отрисовки карточки, без изменений интерфейса).
 - **Пересчёт живого звонка KatHint `b6835902` (было 6/12 = 50%):**
   - Стало: **8 из 12 (67%)** — **дословно 3**, **по смыслу 5**, **не использована 4** (исправлены ложное `partial` на #9 «I didn't see any ZIP code» и ложные `ignored` на #6 «without changes» и #11 «now it's working»).
   - Скобки: **7 из 12 подсказок со скобками** (всего **8 пропусков** в `[...]`).

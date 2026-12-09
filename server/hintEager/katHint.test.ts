@@ -235,7 +235,7 @@ describe("KatHint integration in SharedHintSession", () => {
     expect(brackets.hintsWithBrackets).toBe(3);
     expect(brackets.totalBracketGaps).toBe(4);
 
-    // renderDeviceTiming schema accepts iOS 034 payload with renderedAtMs
+    // renderDeviceTiming schema accepts iOS 034 payload with monotonic receiveToRenderMs (no Date()/renderedAtMs)
     const hintUuid = "11111111-1111-4111-8111-111111111111";
     const parsed = renderDeviceTiming.parse({
       callSid: "CA" + "d".repeat(32),
@@ -243,11 +243,15 @@ describe("KatHint integration in SharedHintSession", () => {
       contractVersion: 2,
       hintId: hintUuid,
       visiblePhase: "first_words",
-      renderedAtMs: 1796782076500,
+      receiveToRenderMs: 24,
     });
-    expect(parsed.renderedAtMs).toBe(1796782076500);
+    expect(parsed.receiveToRenderMs).toBe(24);
+    expect(renderDeviceTiming.safeParse({
+      callSid: "CA" + "d".repeat(32), provider: "katHint", contractVersion: 2,
+      hintId: hintUuid, visiblePhase: "first_words", renderedAtMs: 1796782076500,
+    }).success).toBe(false);
 
-    // Summary renders all 3 dedicated lines including iPhone render p50/p95
+    // Summary renders all 3 dedicated lines including iPhone render p50/p95 (server + delivery + render)
     const facts = hintCallFacts({
       call_sid: "CA" + "d".repeat(32),
       environment: "production",
@@ -261,8 +265,8 @@ describe("KatHint integration in SharedHintSession", () => {
         hintDeviceTiming: {
           measurements: [
             { callSid: "CA" + "d".repeat(32), provider: "katHint", contractVersion: 2, hintId: hintUuid,
-              visiblePhase: "first_words", renderedAtMs: 1796782076500, speechEndAtMs: 1796782075600,
-              latencyMs: 900, basis: "server_eot_to_iphone_render_ms" },
+              visiblePhase: "first_words", serverMs: 820, deliveryHalfMs: 56, receiveToRenderMs: 24,
+              latencyMs: 900, basis: "server_plus_half_ack_plus_phone_render_ms" },
           ],
         },
         liveHint: {
@@ -279,7 +283,7 @@ describe("KatHint integration in SharedHintSession", () => {
     });
     const rendered = renderHintSummary({ call_id: facts.callId, environment: "production", hint_call_facts: facts });
     expect(rendered.body).toContain("Использовано: дословно 1, по смыслу 2, не использована 1");
-    expect(rendered.body).toContain("Время до экрана iPhone (конец фразы → показ): p50 0.90с, p95 0.90с (замеров 1).");
+    expect(rendered.body).toContain("До экрана iPhone: p50 0.90с, p95 0.90с (сервер + доставка + отрисовка; замеров 1).");
     expect(rendered.body).toContain("Скобки: подсказок со скобками 3 из 4 (всего пропусков в [...] — 4).");
   });
 });

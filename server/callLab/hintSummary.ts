@@ -41,7 +41,7 @@ export function hintCallFacts(call: any) {
     const monoOk = typeof x.clockId === "string" && x.clockId.length > 0 &&
       num(x.speechEndMonoMs) !== null && num(x.cardVisibleMonoMs) !== null &&
       Math.abs(x.cardVisibleMonoMs - x.speechEndMonoMs) <= 60_000;
-    const renderOk = x.basis === "server_eot_to_iphone_render_ms" &&
+    const renderOk = x.basis === "server_plus_half_ack_plus_phone_render_ms" &&
       typeof x.latencyMs === "number" && Number.isFinite(x.latencyMs) && Math.abs(x.latencyMs) <= 60_000;
     return monoOk || renderOk;
   });
@@ -49,7 +49,7 @@ export function hintCallFacts(call: any) {
   for (const x of measures) {
     const id = String(x.hintId ?? x.utteranceId);
     if (shared && (!cardIds.has(id) || x.visiblePhase !== "first_words")) continue;
-    const delta = x.basis === "server_eot_to_iphone_render_ms" ? x.latencyMs : x.cardVisibleMonoMs - x.speechEndMonoMs;
+    const delta = x.basis === "server_plus_half_ack_plus_phone_render_ms" ? x.latencyMs : x.cardVisibleMonoMs - x.speechEndMonoMs;
     if (!first.has(id)) first.set(id, delta);
   }
   const ui = array(m.hintUiVisibility?.events).filter(x => x.kind === "hint" && x.utteranceId != null);
@@ -182,7 +182,7 @@ export function renderHintSummary(report: any, privateReportUrl?: string) {
     `Звонок: ${line(s.target)}, ${s.date ?? "дата неизвестна"}, ${s.durationMs === null ? "длительность неизвестна" : (s.durationMs / 60000).toFixed(1) + "мин"}, подсказчик ${s.provider}${s.fallback ? " → прежний DeepHint" : ""}.`,
     ...(katHintLine ? [katHintLine] : []),
     usageBreakdown,
-    `Время до экрана iPhone (конец фразы → показ): p50 ${seconds(s.p50)}, p95 ${seconds(s.p95)} (замеров ${s.latencySamples.length}).`,
+    `До экрана iPhone: p50 ${seconds(s.p50)}, p95 ${seconds(s.p95)} (сервер + доставка + отрисовка; замеров ${s.latencySamples.length}).`,
     bracketsLine,
     `Неиспользованные: ${n(s.unused)} — опоздала ${s.reasons.late}, не по теме ${s.reasons.off_topic}, длинная ${s.reasons.long}, неверный факт ${s.reasons.wrong_fact}, неясно ${s.unused === null ? "неясно" : s.reasons.unclear}.`,
     `Цель звонка: ${s.goal} — ${s.goalDetail}.`,
