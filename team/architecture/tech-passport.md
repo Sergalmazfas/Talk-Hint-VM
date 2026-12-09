@@ -32,3 +32,27 @@
 | DeepHint | `deepHint` | `gpt-5.6-terra` (`reasoning_effort: "none"`) | `fullConversation.slice(-24)` + план, ≤6 слов EN + RU | По умолчанию |
 | RealHint | `liveHint` | `gpt-realtime-2.1` (`text`, `reasoning: "minimal"`) | `fullConversation.slice(-24)` + план, ≤6 слов EN + RU | Доступен |
 | **KatHint** | `katHint` | `gpt-6-sol` (`/v1/responses`, `reasoning: "low"`, `max_output_tokens: 350`, stream, `prompt_cache_key`) | Вся карточка с коридором + весь разговор `Guest`/`Owner` (без `slice(-24)`), EN до ~15 слов (предел 20) + RU + опциональный `alt`; старт на раннем конце фразы Flux (`SharedHintSession`), учёт в общем `voiceMonthly` без блокировок. **KatHint: fallback на DeepHint выключен для опыта** (`KATHINT_FALLBACK_ENABLED=false` по умолчанию, код сохранён, включается одной настройкой); при сбое — пометка «KatHint: сбой», счётчик/причины в `calls.metadata.katHint` и отдельная строка в разборе звонка | **Опыт** (Dev, `tasks/ios/033.md`) |
+
+---
+
+## Переводчик (Translator)
+
+### Контуры и настройки
+- **PSTN-переводчик (звонок RU↔EN, `server/translation/twilioBridge.ts`, `server/routes.ts:1500–1565`):** изолированный двуногий мост Twilio Media Streams (`wss://<host>/translator-twilio-stream`), не пересекается с Deepgram и Hint.
+- **Автономный iOS-канал (`server/translation/iosTranslator.ts`):** фиксированный RU↔EN поток PCM16 24 кГц (`gpt-realtime`), без выбора модели со стороны клиента.
+- **Выбор голоса в настройках iOS (`ios/TalkHint/UI/SettingsViewController.swift`, `SessionStore.swift`):**
+  - `translatorVoice`: мужской / женский голос модели OpenAI (`cedar` / `marin`) — влияет на голос модели (для собеседника в режиме озвучки; в режиме клона нога владельца всегда идёт только через клон).
+  - `voiceProvider` (`TranslatorProvider`): **ElevenLabs** (по умолчанию) или **Cartesia**. Отдельной кнопки «голос модели вместо клона» в PSTN-переводчике нет: `server/routes.ts:1513–1527` жёстко требует готовый клон владельца (fail-closed без тихого fallback).
+
+### Модель перевода и синтез клона (production)
+- **Модель перевода:** `gpt-realtime` (`TRANSLATOR_SPIKE_MODEL || "gpt-realtime"`, `openaiRealtimeTranslator.ts:19`, `twilioBridge.ts:13`), `server_vad` (`threshold: 0.5`, `prefix_padding_ms: 300`, `silence_duration_ms: 500`), транскрипция входа `gpt-4o-mini-transcribe` (`openaiRealtimeTranslator.ts:282–288`). Адаптер `gpt-realtime-translate` (`openaiRealtimeTranslateAdapter.ts`) существует только в dev-стенде `/translator-spike`, в production не подключён.
+- **Нога владельца (RU→EN, свой голос):** `gpt-realtime` запускается в `outputMode: "text"` (`twilioBridge.ts:405–406`). После полного завершения ответа (`turn_completed` + `translated_transcript_done`, `twilioBridge.ts:511–552`) весь готовый английский текст ставится в `cloneQueue` и синтезируется **целым буфером** (не потоком, лимит 720 КБ = 15 с PCM 24 кГц, `cloneSpeech.ts:7, 108–125, 191–206`):
+  - **ElevenLabs (`cloneSpeech.ts:81–93`):** `/stream?output_format=pcm_24000`, `model_id: "eleven_multilingual_v2"`, затем полная буферизация ответа до `Buffer.concat`.
+  - **Cartesia (`cloneSpeech.ts:160–175`):** `POST /tts/bytes`, `model_id: "sonic-3.6"`, `locale: "en"`, `pcm_s16le` 24 кГц, полная буферизация.
+- **Клоны владельца (БД):** ElevenLabs (создан в Dev 26.09.2026 из записи 29.9 с, прилинкован в prod 26.09.2026) и Cartesia (создан в Dev 26.09.2026 из записи 21.1 с, прилинкован в prod 26.09.2026); в production `duration_ms = 0` из-за `link-existing`, метрики качества исходных записей (SNR/частота) в БД не хранятся.
+
+### Путь звука и известные узкие места
+1. **Телефон → модель (`mulawToPcm24`, `twilioBridge.ts:172–176`):** μ-law 8 кГц → PCM16 24 кГц 3-кратным повторением сэмпла (zero-order hold, без фильтра).
+2. **Модель → клон (`twilioBridge.ts:511–552`, `cloneSpeech.ts:108–125, 191–206`):** ожидание полного конца перевода (`turn_completed`), затем синхронная буферизация всего аудиофайла от ElevenLabs (`eleven_multilingual_v2`) / Cartesia (`sonic-3.6`), затем порционная отправка пакетами по 20 мс (`delay(20)` + `waitForCloneMark`, `twilioBridge.ts:254–287`).
+3. **Клон → линия (`pcm24ToMulaw`, `twilioBridge.ts:307–316`):** даунсемплинг 24→8 кГц **выборкой каждого 3-го отсчёта (`i * 6`) без low-pass антиалиасингового фильтра** — частоты 4–12 кГц заворачиваются в 0–4 кГц (эффект «плёнки» / металлического призвука).
+
