@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-cartesia-streaming-ws"></a>
+
+## 09.12.2026 — Переводчик (только Cartesia): потоковый WebSocket по `translated_transcript_delta`
+
+Гипотеза и решение владельца: переводчик со своим голосом начинает говорить, пока перевод ещё дописывается; цель p50 ≤ 1.0 с от конца речи до 1-го звука в линии. ElevenLabs, `gpt-realtime`, VAD, БД и production не трогались; Publish владельца.
+- `server/translation/cartesiaStream.ts` + `twilioBridge.ts`: Cartesia переведена на постоянный WebSocket (`sonic-3.6`, `pcm_mulaw 8000`, `context_id` + `continue: true/false`, `cancel: true`); дельты подаются по границам слов с проверкой `isSafeEnglishDelta` на каждом куске; чанки уходят в Twilio по 160 байт (20 мс) сразу без `Buffer.concat` всей фразы; следующая фраза синтезируется до `mark` предыдущей при строго последовательном воспроизведении.
+- В `calls.metadata.translatorCloneTiming` и `hintSummary.ts` добавлена 4-точечная цепочка `конец речи → 1-й текст → 1-й байт → 1-й пакет в Twilio` (p50/p95).
+- Проверка в Dev (`tsc` PASS, 64/64 PASS; 3 коротких + 1 длинная из 3 предложений через `gpt-realtime` + клон владельца): от `speech_stopped` до 1-го пакета в Twilio ДО p50 0.96 с / p95 1.75 с → ПОСЛЕ p50 **0.51 с** / p95 **0.53 с** (длинная 1.75 → 0.53 с, −70%).
+
 <a id="d-2026-12-09-translator-ulaw-flash"></a>
 
 ## 09.12.2026 — Переводчик со своим голосом: прямой μ-law 8 кГц (`ulaw_8000`), `eleven_flash_v2_5` и замеры клона

@@ -1,3 +1,7 @@
+# 09.12.2026 — Переводчик (только Cartesia): потоковый WebSocket по дельтам (Dev)
+
+Внедрён потоковый WebSocket для Cartesia (`server/translation/cartesiaStream.ts`, `twilioBridge.ts`): `translated_transcript_delta` уходят по границам слов с `continue: true` и проверкой `isSafeEnglishDelta` на каждом куске, звук `pcm_mulaw 8000` сразу подаётся в Twilio по 160 байт (20 мс) без `Buffer.concat`, следующая фраза синтезируется до `mark` предыдущей без наложения. В `calls.metadata` и `hintSummary.ts` добавлены 4-точечные замеры p50/p95 от конца речи владельца. Живой Dev-прогон (3 короткие + 1 длинная): p50 **0.51 с** / p95 **0.53 с** (цель ≤ 1.0 с выполнена). ElevenLabs, `gpt-realtime`, VAD, БД и production не трогались.
+
 # 09.12.2026 — Переводчик со своим голосом: прямой μ-law 8 кГц, `eleven_flash_v2_5` и замеры клона (Dev)
 
 Переводчик со своим голосом переведён на прямой формат линии 8 кГц μ-law от ElevenLabs (`ulaw_8000`, `eleven_flash_v2_5`, запасная `eleven_multilingual_v2` через `TRANSLATOR_ELEVENLABS_MODEL`) и Cartesia (`pcm_mulaw 8000`), без `pcm24ToMulaw` для клона. Добавлены замеры `translatorCloneTiming` (конец перевода → 1-й байт → 1-й пакет в Twilio) в `calls.metadata` и строка p50/p95 в разборе звонка. Проверено в Dev (`tsc` PASS, 62/62 PASS) + 12 живых образцов До/После в `generated-artifacts/translator-voice-samples/`.

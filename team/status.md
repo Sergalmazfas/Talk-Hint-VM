@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — Cartesia потоковый WebSocket в Переводчике (Dev)
+
+- Реализован потоковый WebSocket Cartesia (`cartesiaStream.ts` + `twilioBridge.ts`): подача `translated_transcript_delta` с `continue: true`, проверка `isSafeEnglishDelta` на каждом куске, немедленная отправка 160-байтовых (20 мс) пакетов в Twilio без `Buffer.concat`, параллельный синтез следующей фразы до `mark`, 4-точечный замер p50/p95.
+- Проверка в Dev: `tsc` PASS, 64/64 PASS; живой прогон 4 фраз через `gpt-realtime` + Cartesia: от `speech_stopped` до 1-го пакета в Twilio p50 **0.51 с** / p95 **0.53 с** (длинная 1.75 → 0.53 с), 8 образцов в `generated-artifacts/cartesia-streaming-samples/` (не в Git). ElevenLabs, `gpt-realtime`, VAD, БД и production не трогались.
+
 ## 09.12.2026 — Переводчик со своим голосом: прямой μ-law 8 кГц + `eleven_flash_v2_5` + замеры (Dev)
 
 - ElevenLabs (`ulaw_8000`, `eleven_flash_v2_5` по умолчанию + env `TRANSLATOR_ELEVENLABS_MODEL`) и Cartesia (`pcm_mulaw` 8000) отдают формат линии напрямую; `pcm24ToMulaw` для клона отключён. Замеры `translatorCloneTiming` пишутся в `calls.metadata` и в разбор звонка.

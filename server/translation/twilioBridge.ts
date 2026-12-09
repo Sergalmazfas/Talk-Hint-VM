@@ -9,6 +9,12 @@ import {
   resolveTranslatorElevenLabsModel,
   type TranslatorCloneProvider,
 } from "./cloneSpeech";
+import {
+  createCartesiaStreamClient,
+  isSafeEnglishDelta,
+  type CartesiaStreamClient,
+  type CartesiaStreamFactory,
+} from "./cartesiaStream";
 
 const RATE = 24_000;
 const MODEL = process.env.TRANSLATOR_SPIKE_MODEL || "gpt-realtime";
@@ -72,6 +78,43 @@ type RegisteredTranslatorCall = TranslatorCall & {
 };
 const calls = new Map<string, RegisteredTranslatorCall>();
 type ActiveLeg = { ws: WebSocket; streamSid: string; session?: RealtimeTranslationSession };
+type CartesiaStreamTurn = {
+  responseId: string;
+  sourceItemId: string;
+  speechStoppedAtMs: number | null;
+  firstDeltaAtMs: number | null;
+  firstByteAtMs: number | null;
+  firstTwilioPacketAtMs: number | null;
+  translationDoneAtMs: number | null;
+  pendingWord: string;
+  sentAnyText: boolean;
+  textDone: boolean;
+  audioDone: boolean;
+  cancelled: boolean;
+  playbackStarted: boolean;
+  audioChunks: Buffer[];
+  totalAudioBytes: number;
+  error?: Error;
+  notify?: () => void;
+};
+type CloneTimingEntry = {
+  provider: TranslatorCloneProvider;
+  model: string;
+  format: "ulaw_8000";
+  streaming?: boolean;
+  responseId: string;
+  speechStoppedAtMs?: number | null;
+  firstDeltaAtMs?: number | null;
+  firstByteAtMs?: number | null;
+  firstTwilioPacketAtMs?: number | null;
+  translationDoneAtMs: number | null;
+  speechToFirstDeltaMs?: number | null;
+  speechToFirstByteMs?: number | null;
+  speechToFirstPacketMs?: number | null;
+  firstByteMs: number | null;
+  firstTwilioPacketMs: number;
+  audioBytes: number;
+};
 type BridgeState = {
   legs: Map<TranslatorLeg, ActiveLeg>;
   turns: Array<TranslationTurnMetrics & { leg: TranslatorLeg }>;
@@ -87,17 +130,9 @@ type BridgeState = {
   translationPlaybackTokenByLeg: Map<TranslatorLeg, string>;
   guestOriginal: { speaking: boolean; preRoll: string[]; playbackToken?: string };
   playbackSequence: number;
+  ownerLastSpeechStoppedAtMs?: number;
   cloneQueue: Array<{ responseId: string; sourceItemId: string; text: string; translationDoneAtMs: number }>;
-  cloneTimings: Array<{
-    provider: TranslatorCloneProvider;
-    model: string;
-    format: "ulaw_8000";
-    responseId: string;
-    translationDoneAtMs: number;
-    firstByteMs: number | null;
-    firstTwilioPacketMs: number;
-    audioBytes: number;
-  }>;
+  cloneTimings: CloneTimingEntry[];
   cloneSynthesisActive: boolean;
   cloneCurrentResponseId?: string;
   cloneTextByResponse: Map<string, string>;
@@ -106,12 +141,19 @@ type BridgeState = {
   clonePlaybackStarted: boolean;
   cloneMarkWaiters: Map<string, () => void>;
   cloneAbortController?: AbortController;
+  cartesiaClient?: CartesiaStreamClient;
+  cartesiaTurnsByResponse: Map<string, CartesiaStreamTurn>;
+  cartesiaPlaybackQueue: CartesiaStreamTurn[];
+  cartesiaPlaybackActive: boolean;
+  cartesiaActivePlaybackTurn?: CartesiaStreamTurn;
+  cartesiaPlaybackAbortController?: AbortController;
 };
 const activeCalls = new Map<string, BridgeState>();
 const terminationHandlers = new Map<string, (failed: boolean, reason?: string) => void>();
 const feedSubscribers = new Map<string, Set<WebSocket>>();
 let cloneSynthesizer = synthesizeCloneSpeech;
 let cartesiaCloneSynthesizer = synthesizeCartesiaCloneSpeech;
+let cartesiaStreamFactory: CartesiaStreamFactory = () => createCartesiaStreamClient();
 export function configureTranslatorCloneSynthesizer(
   synthesizer: typeof synthesizeCloneSpeech | undefined,
 ) {
@@ -121,6 +163,11 @@ export function configureTranslatorCartesiaCloneSynthesizer(
   synthesizer: typeof synthesizeCartesiaCloneSpeech | undefined,
 ) {
   cartesiaCloneSynthesizer = synthesizer || synthesizeCartesiaCloneSpeech;
+}
+export function configureTranslatorCartesiaStreamFactory(
+  factory: CartesiaStreamFactory | undefined,
+) {
+  cartesiaStreamFactory = factory || (() => createCartesiaStreamClient());
 }
 export function subscribeTranslatorFeed(userId: string, ws: WebSocket) {
   const set = feedSubscribers.get(userId) || new Set<WebSocket>();
@@ -327,6 +374,202 @@ async function drainCloneQueue(call: RegisteredTranslatorCall, state: BridgeStat
   }
 }
 
+function waitForCartesiaAudio(turn: CartesiaStreamTurn, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (turn.audioChunks.length > 0 || turn.audioDone || turn.cancelled || turn.error) return resolve();
+    if (signal.aborted) return reject(new Error("Clone playback aborted"));
+    const onAbort = () => {
+      turn.notify = undefined;
+      reject(new Error("Clone playback aborted"));
+    };
+    turn.notify = () => {
+      signal.removeEventListener("abort", onAbort);
+      turn.notify = undefined;
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function flushCartesiaWordBoundary(turn: CartesiaStreamTurn, client: CartesiaStreamClient) {
+  if (turn.textDone || turn.cancelled || !turn.pendingWord) return;
+  let splitIdx = -1;
+  for (let i = turn.pendingWord.length - 1; i >= 0; i--) {
+    const ch = turn.pendingWord[i];
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "." || ch === "," || ch === "!" || ch === "?" || ch === ";" || ch === ":") {
+      splitIdx = i;
+      break;
+    }
+  }
+  if (splitIdx >= 0) {
+    const ready = turn.pendingWord.slice(0, splitIdx + 1);
+    if (ready.trim().length > 0) {
+      turn.pendingWord = turn.pendingWord.slice(splitIdx + 1);
+      turn.sentAnyText = true;
+      client.sendDelta(turn.responseId, ready, true);
+    }
+  } else if (turn.pendingWord.length >= 24) {
+    const ready = turn.pendingWord;
+    turn.pendingWord = "";
+    turn.sentAnyText = true;
+    client.sendDelta(turn.responseId, ready, true);
+  }
+}
+
+function finishCartesiaTurnText(turn: CartesiaStreamTurn, client: CartesiaStreamClient) {
+  if (turn.textDone || turn.cancelled) return;
+  turn.textDone = true;
+  turn.translationDoneAtMs = Date.now();
+  const tail = turn.pendingWord;
+  turn.pendingWord = "";
+  if (tail.trim().length > 0) turn.sentAnyText = true;
+  client.sendDelta(turn.responseId, tail, false);
+}
+
+/**
+ * Streams Cartesia 8 kHz μ-law chunks directly to Twilio at a 20 ms (160-byte)
+ * pace without ever concatenating the full utterance buffer. Next turns can
+ * already be synthesizing on their own context_id while the current turn waits
+ * for its Twilio playback mark; playback remains strictly serialized.
+ */
+async function drainCartesiaPlaybackQueue(call: RegisteredTranslatorCall, state: BridgeState) {
+  if (state.cartesiaPlaybackActive || state.finalized || state.failed) return;
+  const owner = state.legs.get("owner"), guest = state.legs.get("guest");
+  if (!owner || !guest || owner.ws.readyState !== owner.ws.OPEN || guest.ws.readyState !== guest.ws.OPEN) return;
+  state.cartesiaPlaybackActive = true;
+  try {
+    while (state.cartesiaPlaybackQueue.length && !state.finalized && !state.failed &&
+      activeCalls.get(call.id) === state) {
+      const turn = state.cartesiaPlaybackQueue.shift()!;
+      if (turn.cancelled) continue;
+      state.cartesiaActivePlaybackTurn = turn;
+      const controller = new AbortController();
+      state.cartesiaPlaybackAbortController = controller;
+      const token = `translation-owner-${++state.playbackSequence}`;
+      let remainder = Buffer.alloc(0);
+      let timingEntry: CloneTimingEntry | undefined;
+
+      const sendFrame = async (frame: Buffer) => {
+        if (controller.signal.aborted || turn.cancelled || state.finalized || state.failed ||
+          activeCalls.get(call.id) !== state) return;
+        await waitForWritable([guest, owner], controller.signal);
+        if (controller.signal.aborted || turn.cancelled || state.finalized || state.failed) return;
+        const payload = frame.toString("base64");
+        if (!turn.playbackStarted) {
+          state.ownerPlaybackTokens.add(token);
+          turn.playbackStarted = true;
+          const firstPacketAtMs = Date.now();
+          turn.firstTwilioPacketAtMs = firstPacketAtMs;
+          const refBase = turn.speechStoppedAtMs ?? turn.firstDeltaAtMs ?? firstPacketAtMs;
+          timingEntry = {
+            provider: "cartesia",
+            model: "sonic-3.6",
+            format: "ulaw_8000",
+            streaming: true,
+            responseId: turn.responseId,
+            speechStoppedAtMs: turn.speechStoppedAtMs,
+            firstDeltaAtMs: turn.firstDeltaAtMs,
+            firstByteAtMs: turn.firstByteAtMs,
+            firstTwilioPacketAtMs: firstPacketAtMs,
+            translationDoneAtMs: turn.translationDoneAtMs,
+            speechToFirstDeltaMs: turn.speechStoppedAtMs !== null && turn.firstDeltaAtMs !== null
+              ? Math.max(0, turn.firstDeltaAtMs - turn.speechStoppedAtMs) : null,
+            speechToFirstByteMs: turn.speechStoppedAtMs !== null && turn.firstByteAtMs !== null
+              ? Math.max(0, turn.firstByteAtMs - turn.speechStoppedAtMs) : null,
+            speechToFirstPacketMs: turn.speechStoppedAtMs !== null
+              ? Math.max(0, firstPacketAtMs - turn.speechStoppedAtMs) : null,
+            firstByteMs: turn.firstByteAtMs !== null ? Math.max(0, turn.firstByteAtMs - refBase) : null,
+            firstTwilioPacketMs: Math.max(0, firstPacketAtMs - refBase),
+            audioBytes: 0,
+          };
+          state.cloneTimings.push(timingEntry);
+          if (state.cloneTimings.length > 200) state.cloneTimings.shift();
+        }
+        for (const target of [guest, owner]) {
+          if (target.ws.readyState === target.ws.OPEN) {
+            target.ws.send(JSON.stringify({ event: "media", streamSid: target.streamSid, media: { payload } }));
+          }
+        }
+        await delay(20, controller.signal);
+      };
+
+      while (!turn.cancelled && !controller.signal.aborted && !state.finalized && !state.failed &&
+        activeCalls.get(call.id) === state) {
+        if (turn.error) throw turn.error;
+        if (!turn.audioChunks.length) {
+          if (turn.audioDone) break;
+          await waitForCartesiaAudio(turn, controller.signal);
+          continue;
+        }
+        const chunk = turn.audioChunks.shift()!;
+        let offset = 0;
+        if (remainder.length > 0) {
+          const needed = 160 - remainder.length;
+          if (chunk.length >= needed) {
+            const combined = Buffer.allocUnsafe(160);
+            remainder.copy(combined, 0);
+            chunk.copy(combined, remainder.length, 0, needed);
+            remainder = Buffer.alloc(0);
+            offset = needed;
+            await sendFrame(combined);
+          } else {
+            const nextRem = Buffer.allocUnsafe(remainder.length + chunk.length);
+            remainder.copy(nextRem, 0);
+            chunk.copy(nextRem, remainder.length);
+            remainder = nextRem;
+            continue;
+          }
+        }
+        while (offset + 160 <= chunk.length) {
+          if (turn.cancelled || controller.signal.aborted || state.finalized || state.failed) break;
+          await sendFrame(chunk.subarray(offset, offset + 160));
+          offset += 160;
+        }
+        if (offset < chunk.length) {
+          remainder = Buffer.from(chunk.subarray(offset));
+        }
+      }
+
+      if (turn.error) throw turn.error;
+      if (turn.cancelled || controller.signal.aborted || state.finalized || state.failed ||
+        activeCalls.get(call.id) !== state) {
+        state.cartesiaActivePlaybackTurn = undefined;
+        state.cartesiaPlaybackAbortController = undefined;
+        continue;
+      }
+      if (remainder.length > 0) {
+        await sendFrame(remainder);
+        remainder = Buffer.alloc(0);
+      }
+      if (timingEntry) timingEntry.audioBytes = turn.totalAudioBytes;
+      if (!turn.playbackStarted) {
+        throw new Error("Invalid cloned speech audio");
+      }
+      if (owner.ws.readyState === owner.ws.OPEN) {
+        const markAcknowledged = waitForCloneMark(state, token, controller.signal);
+        owner.ws.send(JSON.stringify({ event: "mark", streamSid: owner.streamSid, mark: { name: token } }));
+        await markAcknowledged;
+      }
+      state.cartesiaActivePlaybackTurn = undefined;
+      state.cartesiaPlaybackAbortController = undefined;
+      state.cartesiaTurnsByResponse.delete(turn.responseId);
+    }
+  } catch {
+    const active = state.cartesiaActivePlaybackTurn;
+    const wasCancelled = !!active && active.cancelled && !active.playbackStarted;
+    if (!wasCancelled && !state.finalized && !state.failed && activeCalls.get(call.id) === state) {
+      terminationHandlers.get(call.id)?.(true, "Owner cloned speech or playback failed; translator call ended");
+    }
+  } finally {
+    state.cartesiaPlaybackAbortController = undefined;
+    state.cartesiaActivePlaybackTurn = undefined;
+    state.cartesiaPlaybackActive = false;
+    if (state.cartesiaPlaybackQueue.length && !state.finalized && !state.failed) {
+      void drainCartesiaPlaybackQueue(call, state);
+    }
+  }
+}
+
 function pcm24ToMulaw(pcm: Buffer): string {
   const out = Buffer.alloc(Math.floor(pcm.length / 6));
   for (let i = 0; i < out.length; i++) {
@@ -351,18 +594,35 @@ function summarizeCloneTimings(entries: BridgeState["cloneTimings"]) {
     firstByteP95Ms: number | null;
     firstPacketP50Ms: number | null;
     firstPacketP95Ms: number | null;
+    speechToFirstDeltaP50Ms?: number | null;
+    speechToFirstDeltaP95Ms?: number | null;
+    speechToFirstByteP50Ms?: number | null;
+    speechToFirstByteP95Ms?: number | null;
+    speechToFirstPacketP50Ms?: number | null;
+    speechToFirstPacketP95Ms?: number | null;
   }> = {};
   for (const provider of ["elevenlabs", "cartesia"] as const) {
     const rows = entries.filter(e => e.provider === provider);
     if (!rows.length) continue;
     const fb = rows.map(r => r.firstByteMs).filter((v): v is number => v !== null);
     const fp = rows.map(r => r.firstTwilioPacketMs);
+    const s2d = rows.map(r => r.speechToFirstDeltaMs).filter((v): v is number => typeof v === "number");
+    const s2b = rows.map(r => r.speechToFirstByteMs).filter((v): v is number => typeof v === "number");
+    const s2p = rows.map(r => r.speechToFirstPacketMs).filter((v): v is number => typeof v === "number");
     byProvider[provider] = {
       count: rows.length,
       firstByteP50Ms: pct(fb, 0.5),
       firstByteP95Ms: pct(fb, 0.95),
       firstPacketP50Ms: pct(fp, 0.5),
       firstPacketP95Ms: pct(fp, 0.95),
+      ...(s2p.length ? {
+        speechToFirstDeltaP50Ms: pct(s2d, 0.5),
+        speechToFirstDeltaP95Ms: pct(s2d, 0.95),
+        speechToFirstByteP50Ms: pct(s2b, 0.5),
+        speechToFirstByteP95Ms: pct(s2b, 0.95),
+        speechToFirstPacketP50Ms: pct(s2p, 0.5),
+        speechToFirstPacketP95Ms: pct(s2p, 0.95),
+      } : {}),
     };
   }
   return { entries: entries.slice(-200), byProvider };
@@ -397,6 +657,11 @@ export function handleTranslatorTwilioStream(
     if (reason) state.errors.push(reason);
     state.cloneAbortController?.abort();
     state.cloneQueue = [];
+    state.cartesiaPlaybackAbortController?.abort();
+    state.cartesiaClient?.close();
+    state.cartesiaClient = undefined;
+    state.cartesiaPlaybackQueue = [];
+    state.cartesiaTurnsByResponse.clear();
     if (failed && reason) {
       sendFeed(call.ownerId, { type: "error", callSid: call.ownerCallSid, message: reason, fatal: true });
     }
@@ -444,8 +709,18 @@ export function handleTranslatorTwilioStream(
           guestOriginal: { speaking: false, preRoll: [] }, playbackSequence: 0,
           cloneQueue: [], cloneTimings: [], cloneSynthesisActive: false, cloneTextByResponse: new Map(),
           cloneSourceByResponse: new Map(), cloneCancelledResponses: new Set(),
-          clonePlaybackStarted: false, cloneMarkWaiters: new Map() };
+          clonePlaybackStarted: false, cloneMarkWaiters: new Map(),
+          cartesiaTurnsByResponse: new Map(), cartesiaPlaybackQueue: [], cartesiaPlaybackActive: false };
         activeCalls.set(call.id, state);
+      }
+      if (leg === "owner" && call.cloneVoiceId && call.cloneProvider === "cartesia" && !state.cartesiaClient) {
+        try {
+          state.cartesiaClient = cartesiaStreamFactory();
+        } catch (err: any) {
+          finishBridge(true, err?.message || "Cartesia streaming client failed to initialize");
+          try { ws.close(1011, "translator unavailable"); } catch {}
+          return;
+        }
       }
       if (!terminationHandlers.has(call.id)) {
         terminationHandlers.set(call.id, finishBridge);
@@ -511,6 +786,8 @@ export function handleTranslatorTwilioStream(
               }
             }
             state.guestOriginal.preRoll = [];
+          } else if (ev.type === "speech_stopped" && leg === "owner") {
+            state.ownerLastSpeechStoppedAtMs = typeof ev.ts === "number" && Number.isFinite(ev.ts) ? ev.ts : Date.now();
           } else if (ev.type === "speech_stopped" && leg === "guest") {
             state.guestOriginal.speaking = false;
             state.guestOriginal.preRoll = [];
@@ -527,6 +804,56 @@ export function handleTranslatorTwilioStream(
                 if (oldest) state.cloneSourceByResponse.delete(oldest);
               }
               state.cloneSourceByResponse.set(ev.responseId, ev.sourceItemId);
+              if (call.cloneProvider === "cartesia") {
+                const activeCount = state.cartesiaPlaybackQueue.length + (state.cartesiaActivePlaybackTurn ? 1 : 0);
+                if (activeCount >= 3) {
+                  finishBridge(true, "Owner cloned voice translation queue is full");
+                  return;
+                }
+                if (!state.cartesiaClient) state.cartesiaClient = cartesiaStreamFactory();
+                const turn: CartesiaStreamTurn = {
+                  responseId: ev.responseId,
+                  sourceItemId: ev.sourceItemId,
+                  speechStoppedAtMs: state.ownerLastSpeechStoppedAtMs ?? null,
+                  firstDeltaAtMs: null,
+                  firstByteAtMs: null,
+                  firstTwilioPacketAtMs: null,
+                  translationDoneAtMs: null,
+                  pendingWord: "",
+                  sentAnyText: false,
+                  textDone: false,
+                  audioDone: false,
+                  cancelled: false,
+                  playbackStarted: false,
+                  audioChunks: [],
+                  totalAudioBytes: 0,
+                };
+                state.cartesiaTurnsByResponse.set(ev.responseId, turn);
+                state.cartesiaPlaybackQueue.push(turn);
+                state.cartesiaClient.openContext(ev.responseId, call.cloneVoiceId, {
+                  onChunk: (ulaw, receivedAtMs) => {
+                    if (turn.cancelled || state.finalized || state.failed) return;
+                    if (turn.firstByteAtMs === null) turn.firstByteAtMs = receivedAtMs;
+                    turn.totalAudioBytes += ulaw.length;
+                    turn.audioChunks.push(ulaw);
+                    turn.notify?.();
+                    void drainCartesiaPlaybackQueue(call!, state);
+                  },
+                  onDone: () => {
+                    turn.audioDone = true;
+                    turn.notify?.();
+                    void drainCartesiaPlaybackQueue(call!, state);
+                  },
+                  onError: (err) => {
+                    turn.error = err;
+                    turn.notify?.();
+                    if (!turn.cancelled && !state.finalized && !state.failed && activeCalls.get(call!.id) === state) {
+                      finishBridge(true, err.message || "Cartesia streaming synthesis failed");
+                    }
+                  },
+                });
+                void drainCartesiaPlaybackQueue(call, state);
+              }
             }
           } else if (ev.type === "source_transcript" && call && leg) {
             let completed: (TranslationTurnMetrics & { leg: TranslatorLeg }) | undefined;
@@ -548,7 +875,45 @@ export function handleTranslatorTwilioStream(
               });
             }
           } else if ((ev.type === "translated_transcript_delta" || ev.type === "translated_transcript_done") && call && leg) {
-            if (leg === "owner" && call.cloneVoiceId && ev.type === "translated_transcript_done") {
+            if (leg === "owner" && call.cloneVoiceId && call.cloneProvider === "cartesia") {
+              if (!ev.responseId) {
+                finishBridge(true, "Owner cloned voice received text without a response ID");
+                return;
+              }
+              const turn = state.cartesiaTurnsByResponse.get(ev.responseId);
+              if (turn && !turn.cancelled && state.cartesiaClient) {
+                if (ev.type === "translated_transcript_delta") {
+                  if (ev.text && !isSafeEnglishDelta(ev.text)) {
+                    turn.cancelled = true;
+                    state.cartesiaClient.cancelContext(ev.responseId);
+                    finishBridge(true, "Owner cloned voice received an invalid English translation");
+                    return;
+                  }
+                  if (ev.text) {
+                    if (turn.firstDeltaAtMs === null && ev.text.trim().length > 0) {
+                      turn.firstDeltaAtMs = Date.now();
+                    }
+                    turn.pendingWord += ev.text;
+                    flushCartesiaWordBoundary(turn, state.cartesiaClient);
+                  }
+                } else {
+                  // translated_transcript_done: flush any remaining tail (or full text if no deltas arrived).
+                  if (!turn.sentAnyText && !turn.pendingWord.trim() && ev.text) {
+                    if (!isSafeEnglishTranslation(ev.text)) {
+                      turn.cancelled = true;
+                      state.cartesiaClient.cancelContext(ev.responseId);
+                      finishBridge(true, "Owner cloned voice received an invalid English translation");
+                      return;
+                    }
+                    if (turn.firstDeltaAtMs === null) turn.firstDeltaAtMs = Date.now();
+                    turn.pendingWord = ev.text;
+                  }
+                  if (turn.sentAnyText || turn.pendingWord.trim().length > 0) {
+                    finishCartesiaTurnText(turn, state.cartesiaClient);
+                  }
+                }
+              }
+            } else if (leg === "owner" && call.cloneVoiceId && ev.type === "translated_transcript_done") {
               if (!ev.responseId) {
                 finishBridge(true, "Owner cloned voice received completed text without a response ID");
                 return;
@@ -575,7 +940,29 @@ export function handleTranslatorTwilioStream(
             }
             state.turns.push({ ...ev.metrics, leg }); persist();
             sendFeed(call.ownerId, { type: "turn_completed", callSid: call.ownerCallSid, leg, metrics: ev.metrics });
-            if (leg === "owner" && call.cloneVoiceId) {
+            if (leg === "owner" && call.cloneVoiceId && call.cloneProvider === "cartesia") {
+              const metrics = ev.metrics;
+              const responseId = metrics.responseId;
+              const sourceItemId = metrics.sourceItemId;
+              const responseSourceItemId = responseId ? state.cloneSourceByResponse.get(responseId) : undefined;
+              if (responseId) state.cloneSourceByResponse.delete(responseId);
+              if (responseId && (metrics.responseStatus === "cancelled" || metrics.cancelled)) {
+                state.cloneCancelledResponses.delete(responseId);
+                return;
+              }
+              const turn = responseId ? state.cartesiaTurnsByResponse.get(responseId) : undefined;
+              if (metrics.responseStatus !== "completed" || !responseId || !sourceItemId ||
+                responseSourceItemId !== sourceItemId || !turn ||
+                (!turn.sentAnyText && !turn.pendingWord.trim())) {
+                if (responseId) state.cartesiaClient?.cancelContext(responseId);
+                finishBridge(true, "Owner cloned voice received an incomplete or non-English translation");
+                return;
+              }
+              if (!turn.textDone && state.cartesiaClient) {
+                finishCartesiaTurnText(turn, state.cartesiaClient);
+              }
+              void drainCartesiaPlaybackQueue(call, state);
+            } else if (leg === "owner" && call.cloneVoiceId) {
               const metrics = ev.metrics;
               const responseId = metrics.responseId;
               const sourceItemId = metrics.sourceItemId;
@@ -605,27 +992,53 @@ export function handleTranslatorTwilioStream(
               void drainCloneQueue(call, state);
             }
           } else if (ev.type === "response_cancelled" && leg === "owner" && call?.cloneVoiceId && state) {
-            state.cloneQueue = state.cloneQueue.filter(turn => turn.responseId !== ev.responseId);
-            if (ev.responseId) {
-              state.cloneTextByResponse.delete(ev.responseId);
-              state.cloneSourceByResponse.delete(ev.responseId);
-              state.cloneCancelledResponses.add(ev.responseId);
-              if (state.cloneCancelledResponses.size > 100) {
-                const oldest = state.cloneCancelledResponses.values().next().value;
-                if (oldest) state.cloneCancelledResponses.delete(oldest);
-              }
-            }
-            if (state.cloneAbortController && state.cloneCurrentResponseId === ev.responseId) {
-              if (state.clonePlaybackStarted) {
-                for (const destination of ["owner", "guest"] as const) {
-                  const target = state.legs.get(destination);
-                  if (target && target.ws.readyState === target.ws.OPEN) {
-                    target.ws.send(JSON.stringify({ event: "clear", streamSid: target.streamSid }));
+            if (call.cloneProvider === "cartesia") {
+              if (ev.responseId) {
+                state.cloneSourceByResponse.delete(ev.responseId);
+                state.cloneCancelledResponses.add(ev.responseId);
+                state.cartesiaClient?.cancelContext(ev.responseId);
+                const turn = state.cartesiaTurnsByResponse.get(ev.responseId);
+                state.cartesiaTurnsByResponse.delete(ev.responseId);
+                state.cartesiaPlaybackQueue = state.cartesiaPlaybackQueue.filter(t => t.responseId !== ev.responseId);
+                if (turn) {
+                  turn.cancelled = true;
+                  turn.notify?.();
+                  if (turn.playbackStarted) {
+                    for (const destination of ["owner", "guest"] as const) {
+                      const target = state.legs.get(destination);
+                      if (target && target.ws.readyState === target.ws.OPEN) {
+                        target.ws.send(JSON.stringify({ event: "clear", streamSid: target.streamSid }));
+                      }
+                    }
+                    finishBridge(true, "Owner cloned voice response was cancelled during playback");
+                  } else if (state.cartesiaActivePlaybackTurn === turn) {
+                    state.cartesiaPlaybackAbortController?.abort();
                   }
                 }
-                finishBridge(true, "Owner cloned voice response was cancelled during playback");
-              } else {
-                state.cloneAbortController.abort();
+              }
+            } else {
+              state.cloneQueue = state.cloneQueue.filter(turn => turn.responseId !== ev.responseId);
+              if (ev.responseId) {
+                state.cloneTextByResponse.delete(ev.responseId);
+                state.cloneSourceByResponse.delete(ev.responseId);
+                state.cloneCancelledResponses.add(ev.responseId);
+                if (state.cloneCancelledResponses.size > 100) {
+                  const oldest = state.cloneCancelledResponses.values().next().value;
+                  if (oldest) state.cloneCancelledResponses.delete(oldest);
+                }
+              }
+              if (state.cloneAbortController && state.cloneCurrentResponseId === ev.responseId) {
+                if (state.clonePlaybackStarted) {
+                  for (const destination of ["owner", "guest"] as const) {
+                    const target = state.legs.get(destination);
+                    if (target && target.ws.readyState === target.ws.OPEN) {
+                      target.ws.send(JSON.stringify({ event: "clear", streamSid: target.streamSid }));
+                    }
+                  }
+                  finishBridge(true, "Owner cloned voice response was cancelled during playback");
+                } else {
+                  state.cloneAbortController.abort();
+                }
               }
             }
           } else if (ev.type === "invariant_violation" && call) {
@@ -641,7 +1054,11 @@ export function handleTranslatorTwilioStream(
           }
         });
         state.legs.set(leg, { ws, streamSid, session });
-        if (call.cloneVoiceId && state.cloneQueue.length) void drainCloneQueue(call, state);
+        if (call.cloneVoiceId && call.cloneProvider === "cartesia" && state.cartesiaPlaybackQueue.length) {
+          void drainCartesiaPlaybackQueue(call, state);
+        } else if (call.cloneVoiceId && state.cloneQueue.length) {
+          void drainCloneQueue(call, state);
+        }
         if (leg === "owner" && !state.guestStartRequested) {
           state.guestStartRequested = true;
           if (!dialer) throw new Error("Translator PSTN dialer is not configured");

@@ -4,6 +4,21 @@
 
 ---
 
+## 09.12.2026 — Cartesia в потоковом режиме WebSocket (переводчик начинает говорить во время перевода, только Cartesia, Dev)
+
+- **Гипотеза владельца:** переводчик со своим голосом начинает говорить, пока перевод ещё дописывается. Цель: от конца фразы владельца до 1-го звука Cartesia в линии **p50 ≤ 1.0 с**. ElevenLabs, `gpt-realtime`, VAD, БД и production не трогались; Publish владельца.
+- **Что поменяли:**
+  - `server/translation/cartesiaStream.ts`: постоянный WebSocket-клиент `wss://api.cartesia.ai/tts/websocket` (`sonic-3.6`, `pcm_mulaw 8000`, `context_id` + `continue: true/false`, `cancel: true`), проверка `isSafeEnglishDelta` на каждом куске.
+  - `server/translation/twilioBridge.ts`: для Cartesia подаём `translated_transcript_delta` по границам слов сразу (не ждём `turn_completed`), аудио-чанки режем по 160 байт (20 мс) и шлём в Twilio сразу без `Buffer.concat` всей фразы; следующая фраза открывает свой `context_id` и синтезируется до `mark` предыдущей (воспроизведение строго последовательно без наложения); `response_cancelled` отменяет контекст (до старта тихо, во время воспроизведения `clear` + fail-closed). В `calls.metadata.translatorCloneTiming` сохраняются 4 точки (`speechStoppedAtMs` → `firstDeltaAtMs` → `firstByteAtMs` → `firstTwilioPacketAtMs`) + p50/p95 в `hintSummary.ts`.
+- **Что получили (Dev, `tsc` PASS, `vitest` 64/64 PASS; живой прогон через `gpt-realtime` + клон владельца Cartesia, 3 короткие + 1 длинная из 3 предложений, образцы в `generated-artifacts/cartesia-streaming-samples/`, не в Git):**
+  - Короткая 1: ДО **0.83 с** → ПОСЛЕ **0.51 с** (текст 0.32 с → 1-й байт 0.51 с → Twilio 0.51 с).
+  - Короткая 2: ДО **1.02 с** → ПОСЛЕ **0.46 с** (текст 0.22 с → 1-й байт 0.46 с → Twilio 0.46 с).
+  - Короткая 3: ДО **0.96 с** → ПОСЛЕ **0.51 с** (текст 0.25 с → 1-й байт 0.51 с → Twilio 0.51 с).
+  - Длинная (3 предл., 12 с звука): ДО **1.75 с** (перевод 0.69 с + HTTP 1.05 с) → ПОСЛЕ **0.53 с** (текст 0.30 с → 1-й байт 0.53 с → Twilio 0.53 с; **−1.22 с / −70%**).
+  - **Итог (4 фразы, от `speech_stopped` до 1-го пакета в Twilio):** ДО p50 **0.96 с** / p95 **1.75 с** → ПОСЛЕ p50 **0.51 с** / p95 **0.53 с** (цель ≤ 1.0 с выполнена в Dev с запасом 2×).
+
+---
+
 ## 09.12.2026 — Переводчик со своим голосом: прямой формат линии `ulaw_8000` + `eleven_flash_v2_5` + замеры клона (Dev)
 
 - **Что поменяли (модель `gpt-realtime`, VAD, очередь и БД не трогали; Publish владельца):**

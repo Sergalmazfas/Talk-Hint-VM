@@ -175,7 +175,13 @@ export function formatTranslatorCloneTimingLine(timing: any): string | null {
   for (const [key, label] of [["elevenlabs", "ElevenLabs"], ["cartesia", "Cartesia"]] as const) {
     const p = byProvider[key];
     if (!p || !Number.isSafeInteger(p.count) || p.count <= 0) continue;
-    parts.push(`${label} (${p.count} фраз): 1-й байт p50 ${sec(p.firstByteP50Ms)} / p95 ${sec(p.firstByteP95Ms)}, в Twilio p50 ${sec(p.firstPacketP50Ms)} / p95 ${sec(p.firstPacketP95Ms)}`);
+    if (typeof p.speechToFirstPacketP50Ms === "number") {
+      parts.push(
+        `${label} (${p.count} фраз, поток от конца речи): текст p50 ${sec(p.speechToFirstDeltaP50Ms)} / p95 ${sec(p.speechToFirstDeltaP95Ms)}, 1-й байт p50 ${sec(p.speechToFirstByteP50Ms)} / p95 ${sec(p.speechToFirstByteP95Ms)}, в Twilio p50 ${sec(p.speechToFirstPacketP50Ms)} / p95 ${sec(p.speechToFirstPacketP95Ms)}`,
+      );
+    } else {
+      parts.push(`${label} (${p.count} фраз): 1-й байт p50 ${sec(p.firstByteP50Ms)} / p95 ${sec(p.firstByteP95Ms)}, в Twilio p50 ${sec(p.firstPacketP50Ms)} / p95 ${sec(p.firstPacketP95Ms)}`);
+    }
   }
   return parts.length ? `Клон переводчика: ${parts.join("; ")}.` : null;
 }

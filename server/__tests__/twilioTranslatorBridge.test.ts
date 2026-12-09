@@ -7,6 +7,7 @@ import {
   getTranslatorCall, resolveTranslatorVoices,
   resolveTranslatorPlayback,
   configureTranslatorCloneSynthesizer, configureTranslatorCartesiaCloneSynthesizer,
+  configureTranslatorCartesiaStreamFactory,
 } from "../translation/twilioBridge";
 import type { RealtimeTranslationProvider } from "../translation/provider";
 
@@ -427,23 +428,33 @@ describe("PSTN translator bridge routing", () => {
     expireTranslatorCall(id);
   });
 
-  it("snapshots Cartesia provider and voice and never falls back to ElevenLabs", async () => {
+  it("snapshots Cartesia provider and voice and streams deltas without falling back to ElevenLabs", async () => {
     const id = "cartesia-clone-provider", sessions: any[] = [];
-    let cartesiaCalls = 0, elevenCalls = 0;
+    let cartesiaOpened = 0, elevenCalls = 0;
+    const sentDeltas: Array<{ ctx: string; text: string; cont: boolean }> = [];
+    const handlersByCtx = new Map<string, any>();
     registerTranslatorCall({
       id, ownerId: "owner-cartesia", ownerCallSid: "CAowner", guestNumber: "+15551234567",
       callerId: "+15557654321", baseUrl: "https://example.test", cloneProvider: "cartesia",
       cloneVoiceId: "cartesia-owner-voice",
     });
     expect(getTranslatorCall(id)).toMatchObject({ cloneProvider: "cartesia", cloneVoiceId: "cartesia-owner-voice" });
-    configureTranslatorCloneSynthesizer(async () => { elevenCalls++; return Buffer.alloc(12); });
-    configureTranslatorCartesiaCloneSynthesizer(async (voiceId, text, signal) => {
-      cartesiaCalls++;
-      expect(voiceId).toBe("cartesia-owner-voice");
-      expect(text).toBe("Hello from Cartesia.");
-      expect(signal).toBeInstanceOf(AbortSignal);
-      return Buffer.alloc(12, 7);
-    });
+    configureTranslatorCloneSynthesizer(async () => { elevenCalls++; return Buffer.alloc(160, 0x7f); });
+    configureTranslatorCartesiaStreamFactory(() => ({
+      openContext(ctx, voiceId, handlers) {
+        cartesiaOpened++;
+        expect(voiceId).toBe("cartesia-owner-voice");
+        handlersByCtx.set(ctx, handlers);
+      },
+      sendDelta(ctx, text, cont) {
+        sentDeltas.push({ ctx, text, cont });
+        const h = handlersByCtx.get(ctx);
+        if (text.trim()) h?.onChunk(Buffer.alloc(160, 0x7f), Date.now());
+        if (!cont) h?.onDone();
+      },
+      cancelContext() {},
+      close() {},
+    }));
     configureTranslatorDialer({ async createGuestLeg() { return { sid: "CAguest" }; } });
     const owner = new FakeSocket(), guest = new FakeSocket(), provider = fakeProvider(sessions);
     handleTranslatorTwilioStream(owner as any, provider);
@@ -452,20 +463,141 @@ describe("PSTN translator bridge routing", () => {
     await new Promise(resolve => setImmediate(resolve));
     guest.emit("message", start(id, "guest"));
     await new Promise(resolve => setImmediate(resolve));
+    sessions[0].emit({ type: "speech_stopped", ts: Date.now() - 100 });
     sessions[0].emit({ type: "response_created", responseId: "r1", sourceItemId: "item-1" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Hello ", responseId: "r1" });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    // Audio starts reaching Twilio BEFORE translated_transcript_done or turn_completed!
+    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media")).toHaveLength(1);
+    expect(guest.sent.map(JSON.parse).filter(m => m.event === "media")).toHaveLength(1);
+    sessions[0].emit({ type: "translated_transcript_delta", text: "from Cartesia.", responseId: "r1" });
     sessions[0].emit({ type: "translated_transcript_done", text: "Hello from Cartesia.", responseId: "r1" });
     sessions[0].emit({ type: "turn_completed", metrics: {
       turnIndex: 0, provider: "test", model: "test", responseStatus: "completed",
       translatedTranscript: "Hello from Cartesia.", sourceItemId: "item-1", responseId: "r1",
     } });
-    await new Promise(resolve => setImmediate(resolve));
-    expect(cartesiaCalls).toBe(1);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    expect(cartesiaOpened).toBe(1);
     expect(elevenCalls).toBe(0);
-    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media")).toHaveLength(1);
-    expect(guest.sent.map(JSON.parse).filter(m => m.event === "media")).toHaveLength(1);
+    expect(sentDeltas[0]).toEqual({ ctx: "r1", text: "Hello ", cont: true });
+    expect(sentDeltas.at(-1)?.cont).toBe(false);
     owner.emit("close");
     configureTranslatorCloneSynthesizer(undefined);
-    configureTranslatorCartesiaCloneSynthesizer(undefined);
+    configureTranslatorCartesiaStreamFactory(undefined);
+  });
+
+  it("synthesizes next Cartesia turn before previous mark while keeping playback serialized and fail-closing non-English deltas", async () => {
+    const id = "cartesia-overlap-synthesis", sessions: any[] = [];
+    const opened: string[] = [];
+    const cancelled: string[] = [];
+    const handlersByCtx = new Map<string, any>();
+    registerTranslatorCall({
+      id, ownerId: "owner-cartesia", ownerCallSid: "CAowner", guestNumber: "+15551234567",
+      callerId: "+15557654321", baseUrl: "https://example.test", cloneProvider: "cartesia",
+      cloneVoiceId: "cartesia-owner-voice",
+    });
+    configureTranslatorCartesiaStreamFactory(() => ({
+      openContext(ctx, _voiceId, handlers) {
+        opened.push(ctx);
+        handlersByCtx.set(ctx, handlers);
+      },
+      sendDelta(ctx, text, cont) {
+        const h = handlersByCtx.get(ctx);
+        if (text.trim()) h?.onChunk(Buffer.alloc(160, ctx === "r1" ? 0x11 : 0x22), Date.now());
+        if (!cont) h?.onDone();
+      },
+      cancelContext(ctx) { cancelled.push(ctx); },
+      close() {},
+    }));
+    configureTranslatorDialer({ async createGuestLeg() { return { sid: "CAguest" }; } });
+    const owner = new FakeSocket(), guest = new FakeSocket(), provider = fakeProvider(sessions);
+    handleTranslatorTwilioStream(owner as any, provider);
+    handleTranslatorTwilioStream(guest as any, provider);
+    owner.emit("message", start(id, "owner"));
+    await new Promise(resolve => setImmediate(resolve));
+    guest.emit("message", start(id, "guest"));
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Turn 1 finishes streaming audio and waits for Twilio mark
+    sessions[0].emit({ type: "response_created", responseId: "r1", sourceItemId: "i1" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "First. ", responseId: "r1" });
+    sessions[0].emit({ type: "translated_transcript_done", text: "First.", responseId: "r1" });
+    sessions[0].emit({ type: "turn_completed", metrics: {
+      turnIndex: 0, provider: "test", model: "test", responseStatus: "completed", sourceItemId: "i1", responseId: "r1",
+    } });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    const firstMark = owner.sent.map(JSON.parse).find(m => m.event === "mark");
+    expect(firstMark).toBeDefined();
+
+    // Turn 2 starts synthesizing in Cartesia BEFORE turn 1 mark is acknowledged!
+    sessions[0].emit({ type: "response_created", responseId: "r2", sourceItemId: "i2" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Second. ", responseId: "r2" });
+    sessions[0].emit({ type: "translated_transcript_done", text: "Second.", responseId: "r2" });
+    sessions[0].emit({ type: "turn_completed", metrics: {
+      turnIndex: 1, provider: "test", model: "test", responseStatus: "completed", sourceItemId: "i2", responseId: "r2",
+    } });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(opened).toEqual(["r1", "r2"]);
+    // Still only 1 media frame sent (turn 2 does not overlap turn 1 before mark)
+    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media")).toHaveLength(1);
+
+    // Acknowledge turn 1 mark -> turn 2 immediately plays its buffered chunk
+    owner.emit("message", Buffer.from(JSON.stringify({ event: "mark", mark: firstMark.mark })));
+    await new Promise(resolve => setTimeout(resolve, 40));
+    expect(owner.sent.map(JSON.parse).filter(m => m.event === "media")).toHaveLength(2);
+
+    // Non-English delta on turn 3 cancels context and fails closed
+    sessions[0].emit({ type: "response_created", responseId: "r3", sourceItemId: "i3" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Привет ", responseId: "r3" });
+    expect(cancelled).toContain("r3");
+    expect(owner.closed).toBe(1011);
+    configureTranslatorCartesiaStreamFactory(undefined);
+  });
+
+  it("cancels Cartesia streaming cleanly before playback and clears + terminates if cancelled during playback", async () => {
+    const id = "cartesia-cancel-both", sessions: any[] = [];
+    const cancelled: string[] = [];
+    const handlersByCtx = new Map<string, any>();
+    registerTranslatorCall({
+      id, ownerId: "owner-cartesia", ownerCallSid: "CAowner", guestNumber: "+15551234567",
+      callerId: "+15557654321", baseUrl: "https://example.test", cloneProvider: "cartesia",
+      cloneVoiceId: "cartesia-owner-voice",
+    });
+    configureTranslatorCartesiaStreamFactory(() => ({
+      openContext(ctx, _voiceId, handlers) { handlersByCtx.set(ctx, handlers); },
+      sendDelta(ctx, text) {
+        if (ctx === "r2" && text.trim()) handlersByCtx.get(ctx)?.onChunk(Buffer.alloc(320, 0x7f), Date.now());
+      },
+      cancelContext(ctx) { cancelled.push(ctx); },
+      close() {},
+    }));
+    configureTranslatorDialer({ async createGuestLeg() { return { sid: "CAguest" }; } });
+    const owner = new FakeSocket(), guest = new FakeSocket(), provider = fakeProvider(sessions);
+    handleTranslatorTwilioStream(owner as any, provider);
+    handleTranslatorTwilioStream(guest as any, provider);
+    owner.emit("message", start(id, "owner"));
+    await new Promise(resolve => setImmediate(resolve));
+    guest.emit("message", start(id, "guest"));
+    await new Promise(resolve => setImmediate(resolve));
+
+    // r1 cancelled BEFORE any audio chunk -> call stays open!
+    sessions[0].emit({ type: "response_created", responseId: "r1", sourceItemId: "i1" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Wait ", responseId: "r1" });
+    sessions[0].emit({ type: "response_cancelled", responseId: "r1", sourceItemId: "i1", ts: Date.now(), reason: "barge" });
+    expect(cancelled).toContain("r1");
+    expect(owner.closed).toBeUndefined();
+
+    // r2 cancelled AFTER playback started -> clear both legs + close 1011
+    sessions[0].emit({ type: "response_created", responseId: "r2", sourceItemId: "i2" });
+    sessions[0].emit({ type: "translated_transcript_delta", text: "Hello ", responseId: "r2" });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    expect(owner.sent.map(JSON.parse).some(m => m.event === "media")).toBe(true);
+    sessions[0].emit({ type: "response_cancelled", responseId: "r2", sourceItemId: "i2", ts: Date.now(), reason: "barge" });
+    expect(cancelled).toContain("r2");
+    expect(owner.sent.map(JSON.parse).some(m => m.event === "clear")).toBe(true);
+    expect(guest.sent.map(JSON.parse).some(m => m.event === "clear")).toBe(true);
+    expect(owner.closed).toBe(1011);
+    configureTranslatorCartesiaStreamFactory(undefined);
   });
 
   it("does not fall back to ElevenLabs if selected Cartesia synthesis fails", async () => {
@@ -476,8 +608,15 @@ describe("PSTN translator bridge routing", () => {
       guestNumber: "+15551234567", callerId: "+15557654321", baseUrl: "https://example.test",
       cloneProvider: "cartesia", cloneVoiceId: "cartesia-owner-voice",
     });
-    configureTranslatorCloneSynthesizer(async () => { elevenCalls++; return Buffer.alloc(12); });
-    configureTranslatorCartesiaCloneSynthesizer(async () => { throw new Error("Cartesia unavailable"); });
+    configureTranslatorCloneSynthesizer(async () => { elevenCalls++; return Buffer.alloc(160, 0x7f); });
+    configureTranslatorCartesiaStreamFactory(() => ({
+      openContext(_ctx, _voiceId, handlers) {
+        setImmediate(() => handlers.onError(new Error("Cartesia unavailable")));
+      },
+      sendDelta() {},
+      cancelContext() {},
+      close() {},
+    }));
     configureTranslatorDialer({ async createGuestLeg() { return { sid: "CAguest" }; } });
     const owner = new FakeSocket(), guest = new FakeSocket(), provider = fakeProvider(sessions);
     handleTranslatorTwilioStream(owner as any, provider);
@@ -497,7 +636,7 @@ describe("PSTN translator bridge routing", () => {
     expect(owner.closed).toBe(1011);
     expect(guest.closed).toBe(1011);
     configureTranslatorCloneSynthesizer(undefined);
-    configureTranslatorCartesiaCloneSynthesizer(undefined);
+    configureTranslatorCartesiaStreamFactory(undefined);
   });
 
   it("declares the complete asymmetric eight-route matrix", () => {
