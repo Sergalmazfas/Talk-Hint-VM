@@ -7,7 +7,7 @@ import type { Charge } from "./budget";
 import { sharedCard, katHintCard, cardReason, repairInstruction, katHintRepairInstruction } from "./card";
 import { PendingHintQuestion } from "./question";
 import { changedMeaning, clearMeaning, legacyChangedMeaning, legacyClearMeaning,
-  eagerPrompt, legacyEagerPrompt, katHintPrompt, key, models, ownerDataQuestion } from "./policy";
+  eagerPrompt, legacyEagerPrompt, katHintPrompt, katHintFallbackEnabled, key, models, ownerDataQuestion } from "./policy";
 
 type Deps = { context: () => string; emit: (e: any) => void; reserve: (id: string) => Promise<void>;
   settle: (id: string, c: Charge) => Promise<void>; progress?: (id: string, c: Charge) => Promise<void>;
@@ -46,9 +46,19 @@ export class SharedHintSession {
   private tasks = new Set<Promise<void>>();
   private progressWrites = new Set<Promise<void>>();
   private queued?: { text: string; final: boolean; turn: number };
+  private katHintDeliveredIds = new Set<string>();
+  private katHintFailures: { at: number; attemptId: string; turnIndex: number; reason: string }[] = [];
   constructor(readonly callSid: string, readonly provider: HintProvider, private deps: Deps) {
     this.brain = deps.brain ?? brainFor(provider);
     this.brain.prepare?.();
+  }
+  get katHintStats() {
+    return {
+      hintsGiven: this.katHintDeliveredIds.size,
+      failuresCount: this.katHintFailures.length,
+      failures: this.katHintFailures.slice(),
+      fallbackEnabled: katHintFallbackEnabled(),
+    };
   }
   private now() { return this.deps.now?.() ?? Date.now(); }
   private clearPending() { clearTimeout(this.pending); this.pending = undefined; }
@@ -205,7 +215,10 @@ export class SharedHintSession {
       englishComplete: final || (job.raw.match(/"en"\s*:\s*"(?:[^"\\]|\\.)*"/g)?.length ?? 0) >= options.length,
       hintPhase: final ? "final" : "streaming", contractVersion: 2 };
     this.deps.emit(frame);
-    if (final) this.lastValid = frame;
+    if (final) {
+      this.lastValid = frame;
+      if (job.effective === "katHint") this.katHintDeliveredIds.add(job.id);
+    }
     this.audit({ stage: "card_sent", attemptId: job.id, utteranceId: this.utteranceId, epoch: job.epoch,
       provider: job.effective, model: models[job.effective],
       text: compatible.en, phase: frame.hintPhase, hintRevision: frame.hintRevision, first,
@@ -312,19 +325,66 @@ export class SharedHintSession {
       if (result.completed) { job.raw = result.raw; this.deliver(job, true); }
       if (result.completed && !job.invalid) { job.finished = true; return; }
       rejected = result.completed ? result.raw : "";
-      reason = job.invalid ?? "generation_incomplete";
+      reason = job.invalid ?? (result.error ? `brain_error:${result.error.slice(0, 120)}` : "generation_incomplete");
       if (round) break;
-      if (!result.completed && (this.provider === "liveHint" || this.provider === "katHint")) {
+      if (!result.completed && (this.provider === "liveHint" || (this.provider === "katHint" && katHintFallbackEnabled()))) {
         brain = this.deps.fallbackBrain ?? brainFor("deepHint"); job.effective = "deepHint";
         this.audit({ stage: "fallback_started", parentHintId: job.id, provider: "deepHint" });
+      } else if (!result.completed && this.provider === "katHint" && !katHintFallbackEnabled()) {
+        // Fallback disabled for KatHint experiment: do NOT substitute with DeepHint.
+        break;
       }
       this.restore(job);
       }
       job.finished = true;
+      if (this.provider === "katHint" && !katHintFallbackEnabled()) {
+        const failure = { at: this.now(), attemptId: job.requestId ?? job.id, turnIndex: this.turn, reason };
+        this.katHintFailures.push(failure);
+        if (this.katHintFailures.length > 200) this.katHintFailures.shift();
+        this.audit({ stage: "kathint_failure", ...failure });
+        this.deps.emit({
+          type: "hint_status",
+          status: "kathint_error",
+          text: "KatHint: сбой",
+          provider: "katHint",
+          callSid: this.callSid,
+          utteranceId: this.utteranceId,
+          epoch: job.epoch,
+          hintId: job.id,
+          reason,
+          contractVersion: 2,
+        });
+        if (this.deps.diagnostic) {
+          const write = Promise.resolve().then(() => this.deps.diagnostic!({
+            katHint: this.katHintStats,
+          })).catch(() => {}).finally(() => this.progressWrites.delete(write));
+          this.progressWrites.add(write);
+        }
+      }
       this.deps.emit({ type: "hint_provider_error", recoverable: true, provider: this.provider,
         callSid: this.callSid, code: job.invalid ? "HINT_CARD_INVALID" : "HINT_GENERATION_INCOMPLETE" });
-    } catch {
+    } catch (err: any) {
       this.audit({ stage: "request_refused", attemptId: job.id });
+      if (this.provider === "katHint" && !katHintFallbackEnabled()) {
+        const reason = `exception:${String(err?.message ?? "unavailable").slice(0, 120)}`;
+        const failure = { at: this.now(), attemptId: job.requestId ?? job.id, turnIndex: this.turn, reason };
+        this.katHintFailures.push(failure);
+        this.audit({ stage: "kathint_failure", ...failure });
+        if (!this.closed && this.current === job) {
+          this.deps.emit({
+            type: "hint_status",
+            status: "kathint_error",
+            text: "KatHint: сбой",
+            provider: "katHint",
+            callSid: this.callSid,
+            utteranceId: this.utteranceId,
+            epoch: job.epoch,
+            hintId: job.id,
+            reason,
+            contractVersion: 2,
+          });
+        }
+      }
       if (!this.closed && this.current === job) this.deps.emit({ type: "hint_provider_error",
         provider: this.provider, callSid: this.callSid, recoverable: true, code: "HINT_GENERATION_UNAVAILABLE" });
     } finally { clearTimeout(timer); }

@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 08.12.2026 — KatHint: fallback на DeepHint выключен флагом `KATHINT_FALLBACK_ENABLED` (Dev)
+
+- Fallback KatHint → DeepHint сохранён в коде и выключен по умолчанию (`KATHINT_FALLBACK_ENABLED=false`). При сбое: без подмены, пометка «KatHint: сбой», счётчик и причины в `calls.metadata.katHint`, отдельная строка `KatHint: подсказок X, сбоев Y` в разборе звонка.
+- Проверка в Dev: `tsc` PASS, 44/44 тестов PASS, живая проверка обоих режимов (`false` и `true`) PASS. Без БД и без Publish.
+
 ## 08.12.2026 — KatHint внедрён в Dev (статус «опыт») + `tasks/ios/033.md`
 
 - Сервер: добавлен третий провайдер `katHint` (label `"KatHint"`) в `/api/settings/hint-provider` (`contractVersion=2`), `katHintBrain` (`gpt-6-sol`, `reasoning: low`), `katHintPrompt` (вся карточка с коридором + весь разговор без `slice(-24)`), `katHintCardSchema` (EN до ~15 слов, предел 20, RU, опциональный `alt`), fallback на DeepHint при ошибке, учёт в `voiceMonthly` без блокировок. DeepHint, RealHint, движок Кати и БД не менялись.

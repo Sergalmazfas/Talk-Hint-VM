@@ -8,6 +8,7 @@ export const HINT_CONTRACT = 2;
 export const EAGER_HOLD = 300_000;
 export const models = { deepHint: "gpt-5.6-terra", liveHint: "gpt-realtime-2.1", katHint: "gpt-6-sol" } as const;
 export const production = (env = process.env) => env.NODE_ENV === "production" || env.REPLIT_DEPLOYMENT === "1";
+export const katHintFallbackEnabled = (env = process.env) => env.KATHINT_FALLBACK_ENABLED === "true";
 export function eagerAllowed(provider: HintProvider, env = process.env) {
   return production(env) || liveHintDev(env);
 }

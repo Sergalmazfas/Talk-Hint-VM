@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-08-kathint-fallback-flag"></a>
+
+## 08.12.2026 — KatHint: fallback на DeepHint выключен настройкой `KATHINT_FALLBACK_ENABLED` (default `false`)
+
+Решение владельца: для чистоты опыта выключить запасной путь KatHint → DeepHint без удаления кода (без изменений БД, Publish владельца).
+- `server/hintEager/policy.ts` / `controller.ts` / `server/liveHint/runtime.ts`: добавлена настройка `KATHINT_FALLBACK_ENABLED` (по умолчанию `false`). При `false` и сбое KatHint DeepHint не вызывается, на экран уходит короткая пометка «KatHint: сбой» (`hint_status`), в `calls.metadata.katHint` сохраняются `hintsGiven`, `failuresCount` и `failures` с причиной каждого сбоя. При `true` — прежний fallback на DeepHint без правки кода.
+- `server/callLab/hintSummary.ts` / `hintJournal.ts`: добавлена отдельная строка разбора `KatHint: подсказок X, сбоев Y (...)`.
+- Проверка в Dev: `tsc` PASS, 44/44 тестов PASS; живая проверка обоих режимов PASS (`deepCalled: 0` при `false`, реальный DeepHint 1179 мс при `true`). Обновлены `tech-passport.md` и `experiments.md`.
+
 <a id="d-2026-12-08-kathint-dev"></a>
 
 ## 08.12.2026 — Внедрение подсказчика KatHint в Dev (статус «опыт») + задание Mac `tasks/ios/033.md`

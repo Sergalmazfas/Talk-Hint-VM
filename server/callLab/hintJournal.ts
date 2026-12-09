@@ -69,7 +69,7 @@ export function updateHintLedger(content: string, additions: LedgerRow[], now: D
     // Re-allowlist on read: do not propagate arbitrary fields inserted in GitHub.
     if (!/^[a-f0-9]{24}$/.test(value.id) ||
       !["development", "production", "unknown"].includes(value.environment) ||
-      !["DeepHint", "RealHint", "LiveHint (исторический)", "неизвестен"].includes(value.provider) ||
+      !["DeepHint", "RealHint", "KatHint", "LiveHint (исторический)", "неизвестен"].includes(value.provider) ||
       !(value.date === null || /^\d{4}-\d{2}-\d{2}$/.test(value.date)) ||
       !["достигнута", "нет", "неясно"].includes(value.goal) ||
       !["total", "used", "percent", "costUsd"].every(k =>

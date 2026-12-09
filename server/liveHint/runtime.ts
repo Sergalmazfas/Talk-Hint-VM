@@ -72,9 +72,8 @@ export async function startHintProvider(owner: string, callSid: string, context:
         emit(frame);
       },
       translateEnabled, enabled, reserve: async () => {},
-      diagnostic: record => storage.mergeCallMetadataByCallSid(callSid, {
-        lastHintCardDiagnostic: record,
-      }),
+      diagnostic: record => storage.mergeCallMetadataByCallSid(callSid,
+        "katHint" in record ? { katHint: record.katHint } : { lastHintCardDiagnostic: record }),
       progress: async (id, charge) => {
         await monthly().recordHintCharge(owner, callSid, id, charge);
       },
@@ -122,7 +121,10 @@ export function stopHintProvider(callSid: string, ownerTurns: OwnerTurn[] = []) 
       void budget.notify(bound.owner).catch(() => console.warn("[HintEager] monthly warning unavailable"));
     }
     void storage.mergeCallMetadataByCallSid(callSid, {
-      hintProvider: bound.provider, liveHint: { events, phoneLatencyMs: null,
+      hintProvider: bound.provider,
+      ...(bound.provider === "katHint" && bound.session instanceof SharedHintSession
+        ? { katHint: bound.session.katHintStats } : {}),
+      liveHint: { events, phoneLatencyMs: null,
         basis: bound.session instanceof SharedHintSession ? "flux_shared_not_phone_clock" : "server_energy_endpoint_estimate_not_phone_clock",
         usage: bound.session instanceof SharedHintSession ? "voiceMonthly" : "see_dev_series_ledger",
         hintUsage: computeHintUsage(hints, ownerTurns),

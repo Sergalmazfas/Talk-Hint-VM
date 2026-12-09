@@ -23,9 +23,18 @@ export function hintCallFacts(call: any) {
   const mixed = commonCards.length > 0 && legacyCards.length > 0;
   const ids = Array.from(new Set<string>(cards.map((x, i) => String(x.hintId ?? x.utteranceId ?? i))));
   const cardIds = new Set(ids);
-  const provider = m.hintProvider === "liveHint"
-    ? m.liveHintModel === "gpt-live-1.1" ? "LiveHint (исторический)" : "RealHint" : "DeepHint";
-  const wireProvider = provider === "RealHint" ? "liveHint" : "deepHint";
+  const provider = m.hintProvider === "katHint" ? "KatHint"
+    : m.hintProvider === "liveHint"
+      ? m.liveHintModel === "gpt-live-1.1" ? "LiveHint (исторический)" : "RealHint" : "DeepHint";
+  const wireProvider = provider === "KatHint" ? "katHint" : provider === "RealHint" ? "liveHint" : "deepHint";
+  const katHintFailures = array(m.katHint?.failures).length
+    ? array(m.katHint?.failures)
+    : array(m.liveHint?.events).filter(e => e.stage === "kathint_failure");
+  const katHint = provider === "KatHint" || m.katHint ? {
+    hintsGiven: count(m.katHint?.hintsGiven) ?? commonCards.length,
+    failuresCount: count(m.katHint?.failuresCount) ?? katHintFailures.length,
+    failureReasons: katHintFailures.map((f: any) => line(f?.reason, "unknown", 120)).slice(0, 20),
+  } : null;
   const measures = array(m.hintDeviceTiming?.measurements).filter(x => (!shared || x.contractVersion === 2) && x.callSid === call.call_sid &&
     x.provider === wireProvider && typeof x.clockId === "string" && x.clockId.length > 0 &&
     num(x.speechEndMonoMs) !== null && num(x.cardVisibleMonoMs) !== null &&
@@ -60,6 +69,7 @@ export function hintCallFacts(call: any) {
   return { callId: String(call.call_sid ?? ""), environment: call.environment,
     date: chicagoDate(call.started_at), target: line(m.contactName ?? call.to_number),
     durationMs: num(duration), provider, fallback: !!m.hintFallback, mixed, ids, unusedIds,
+    ...(katHint ? { katHint } : {}),
     total: ids.length || (shared || m.hintLatency ? 0 : null),
     // Missing client evidence is unknown, not proof of zero cards on screen.
     shown: visible || null, used, unused: knownUsage ? unusedIds.length : null,
@@ -113,7 +123,7 @@ export function summarizeHintCall(report: any, facts = report.hint_call_facts) {
     durationMs: num(f.durationMs), costUsd: num(f.costUsd),
     percent: num(f.percent) !== null && f.percent <= 100 ? f.percent : null,
     date: typeof f.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : null,
-    provider: ["DeepHint", "RealHint", "LiveHint (исторический)"].includes(f.provider) ? f.provider : "неизвестен",
+    provider: ["DeepHint", "RealHint", "KatHint", "LiveHint (исторический)"].includes(f.provider) ? f.provider : "неизвестен",
     id: createHash("sha256").update(`${report.environment ?? "unknown"}:${f.callId}`).digest("hex").slice(0, 24),
     environment: ["production", "development"].includes(report.environment) ? report.environment : "unknown",
     latencySamples: samples, p50: percentile(samples, .5), p95: percentile(samples, .95), reasons,
@@ -138,8 +148,12 @@ export function summarizeHintCall(report: any, facts = report.hint_call_facts) {
 export function renderHintSummary(report: any, privateReportUrl?: string) {
   const s = summarizeHintCall(report), n = (x: any) => count(x) === null ? "неясно" : String(x);
   const seconds = (x: number | null) => x === null ? "не измерено" : (x / 1000).toFixed(2) + "с";
+  const katHintLine = s.katHint
+    ? `KatHint: подсказок ${s.katHint.hintsGiven}, сбоев ${s.katHint.failuresCount}${s.katHint.failureReasons?.length ? ` (${s.katHint.failureReasons.slice(0, 5).join("; ")})` : ""}.`
+    : null;
   const body = [
     `Звонок: ${line(s.target)}, ${s.date ?? "дата неизвестна"}, ${s.durationMs === null ? "длительность неизвестна" : (s.durationMs / 60000).toFixed(1) + "мин"}, подсказчик ${s.provider}${s.fallback ? " → прежний DeepHint" : ""}.`,
+    ...(katHintLine ? [katHintLine] : []),
     `Подсказок: ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"}).`,
     `Скорость: конец фразы собеседника → экран p50 ${seconds(s.p50)}, p95 ${seconds(s.p95)}.`,
     `Неиспользованные: ${n(s.unused)} — опоздала ${s.reasons.late}, не по теме ${s.reasons.off_topic}, длинная ${s.reasons.long}, неверный факт ${s.reasons.wrong_fact}, неясно ${s.unused === null ? "неясно" : s.reasons.unclear}.`,

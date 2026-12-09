@@ -4,6 +4,19 @@
 
 ---
 
+## 08.12.2026 — KatHint: выключен fallback на DeepHint для чистоты опыта (`KATHINT_FALLBACK_ENABLED=false`)
+
+- **Что поменяли:**
+  - `server/hintEager/policy.ts`, `server/hintEager/controller.ts`, `server/liveHint/runtime.ts`: код fallback KatHint → DeepHint сохранён, но выключен по умолчанию серверной настройкой `KATHINT_FALLBACK_ENABLED` (`false` по умолчанию; включается одной env-настройкой без правки кода).
+  - Пока выключено: при сбое KatHint подсказка не подменяется DeepHint; на экран уходит короткая пометка `hint_status` «KatHint: сбой», а в `calls.metadata.katHint` пишутся `hintsGiven`, `failuresCount` и `failures[]` с причиной каждого сбоя.
+  - `server/callLab/hintSummary.ts`, `server/callLab/hintJournal.ts`: в разбор звонка добавлена отдельная строка `KatHint: подсказок X, сбоев Y (...)`.
+- **Что ожидали:** при искусственном сбое KatHint и выключенном `KATHINT_FALLBACK_ENABLED` DeepHint не вызывается, есть пометка «KatHint: сбой», счётчик/причина и строка в разборе; при `KATHINT_FALLBACK_ENABLED=true` работает прежний fallback на DeepHint.
+- **Что получили (Dev, без БД/Publish, `tsc` PASS, 44/44 тестов PASS):**
+  - `KATHINT_FALLBACK_ENABLED=false` (default): `deepCalled: 0`, `statusFrame: "KatHint: сбой"`, `failuresCount: 1` (`brain_error:SIMULATED_KATHINT_TIMEOUT`), строка разбора `KatHint: подсказок 0, сбоев 1 (brain_error:SIMULATED_KATHINT_TIMEOUT).`.
+  - `KATHINT_FALLBACK_ENABLED=true`: `fallbackStarted: true`, реальный DeepHint (`gpt-5.6-terra`) ответил за `1179 мс` («My mobile data isn't working.»).
+
+---
+
 ## 08.12.2026 — Внедрение KatHint в продукт (Dev) + `tasks/ios/033.md`
 
 - **Что поменяли:**

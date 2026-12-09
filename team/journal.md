@@ -1,3 +1,8 @@
+# 08.12.2026 — KatHint: fallback на DeepHint выключен флагом `KATHINT_FALLBACK_ENABLED` (Dev)
+
+Код fallback KatHint → DeepHint сохранён и выключен настройкой `KATHINT_FALLBACK_ENABLED` (по умолчанию `false`). При сбое KatHint подсказка не подменяется: на экран идёт пометка «KatHint: сбой», в `calls.metadata.katHint` пишутся счётчик и причины сбоев, а в разборе звонка (`hintSummary.ts`) выводится отдельная строка `KatHint: подсказок X, сбоев Y`.
+Проверка в Dev: `tsc` PASS, 44/44 тестов PASS; при `false` DeepHint не вызывается (`deepCalled: 0`), при `true` отрабатывает реальный DeepHint (`1179 мс`). Обновлены `tech-passport.md` и `experiments.md`. Без БД и без Publish.
+
 # 08.12.2026 — Внедрение KatHint в Dev (статус «опыт») + `tasks/ios/033.md`
 
 По решению владельца внедрён третий подсказчик KatHint (без изменений БД, DeepHint, RealHint и движка Кати; Publish владельца):
