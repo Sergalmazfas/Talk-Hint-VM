@@ -6669,3 +6669,17 @@ mtime_ms = 1796676819042
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/c635f554-3ac7-4448-b87a-b60e73266be3/d74a0dc0-f335-418c-9418-d62cd270e4f0"
 storage_version_token = "1796676833435275"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "DvXF4gHbEu5hp-qsFaNcJ"
+uri = "file://generated-artifacts/translator-voice-samples/compare.html"
+type = "html"
+title = "Переводчик: 12 образцов голоса До / После (линия 8 кГц)"
+description = "3 одинаковые английские фразы клоном владельца: ElevenLabs (multilingual_v2 + pcm24→mulaw vs flash_v2_5 + ulaw_8000) и Cartesia (pcm24→mulaw vs pcm_mulaw 8000) в точном звуке телефонной линии 8 кГц μ-law."
+logical_id = "eab03d3f-f37c-4dd7-afed-9b395b7f37e7"
+content_hash = "sha256:342866451f586689429a2c4d0475b7e8dfefa5f349961741869923817f595987"
+size = 1375761
+mtime_ms = 1796785413089
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/eab03d3f-f37c-4dd7-afed-9b395b7f37e7/fad6acab-4420-4def-a89e-20fa402cea0f"
+storage_version_token = "1796785457009512"
+content_type = "text/html"
