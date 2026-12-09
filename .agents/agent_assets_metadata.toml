@@ -6683,3 +6683,17 @@ mtime_ms = 1796785413089
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/eab03d3f-f37c-4dd7-afed-9b395b7f37e7/fad6acab-4420-4def-a89e-20fa402cea0f"
 storage_version_token = "1796785457009512"
 content_type = "text/html"
+
+[[outputs]]
+id = "-OqzM2QEJuOSSgpLqxYDJ"
+uri = "file://generated-artifacts/cartesia-streaming-samples/compare.html"
+type = "html"
+title = "Cartesia поток (WebSocket): 8 образцов До / После (линия 8 кГц)"
+description = "Живой прогон через gpt-realtime + Cartesia клон владельца: 3 короткие фразы и 1 длинная (3 предложения). p50 от конца речи до 1-го пакета в Twilio: 0.96 с → 0.51 с (длинная 1.75 с → 0.53 с)."
+logical_id = "bae918c7-b17e-4107-a9f2-9e1396c26dba"
+content_hash = "sha256:2bd7d481bd625b9eec1ec8c98ba97c569abcb3184859078eda1ebd423a8f2a40"
+size = 1155671
+mtime_ms = 1796786631694
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bae918c7-b17e-4107-a9f2-9e1396c26dba/5efbf143-4f58-4fb3-9f8e-d938bb925887"
+storage_version_token = "1796786677546150"
+content_type = "text/html"
