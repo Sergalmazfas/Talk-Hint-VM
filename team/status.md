@@ -1,5 +1,9 @@
 # Состояние команды и проекта
 
+## 09.12.2026 — Собраны требования Twilio и текущее состояние (`legal/twilio-sms/`)
+
+- Добавлены `legal/twilio-sms/requirements.md` (официальные источники Twilio от 09.12.2026), `current-state.md` (код со строками, Dev БД, read-only Twilio API: 7 номеров, 0 Messaging Services / 0 A2P / 0 Trust Hub; `talkhint.app` заглушки) и `checklist.md`. Код, БД, сайт и production не трогались.
+
 ## 09.12.2026 — Собрана папка `legal/` в GitHub (App Store, Twilio/SMS, конкуренты, черновики)
 
 - Read-only поиск по репозиторию, Dev БД и Object Storage завершён; 16 найденных документов/карточек и сводный `legal/README.md` (с таблицей источников, списком «не найдено» и санитаризацией `[скрыто]`) сложены в `legal/` и запушены в GitHub. Код, БД, `ios/`, сайт и production не трогались.

@@ -1,3 +1,7 @@
+# 09.12.2026 — Требования Twilio и аудит текущего состояния (`legal/twilio-sms/`)
+
+По официальным источникам Twilio (09.12.2026) и read-only проверке кода, Dev БД, Twilio API и `talkhint.app` созданы `legal/twilio-sms/requirements.md`, `legal/twilio-sms/current-state.md` и `legal/twilio-sms/checklist.md`; обновлена таблица в `legal/README.md`. Код, БД, сайт и production не менялись.
+
 # 09.12.2026 — Инвентаризация и выгрузка материалов в `legal/`
 
 Выполнен read-only поиск по файлам Replit, Dev БД и Object Storage по темам App Store, Twilio/SMS/A2P 10DLC, юридическим черновикам и конкурентам (VocaLingo, Lingvanex, TaraAI, AI Phone, Guardianly, Quo, Muse). Собрана папка `legal/` (`app-store/`, `twilio-sms/`, `competitors/`, `our-drafts/`, `README.md`), чувствительные данные заменены на `[скрыто]`, зафиксированы пробелы («не найдено»). Код, БД, `ios/`, сайт и production не менялись.

@@ -3,6 +3,15 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-twilio-requirements-audit"></a>
+
+## 09.12.2026 — Требования Twilio и текущее состояние номеров, звонков и SMS в `legal/twilio-sms/`
+
+По задаче владельца (только чтение и документы; код, БД, сайт и production не менялись; Publish не выполнялся) собраны:
+- `legal/twilio-sms/requirements.md` — официальные требования Twilio (дата проверки 09.12.2026): A2P 10DLC, ISV, Sole Proprietor без EIN (OTP, лимиты, цены с 01.08.2025, сроки), требования к политике/условиям/CTA/`message_flow`/образцам, коды отказов `309xx` (вкл. 15.09.2026), номера США, Primary Compliance Profile (с 03.08.2026), CNAM, STIR/SHAKEN, AUP и Messaging Policy.
+- `legal/twilio-sms/current-state.md` — фактическое состояние по коду (с файлами и строками), Dev БД, read-only Twilio API (7 номеров, 0 Messaging Services, 0 A2P Brands/Campaigns, 0 Trust Hub Profiles/Products) и `talkhint.app` (`/privacy`, `/terms`, `/support` — HTTP 200 с заглушками «Publication pending»).
+- `legal/twilio-sms/checklist.md` — таблица «требование | ссылка | есть у нас | чего нет». Все номера телефонов, SID, ключи и EIN заменены на `[скрыто]`.
+
 <a id="d-2026-12-09-legal-docs-collection"></a>
 
 ## 09.12.2026 — Инвентаризация и выгрузка юридических, App Store, Twilio/SMS и конкурентных материалов в `legal/`
