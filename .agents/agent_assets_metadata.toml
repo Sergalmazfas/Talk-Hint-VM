@@ -6697,3 +6697,17 @@ mtime_ms = 1796786631694
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/bae918c7-b17e-4107-a9f2-9e1396c26dba/5efbf143-4f58-4fb3-9f8e-d938bb925887"
 storage_version_token = "1796786677546150"
 content_type = "text/html"
+
+[[outputs]]
+id = "DwAEydif647SYGqhgh1Px"
+uri = "file://generated-artifacts/elevenlabs-streaming-samples/compare.html"
+type = "html"
+title = "ElevenLabs поток (WebSocket): 8 образцов До / После (линия 8 кГц)"
+description = "Живой прогон через gpt-realtime + ElevenLabs клон владельца (eleven_flash_v2_5, ulaw_8000): 3 короткие + 1 длинная фраза. p50 от конца речи до 1-го пакета в Twilio: 0.65 с → 0.55 с (p95 1.11 с → 0.76 с)."
+logical_id = "13366cbb-83b4-4526-92e9-562eeffff275"
+content_hash = "sha256:c8b2ca8705dc1a93743df9c1de7dcdda19d5a21be3a123432329d33e6805f815"
+size = 761976
+mtime_ms = 1796787944288
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:e62acc35-f5e5-43be-91ea-c3ad7b36be85/13366cbb-83b4-4526-92e9-562eeffff275/1f5f46b7-c086-4908-8fbe-188b8398a606"
+storage_version_token = "1796788009086569"
+content_type = "text/html"
