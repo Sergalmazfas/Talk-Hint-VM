@@ -1,6 +1,6 @@
 # TalkHint Privacy Policy
 
-*DRAFT v0.1 — 09.12.2026. Not published. Items in [brackets] must be filled or confirmed before publication.*
+**DRAFT v0.1 — 09.12.2026. Not published. Items in [brackets] must be filled or confirmed before publication.**
 
 **Last updated:** [DATE OF PUBLICATION]
 
@@ -22,7 +22,7 @@ TalkHint helps people handle phone conversations in English. You can ask our AI 
 - call audio while the call is in progress, to provide speech recognition, AI responses, phrase suggestions and translation;
 - transcripts, translations, phrase suggestions and the call summary.
 
-We do not record or store call audio. Audio is processed in real time only and is not saved after the call ends. We keep the text transcript and summary.
+**We do not record or store call audio.** Audio is processed in real time only and is not saved after the call ends. We keep the text transcript and summary.
 
 **Instructions you give to the assistant.** Tasks you ask the assistant to do, the facts you provide for a call (for example, a reference number or the question to ask), and your confirmations.
 
@@ -54,7 +54,7 @@ If you received a call from TalkHint and do not want to receive such calls, see 
 - To bill your subscription.
 - To comply with law.
 
-We do not sell your personal information. We do not use your calls or messages for advertising. TalkHint does not train AI models on your calls, messages or voice.
+**We do not sell your personal information. We do not use your calls or messages for advertising. TalkHint does not train AI models on your calls, messages or voice.**
 
 ## 4. AI processing
 
@@ -82,7 +82,7 @@ We may also disclose information if required by law, to protect rights and safet
 ## 6. Text messaging (SMS)
 
 - You can send and receive text messages through your TalkHint work number only after you give separate consent. Consent to text messaging is not a condition of using the Service.
-- Mobile phone numbers and SMS consent (opt-in) data are not shared with third parties or affiliates for marketing or promotional purposes. Sharing with the service providers listed in Section 5 that deliver the messages is limited to providing the Service. All the above categories exclude text messaging originator opt-in data and consent; this information will not be shared with any third parties.
+- **Mobile phone numbers and SMS consent (opt-in) data are not shared with third parties or affiliates for marketing or promotional purposes.** Sharing with the service providers listed in Section 5 that deliver the messages is limited to providing the Service. All the above categories exclude text messaging originator opt-in data and consent; this information will not be shared with any third parties.
 - To send business text messages in the United States, carriers require a registration of the sender. With your permission we submit your registration details (for example, your name or business name, address, email and mobile number for verification) to Twilio and The Campaign Registry.
 - Message frequency varies. Message and data rates may apply. Reply STOP to stop receiving messages, HELP for help.
 
@@ -105,7 +105,7 @@ We may also disclose information if required by law, to protect rights and safet
 - **Voice profile.** You can delete your voice profile at any time.
 - **Calendar.** You can disconnect your calendar at any time.
 - **SMS.** Reply STOP to any message to opt out.
-- California residents have the right to know, delete and correct their personal information and not to be discriminated against for using these rights. We do not sell or share personal information for cross-context behavioral advertising.
+- **California residents** have the right to know, delete and correct their personal information and not to be discriminated against for using these rights. We do not sell or share personal information for cross-context behavioral advertising.
 - We will respond to verified requests within 45 days.
 
 ## 9. If TalkHint called you

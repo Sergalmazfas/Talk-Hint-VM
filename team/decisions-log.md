@@ -3,6 +3,7 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+- 09.12.2026 — Добавлен черновик [legal/docs/terms-of-service.md](../legal/docs/terms-of-service.md) v0.2, обновлены решения по Terms в [legal/docs/00-sravnenie-i-resheniya.md](../legal/docs/00-sravnenie-i-resheniya.md) и статус шага 2 в [legal/PLAN.md](../legal/PLAN.md).
 - 09.12.2026 — Добавлены рабочие юридические документы в [legal/docs/](../legal/docs/) (`00-sravnenie-i-resheniya.md` с дополнением пункта «Конкуренты» и `privacy-policy.md` v0.1).
 - 09.12.2026 — Зафиксирован план запуска официальных звонков и SMS TalkHint (ISV, SMS только на рабочем номере, без WhatsApp, адрес UPS): [legal/PLAN.md](../legal/PLAN.md).
 
