@@ -1,3 +1,7 @@
+# 09.12.2026 — Инвентаризация и выгрузка материалов в `legal/`
+
+Выполнен read-only поиск по файлам Replit, Dev БД и Object Storage по темам App Store, Twilio/SMS/A2P 10DLC, юридическим черновикам и конкурентам (VocaLingo, Lingvanex, TaraAI, AI Phone, Guardianly, Quo, Muse). Собрана папка `legal/` (`app-store/`, `twilio-sms/`, `competitors/`, `our-drafts/`, `README.md`), чувствительные данные заменены на `[скрыто]`, зафиксированы пробелы («не найдено»). Код, БД, `ios/`, сайт и production не менялись.
+
 # 09.12.2026 — Переводчик: фикс звука «урывками» (монотонный pacer, Dev)
 
 По разбору `CAf5e764` / `CA0cd3e4` убран поштучный `await delay(20)` и внедрён `createTwilioAudioPacer` (залп 1-го чанка, опережение ≥ 250 мс до 1 с по монотонной сетке `nextSendAt += 20`) для ElevenLabs и Cartesia (потокового и непотокового пути), добавлены `maxPacketGapMs` и `gapsOver40Ms` в `calls.metadata` и `hintSummary.ts`. Живой Dev-прогон длинной фразы (3 предложения): ElevenLabs `gapsOver40Ms = 0` (макс 32 мс, ~0.36 с), Cartesia `gapsOver40Ms = 0` (макс 37 мс, ~0.46 с).

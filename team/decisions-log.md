@@ -3,6 +3,13 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+<a id="d-2026-12-09-legal-docs-collection"></a>
+
+## 09.12.2026 — Инвентаризация и выгрузка юридических, App Store, Twilio/SMS и конкурентных материалов в `legal/`
+
+По задаче владельца выполнен read-only поиск по репозиторию/рабочей папке Replit, Dev БД (`talkhint_project_models`, `company_document_versions`, `company_v3_document_versions`, `company_v3_text_snapshots`) и Object Storage. Код, БД, `ios/`, сайт и production не менялись; Publish не выполнялся.
+- В `legal/` (`app-store/`, `twilio-sms/`, `competitors/`, `our-drafts/`, `README.md`) сложены 16 найденных документов и карточек (выгрузки из базы как есть), заменены чувствительные данные (`[скрыто]`) и перечислены темы, по которым готовых документов не найдено (анкеты App Review / Age Rating / Data Collection, регистрация A2P 10DLC Brand/Campaign/EIN, готовые Privacy/Terms/Consent).
+
 <a id="d-2026-12-09-translator-monotonic-pacer"></a>
 
 ## 09.12.2026 — Переводчик: фикс звука «урывками» (монотонный pacer с опережением 250 мс + метрики пауз)
