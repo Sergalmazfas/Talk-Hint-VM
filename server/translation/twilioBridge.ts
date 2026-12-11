@@ -20,6 +20,7 @@ import {
   createElevenLabsStreamClient,
   type ElevenLabsStreamFactory,
 } from "./elevenLabsStream";
+import { generateDtmfMulawFrames, isValidDtmfDigits } from "./dtmfTone";
 
 const RATE = 24_000;
 const MODEL = process.env.TRANSLATOR_SPIKE_MODEL || "gpt-realtime";
@@ -242,6 +243,64 @@ export function registerTranslatorCall(call: TranslatorCall) {
   timer.unref?.();
 }
 export function getTranslatorCall(id: string) { return calls.get(id); }
+
+export type TranslatorDtmfResult =
+  | { ok: true; digits: string; framesSent: number }
+  | { ok: false; code: "invalid_digits" | "call_not_found" | "guest_not_connected"; error: string };
+
+/**
+ * Injects standard ITU-T Q.23 DTMF tones (8 kHz μ-law 20 ms frames) directly
+ * into the active Guest Twilio Media Stream for an authenticated owner's
+ * Translator call. Does not redirect or drop the call or interrupt translation.
+ */
+export function sendTranslatorDtmf(
+  ownerId: string,
+  rawDigits: unknown,
+  ownerCallSid?: string,
+): TranslatorDtmfResult {
+  if (!isValidDtmfDigits(rawDigits)) {
+    return {
+      ok: false,
+      code: "invalid_digits",
+      error: "Digits must be 1-16 characters from 0-9, *, #",
+    };
+  }
+  let matchedState: BridgeState | undefined;
+  for (const call of Array.from(calls.values())) {
+    if (call.ownerId !== ownerId) continue;
+    if (ownerCallSid && call.ownerCallSid !== ownerCallSid) continue;
+    const state = activeCalls.get(call.id);
+    if (state && !state.finalized && !state.failed) {
+      matchedState = state;
+      break;
+    }
+  }
+  if (!matchedState) {
+    return {
+      ok: false,
+      code: "call_not_found",
+      error: "No active Translator call found for this user",
+    };
+  }
+  const guest = matchedState.legs.get("guest");
+  if (!guest || guest.ws.readyState !== guest.ws.OPEN) {
+    return {
+      ok: false,
+      code: "guest_not_connected",
+      error: "Remote party is not connected yet",
+    };
+  }
+  const frames = generateDtmfMulawFrames(rawDigits);
+  for (const payload of frames) {
+    guest.ws.send(JSON.stringify({
+      event: "media",
+      streamSid: guest.streamSid,
+      media: { payload },
+    }));
+  }
+  return { ok: true, digits: rawDigits, framesSent: frames.length };
+}
+
 export function handleTranslatorGuestStatus(callSid: string, status: string): boolean {
   const terminal = new Set(["completed", "busy", "failed", "no-answer", "canceled"]);
   if (!terminal.has(status)) return false;
@@ -1101,6 +1160,18 @@ export function handleTranslatorTwilioStream(
                 return;
               }
               const turn = responseId ? state.cartesiaTurnsByResponse.get(responseId) : undefined;
+              if (metrics.responseStatus === "completed" && responseId && sourceItemId &&
+                responseSourceItemId === sourceItemId && turn &&
+                !turn.sentAnyText && !turn.pendingWord.trim() && !metrics.translatedTranscript?.trim()) {
+                // Truly empty completed response (e.g. hold music, line click, IVR transfer):
+                // clean up the unused streaming context without tearing down the call.
+                turn.cancelled = true;
+                turn.notify?.();
+                state.cartesiaClient?.cancelContext(responseId);
+                state.cartesiaTurnsByResponse.delete(responseId);
+                state.cartesiaPlaybackQueue = state.cartesiaPlaybackQueue.filter(t => t.responseId !== responseId);
+                return;
+              }
               if (metrics.responseStatus !== "completed" || !responseId || !sourceItemId ||
                 responseSourceItemId !== sourceItemId || !turn ||
                 (!turn.sentAnyText && !turn.pendingWord.trim())) {

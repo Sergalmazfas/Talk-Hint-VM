@@ -1,3 +1,7 @@
+# 11.12.2026 — Переводчик: исправление обрыва и серверный DTMF + задание Mac 036
+
+По разбору звонка в Union (11.12.2026, `status: failed`, `"Text-only Translator response completed without translated text"`) переведён пустой `completed`-ответ в text-only режиме в нефатальный и добавлен безопасный пропуск пустых клон-реплик. Добавлен генератор DTMF-тонов `server/translation/dtmfTone.ts`, `sendTranslatorDtmf` в `twilioBridge.ts`, `POST /api/translator/dtmf` в `routes.ts`, тесты `translatorDtmf.test.ts` и задание для Mac `tasks/ios/036.md`. Dev, без Publish.
+
 # 09.12.2026 — Требования Twilio и аудит текущего состояния (`legal/twilio-sms/`)
 
 По официальным источникам Twilio (09.12.2026) и read-only проверке кода, Dev БД, Twilio API и `talkhint.app` созданы `legal/twilio-sms/requirements.md`, `legal/twilio-sms/current-state.md` и `legal/twilio-sms/checklist.md`; обновлена таблица в `legal/README.md`. Код, БД, сайт и production не менялись.

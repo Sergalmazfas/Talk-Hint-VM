@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 11.12.2026 — Переводчик: исправлен обрыв при переключении и добавлен серверный DTMF (Dev)
+
+- Установлена причина обрыва звонка в Union (11.12.2026): пустой `completed`-ответ OpenAI в text-only режиме помечался как `fatal: true` и завершал оба плеча. Исправлено в `server/translation/openaiRealtimeTranslator.ts` и `server/translation/twilioBridge.ts`.
+- Добавлен генератор DTMF `server/translation/dtmfTone.ts` и эндпоинт `POST /api/translator/dtmf` (инжекция 8 кГц μ-law в плечо `guest`); iOS-часть передана Mac через `tasks/ios/036.md`. Publish не делался.
+
 ## 09.12.2026 — Собраны требования Twilio и текущее состояние (`legal/twilio-sms/`)
 
 - Добавлены `legal/twilio-sms/requirements.md` (официальные источники Twilio от 09.12.2026), `current-state.md` (код со строками, Dev БД, read-only Twilio API: 7 номеров, 0 Messaging Services / 0 A2P / 0 Trust Hub; `talkhint.app` заглушки) и `checklist.md`. Код, БД, сайт и production не трогались.

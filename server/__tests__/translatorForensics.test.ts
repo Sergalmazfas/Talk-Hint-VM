@@ -76,7 +76,7 @@ describe("adapter hard 1→1 invariants (live detectors)", () => {
     expect(events.some(e => e.type === "error")).toBe(false);
   });
 
-  it("fails closed when a completed text-only response has no translation", () => {
+  it("treats an empty completed text-only response as non-fatal so live calls do not drop", () => {
     const { events, feed } = makeTextSession();
     feed({ type: "input_audio_buffer.committed", item_id: "item_empty" });
     feed({ type: "response.created", response: { id: "resp_empty" } });
@@ -84,7 +84,7 @@ describe("adapter hard 1→1 invariants (live detectors)", () => {
     expect(events).toContainEqual({
       type: "error",
       message: "Text-only Translator response completed without translated text",
-      fatal: true,
+      fatal: false,
     });
     expect(events.some(e => e.type === "translated_audio")).toBe(false);
   });

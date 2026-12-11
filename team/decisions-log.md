@@ -3,6 +3,7 @@
 Новые записи сверху. Одна строка — одно решение. Статус: в работе / сделано / отменено.
 Порядок ведения — в [README.md](README.md#журнал-решений).
 
+- 11.12.2026 — Исправлен обрыв телефонного Переводчика при пустом ответе OpenAI на переключении/тишине (`fatal: false` в `openaiRealtimeTranslator.ts` и безопасный пропуск в `twilioBridge.ts`), добавлен серверный DTMF `POST /api/translator/dtmf` (8 кГц μ-law в плечо `guest`) и задание для Mac [tasks/ios/036.md](../tasks/ios/036.md) (Dev, без Publish).
 - 09.12.2026 — Добавлен черновик [legal/docs/terms-of-service.md](../legal/docs/terms-of-service.md) v0.2, обновлены решения по Terms в [legal/docs/00-sravnenie-i-resheniya.md](../legal/docs/00-sravnenie-i-resheniya.md) и статус шага 2 в [legal/PLAN.md](../legal/PLAN.md).
 - 09.12.2026 — Добавлены рабочие юридические документы в [legal/docs/](../legal/docs/) (`00-sravnenie-i-resheniya.md` с дополнением пункта «Конкуренты» и `privacy-policy.md` v0.1).
 - 09.12.2026 — Зафиксирован план запуска официальных звонков и SMS TalkHint (ISV, SMS только на рабочем номере, без WhatsApp, адрес UPS): [legal/PLAN.md](../legal/PLAN.md).

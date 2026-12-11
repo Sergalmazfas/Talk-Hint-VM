@@ -50,7 +50,7 @@ import { registerAdminWebBoundary } from "./adminWeb";
 import { registerMeetingPreflight } from "./meeting/routes";
 import { registerMeetingApi } from "./meeting/api";
 import { registerProjectModel } from "./projectModel/routes";
-import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback } from "./translation/twilioBridge";
+import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback, sendTranslatorDtmf } from "./translation/twilioBridge";
 import { getClone, getCartesiaClone } from "./voiceLab/store";
 import { requireReadyTranslatorClone, resolveTranslatorCloneProvider } from "./translation/cloneSpeech";
 import { registerSecretaryRoutes } from "./secretary/routes";
@@ -2991,6 +2991,21 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       console.error("[BillingPortal] Error:", error);
       res.status(500).json({ error: error.message });
     }
+  });
+
+  // Send DTMF tones into an active Translator call's Guest Twilio Media Stream.
+  app.post("/api/translator/dtmf", authMiddleware, (req, res) => {
+    const digits = req.body?.digits;
+    const rawCallSid = req.body?.callSid;
+    const callSid = typeof rawCallSid === "string" && rawCallSid.trim() ? rawCallSid.trim() : undefined;
+    const result = sendTranslatorDtmf(req.user!.id, digits, callSid);
+    if (!result.ok) {
+      const status = result.code === "invalid_digits" ? 400
+        : result.code === "call_not_found" ? 404
+        : 409;
+      return res.status(status).json({ ok: false, code: result.code, error: result.error });
+    }
+    return res.json({ ok: true, digits: result.digits, framesSent: result.framesSent });
   });
 
   // Phone numbers endpoints - with graceful degradation

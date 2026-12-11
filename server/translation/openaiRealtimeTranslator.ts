@@ -615,10 +615,14 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           st === "completed" &&
           !this.translatedTranscript.trim()
         ) {
+          log(
+            `[Translator] text-only response completed without translated text (responseId=${responseId || "none"}, sourceItemId=${sourceItemId || "none"}); ignoring empty turn`,
+            "translator",
+          );
           this.emit({
             type: "error",
             message: "Text-only Translator response completed without translated text",
-            fatal: true,
+            fatal: false,
           });
         }
         const usage = msg.response?.usage;
