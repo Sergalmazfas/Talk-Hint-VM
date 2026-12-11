@@ -78,6 +78,7 @@
 		53910520A81E1A7BA802D19B /* ChatPhoneContextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 314FF27F65421BE7EF3449AB /* ChatPhoneContextTests.swift */; };
 		551D179ADB00F2072D8EA828 /* CallProfilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6E204DF7D165CCFB1E33887 /* CallProfilesTests.swift */; };
 		59C130955AF99C50ADE0F120 /* AvailableNumbersViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB8AB27F1F5543A66FDE461B /* AvailableNumbersViewController.swift */; };
+		5AA644946EC3E41BA48A53C4 /* TranslatorDtmfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06DD327694689450A4F1853 /* TranslatorDtmfTests.swift */; };
 		5AFDACFB51267FA4D0808C4B /* ParticlesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0187787FD1CECC5400973A22 /* ParticlesView.swift */; };
 		5B72FD585E539B49E947314C /* ChatHintFoxCaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8289EB7D1EBD839F16D31F94 /* ChatHintFoxCaseTests.swift */; };
 		5DC3CE89EC1A7EF6A3DDEB3B /* KatHintProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F264778AFFBE3FEDC252F030 /* KatHintProviderTests.swift */; };
@@ -385,6 +386,7 @@
 		AC5B2BCCF208FF04BFE353F0 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/HintFox.strings; sourceTree = "<group>"; };
 		AF187E31B4086D4F65DC49F6 /* ChatDocuments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDocuments.swift; sourceTree = "<group>"; };
 		AFF788CBBF23F235C28D1244 /* CopilotAudioDevice.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CopilotAudioDevice.h; sourceTree = "<group>"; };
+		B06DD327694689450A4F1853 /* TranslatorDtmfTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslatorDtmfTests.swift; sourceTree = "<group>"; };
 		B08E262CEAD838623974E7A0 /* SecretaryLiveCallViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretaryLiveCallViewController.swift; sourceTree = "<group>"; };
 		B0D658C6506F0D260C3E1F1B /* TranslatorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslatorViewController.swift; sourceTree = "<group>"; };
 		B2C7D618C9C2B033A2AF2AFC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -594,6 +596,7 @@
 				05F842689F19DE2A97522448 /* SecretaryVoicePreferenceTests.swift */,
 				92CE6F9D333EFD999930B398 /* SessionCredentialsTests.swift */,
 				49D086D111D8600E30DC3868 /* SharedHintPipelineTests.swift */,
+				B06DD327694689450A4F1853 /* TranslatorDtmfTests.swift */,
 				176FFB74C8B5D03F17A35D8D /* TranslatorModeTests.swift */,
 			);
 			path = TalkHintTests;
@@ -1116,6 +1119,7 @@
 				0DA1843FDD81C9489EBFA3C6 /* SecretaryVoicePreferenceTests.swift in Sources */,
 				B2E0E4324BB08851BB91F4F2 /* SessionCredentialsTests.swift in Sources */,
 				E07E50E818B7DFA5D6DA6A6D /* SharedHintPipelineTests.swift in Sources */,
+				5AA644946EC3E41BA48A53C4 /* TranslatorDtmfTests.swift in Sources */,
 				F35465452CEE6739EA2C05EE /* TranslatorModeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

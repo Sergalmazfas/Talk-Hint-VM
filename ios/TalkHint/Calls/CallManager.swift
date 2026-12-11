@@ -366,7 +366,17 @@ final class CallManager: NSObject {
         guard inCallScreen == nil, translatorScreen == nil, let session = sessions[uuid] else { return }
         guard let top = Self.topViewController() else { return }
         if session.mode == .translator {
-            let screen = TranslatorViewController(callerName: session.remoteLabel)
+            // 036: the guest is on the server bridge's outbound leg, so DTMF is
+            // injected server-side; `call.sendDigits` is never used here.
+            let screen = TranslatorViewController(
+                callerName: session.remoteLabel,
+                callSid: session.callSid ?? twilioCallSid,
+                isCallConnected: { [weak self] in
+                    self?.sessions[uuid]?.twilioCall?.state == .connected
+                },
+                dtmfSend: { digits, callSid in
+                    try await APIClient.shared.sendTranslatorDtmf(digits: digits, callSid: callSid)
+                })
             translatorScreen = screen
             top.present(screen, animated: true)
             return

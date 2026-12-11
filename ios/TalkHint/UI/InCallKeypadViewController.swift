@@ -107,5 +107,12 @@ final class InCallKeypadViewController: UIViewController {
         digitsLabel.text = displayedDigits
     }
 
+    /// Shows a late (asynchronous) send failure without closing the keypad.
+    func showError(_ text: String) {
+        loadViewIfNeeded()
+        errorLabel.text = text
+        errorLabel.isHidden = false
+    }
+
     @objc private func closeTapped() { dismiss(animated: true) }
 }

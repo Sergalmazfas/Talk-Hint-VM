@@ -288,6 +288,16 @@ final class APIClient {
         _ = try await request("/api/call/reject", method: "POST", json: body, authenticated: true)
     }
 
+    /// 036: Translator calls run through the server bridge, so a local
+    /// `call.sendDigits` never reaches the guest. The server injects the DTMF
+    /// tones into the guest leg; `callSid` is checked against the owner's call.
+    func sendTranslatorDtmf(digits: String, callSid: String?) async throws {
+        var body: [String: Any] = ["digits": digits]
+        if let callSid, !callSid.isEmpty { body["callSid"] = callSid }
+        _ = try await request("/api/translator/dtmf", method: "POST", json: body, authenticated: true,
+                              timeout: 10)
+    }
+
     /// Fetches a Twilio Voice access token (identity user-{userId},
     /// outgoingApplicationSid = TWILIO_TWIML_APP_SID) used for the outbound
     /// connect() into the conference.

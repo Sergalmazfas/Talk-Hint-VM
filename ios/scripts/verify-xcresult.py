@@ -171,6 +171,14 @@ REQUIRED_TESTS = {
         "testKeypadButtonsDispatchAndCompactScreenCanScroll",
         "testFailedDispatchShowsErrorWithoutDisplayingUnsentDigits",
     ),
+    "TranslatorDtmfTests": (
+        "testTranslatorScreenHasKeypadButtonThatOpensKeypad",
+        "testKeypadDigitsAreSentInOrderWithCallSid",
+        "testMissingCallSidDisconnectedOrInvalidDigitsAreUnavailable",
+        "testServerRefusalIsShownInOpenKeypadWithoutClosingIt",
+        "testDtmfRequestPostsDigitsAndCallSidWithBearer",
+        "testDtmfRequestNon2xxThrows",
+    ),
     "PreparedHintPlansTests": (
         "testDecodesCommonPlanAndUnknownAnswers",
         "testAuthenticatedPreviewUsesGETAndNoBody",

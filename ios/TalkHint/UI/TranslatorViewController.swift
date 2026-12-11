@@ -11,6 +11,15 @@ final class TranslatorViewController: UIViewController {
     private let feedStack = UIStackView()
     private let muteButton = UIButton(type: .system)
     private let routeButton = UIButton(type: .system)
+    private let keypadButton = UIButton(type: .system)
+    /// 036: the call is bridged by the server, so DTMF goes through
+    /// `POST /api/translator/dtmf` rather than `call.sendDigits`.
+    typealias DtmfSend = (_ digits: String, _ callSid: String) async throws -> Void
+    let callSid: String?
+    private let isCallConnected: () -> Bool
+    private let dtmfSend: DtmfSend?
+    /// Serialises key presses so tones reach the guest in the tapped order.
+    private var dtmfChain: Task<Void, Never>?
     private var currentGuest: Card?
     private var currentOwner: Card?
 
@@ -25,8 +34,12 @@ final class TranslatorViewController: UIViewController {
         }
     }
 
-    init(callerName: String) {
+    init(callerName: String, callSid: String? = nil,
+         isCallConnected: @escaping () -> Bool = { false }, dtmfSend: DtmfSend? = nil) {
         self.callerName = callerName
+        self.callSid = callSid
+        self.isCallConnected = isCallConnected
+        self.dtmfSend = dtmfSend
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -48,7 +61,43 @@ final class TranslatorViewController: UIViewController {
 
     func teardown() {
         stream.stop()
-        dismiss(animated: true)
+        dtmfChain?.cancel()
+        dtmfChain = nil
+        if let presenter = presentingViewController {
+            // Dismiss the whole call stack, including an open keypad sheet.
+            presenter.dismiss(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+
+    /// Keypad callback: `false` makes the keypad show `incall.keypad.unavailable`.
+    /// A server refusal arrives later and is shown without touching the call.
+    func sendKeypadDigits(_ digits: String) -> Bool {
+        guard let callSid, !callSid.isEmpty, let dtmfSend, isCallConnected(),
+              digits.count <= 16, HintDtmf.isValid(digits) else { return false }
+        let previous = dtmfChain
+        dtmfChain = Task { @MainActor [weak self] in
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            do {
+                try await dtmfSend(digits, callSid)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.showDtmfError(error)
+            }
+        }
+        return true
+    }
+
+    private func showDtmfError(_ error: Error) {
+        print("[Translator] DTMF failed: \(error.localizedDescription)")
+        let text = NSLocalizedString("incall.keypad.unavailable", comment: "")
+        if let keypad = presentedViewController as? InCallKeypadViewController {
+            keypad.showError(text)
+        } else {
+            statusLabel.text = text
+        }
     }
 
     func refreshMuteButton() {
@@ -117,8 +166,12 @@ final class TranslatorViewController: UIViewController {
         end.addTarget(self, action: #selector(endTapped), for: .touchUpInside)
         configure(routeButton, image: "speaker.wave.2.fill", id: "button-translator-audio-route", diameter: 44)
         routeButton.addTarget(self, action: #selector(routeTapped), for: .touchUpInside)
+        configure(keypadButton, image: "circle.grid.3x3.fill", id: "button-translator-keypad", diameter: 44)
+        keypadButton.accessibilityLabel = NSLocalizedString("incall.keypad.title", comment: "")
+        keypadButton.addTarget(self, action: #selector(keypadTapped), for: .touchUpInside)
         let row = UIStackView(arrangedSubviews: [
             control(muteButton, NSLocalizedString("incall.mute", comment: "")),
+            control(keypadButton, NSLocalizedString("incall.keypad.title", comment: "")),
             control(end, NSLocalizedString("incall.end", comment: "")),
             control(routeButton, NSLocalizedString("incall.route.speaker", comment: "")),
         ])
@@ -156,6 +209,12 @@ final class TranslatorViewController: UIViewController {
 
     @objc private func muteTapped() { CallManager.shared.toggleMute() }
     @objc private func endTapped() { CallManager.shared.endCall() }
+    @objc private func keypadTapped() {
+        guard presentedViewController == nil else { return }
+        present(InCallKeypadViewController(sendDigits: { [weak self] digits in
+            self?.sendKeypadDigits(digits) ?? false
+        }), animated: true)
+    }
     @objc private func routeTapped() {
         let useSpeaker = routeButton.accessibilityValue != "speaker"
         CallManager.shared.setSpeakerEnabled(useSpeaker)
