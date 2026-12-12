@@ -8,6 +8,7 @@
 
 import WebSocket from "ws";
 import { tlog as log } from "./logger";
+import { isNumericUtterance } from "./digitMode";
 import type {
   RealtimeTranslationConfig,
   RealtimeTranslationProvider,
@@ -27,6 +28,8 @@ const DEFAULT_VOICE = process.env.TRANSLATOR_SPIKE_VOICE || "marin";
  * "Fine") to clear the gate while typical noise/intake bursts (~0.5 s) do not.
  */
 export const MICROTURN_MIN_AUDIO_MS = 700;
+export const DEFAULT_VAD_SILENCE_MS = 500;
+export const DIGIT_MODE_VAD_SILENCE_MS = 1_500;
 
 // FROZEN interpreter prompt (attached verbatim to the spike report).
 // Pure-translation behavior is the top acceptance gate: the model must never
@@ -57,7 +60,7 @@ function strictInterpreterRules(): string[] {
     `3. NEVER add filler words or acknowledgements (no "yeah", "okay", "mm-hmm", "sure", "got it") that the speaker did not say.`,
     `4. NEVER explain, comment, apologize, or mention that you are translating.`,
     `5. Preserve meaning exactly. Do not soften, embellish, summarize, or "improve" facts.`,
-    `6. Numbers, dates, times, prices, addresses, phone numbers and proper names must be carried over EXACTLY. Spell out phone numbers digit by digit in the target language.`,
+    `6. Numbers, dates, times, prices, addresses, phone numbers and proper names must be carried over EXACTLY. Always spell out phone numbers and dictated digit sequences digit by digit in English words with comma-separated groups (for example: "five five five, two one eight, seven four eight five"), never as one merged number.`,
     `7. Keep the speaker's tone and register (formal/informal).`,
     `8. If the speaker corrects themselves mid-sentence, translate only the corrected final meaning.`,
     `9. If the audio is unintelligible or silent, say NOTHING. Never invent content.`,
@@ -188,6 +191,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   // committed source turn; finished/cancelled response ids detect output that
   // keeps flowing after response.done (a cancelled response "kept talking").
   private currentResponseId?: string;
+  private currentVadSilenceMs = DEFAULT_VAD_SILENCE_MS;
   private responsesForHeadItem = 0;
   private finishedResponseIds = new Set<string>();
   private outputAfterDoneFlagged = new Set<string>();
@@ -276,15 +280,24 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   private sendSessionUpdate() {
     // GA session shape. If the server rejects it we surface the error event
     // honestly — no silent downgrade.
+    const fixedLanguage =
+      this.config.sourceLangHint && this.config.sourceLangHint !== "auto"
+        ? this.config.sourceLangHint
+        : undefined;
+    const transcription: Record<string, unknown> = {
+      model: "gpt-4o-mini-transcribe",
+      ...(fixedLanguage ? { language: fixedLanguage } : {}),
+      ...(this.config.transcriptionPrompt ? { prompt: this.config.transcriptionPrompt } : {}),
+    };
     const audio: any = {
       input: {
         format: { type: "audio/pcm", rate: this.config.inputFormat.sampleRateHz },
-        transcription: { model: "gpt-4o-mini-transcribe" },
+        transcription,
         turn_detection: this.config.manualTurn ? null : {
           type: "server_vad",
           threshold: 0.5,
           prefix_padding_ms: 300,
-          silence_duration_ms: 500,
+          silence_duration_ms: this.currentVadSilenceMs,
         },
       },
     };
@@ -492,6 +505,17 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           this.sourceTranscript = transcript;
           if (msg.item_id) this.transcriptsByItem.set(msg.item_id, transcript);
           this.emit({ type: "source_transcript", text: transcript, itemId: msg.item_id });
+          // Digit dictation mode: extend VAD silence window to 1.5s when digits/numerals
+          // are being dictated so pauses between digit groups do not split or cancel turns.
+          if (!this.config.manualTurn) {
+            const desiredSilence = isNumericUtterance(transcript)
+              ? DIGIT_MODE_VAD_SILENCE_MS
+              : DEFAULT_VAD_SILENCE_MS;
+            if (desiredSilence !== this.currentVadSilenceMs) {
+              this.currentVadSilenceMs = desiredSilence;
+              this.sendSessionUpdate();
+            }
+          }
         }
         // Secondary gate: if the transcription arrives while the response is
         // still in-flight (currentResponseId is set) and the text is completely

@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 12.12.2026 — Переводчик: режим диктовки цифр, фиксация языка STT и разбор в письме (Dev)
+
+- Разобран звонок Mint Mobile 12.12 23:03–23:05 UTC: «двести восемнадцать» пропала из-за отмены `turn_detected` при `silence_duration_ms: 500`, а «Дверь 54.» и корейское «응.» — из-за незафиксированного `language` в `gpt-4o-mini-transcribe`.
+- В Dev добавлены `digitMode.ts` (VAD 1.5 с на числах, склейка, озвучка по цифрам группами, fallback без потери фразы), фиксация `language` + `prompt` в `openaiRealtimeTranslator.ts`, и детерминированный разбор звонка переводчика в письме (`translatorNotice.ts` / `policy.ts`). БД и production не трогались.
+
 ## 12.12.2026 — Катя: «Шепнуть Кате», «Катя спрашивает хозяина» (сервер Dev) и задание Mac 038
 
 - Реализована серверная часть (A–D) в Dev без правок БД и без Publish: `ownerLiveAssist.ts`, `POST /api/secretary/tasks/:id/whisper` и `/owner-reply`, инструмент `ask_owner` (30 с таймаут + APNs push), запрет паролей/PIN/OTP/CVV (`422`), маскировка чувствительных чисел во всех 5 точках сохранения и разбора (`retellPhone.ts`, `ivrPhone.ts`, `summary.ts`/`tasks.ts`, `routes.ts`, `secretaryReview.ts`), очистка RAM по окончании звонка.

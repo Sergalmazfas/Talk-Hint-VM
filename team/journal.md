@@ -1,3 +1,7 @@
+# 12.12.2026 — Переводчик: диктовка номеров, фиксация языка STT и разбор в письме
+
+Разобран звонок 12.12 23:03–23:05 UTC (Mint Mobile), добавлен `server/translation/digitMode.ts`, фиксация `language` + словаря цифр в `openaiRealtimeTranslator.ts`, склейка и fallback озвучки цифр в `twilioBridge.ts`, и простой разбор с цифрами в письме (`server/callLab/translatorNotice.ts`, `policy.ts`). Dev, без правок БД и без Publish.
+
 # 12.12.2026 — Катя: «Шепнуть Кате», `ask_owner` (30 с), маскировка и задание Mac 038
 
 Добавлены `server/secretary/ownerLiveAssist.ts`, маршруты `/whisper` и `/owner-reply`, `ask_owner` + push, `agent_interrupt` в тишине, маскировка во всех 5 точках хранения/разбора, тесты `secretaryOwnerLiveAssist.test.ts` и задание `tasks/ios/038.md` по макету владельца. Dev, без правок БД, без `ios/` и без Publish.

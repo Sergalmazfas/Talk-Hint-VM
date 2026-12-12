@@ -24,6 +24,8 @@ export interface RealtimeTranslationConfig {
   languages: [string, string];
   /** "auto" (default) or a hint for the expected source language. */
   sourceLangHint?: "auto" | string;
+  /** Optional transcription prompt / vocabulary hint for input STT. */
+  transcriptionPrompt?: string;
   /**
    * Directed mode: translate EVERY utterance into this language (ISO 639-1).
    * Mixed-language input must yield ONE utterance in this language.

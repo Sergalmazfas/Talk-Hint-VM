@@ -1,4 +1,5 @@
 import { recordedCallVersion } from "../codeVersion";
+import { buildTranslatorCallNotice } from "./translatorNotice";
 /** Owner decision 2026-10-28. Never authorizes other users or new recordings. */
 export const labRelease = {
   version: "owner-calls-v6",
@@ -25,6 +26,9 @@ export function modeLabel(mode: string) {
 
 export function modeNotice(call: any, environment: string) {
   const mode = call.lab_mode ?? "unknown";
+  if (mode === "translator") {
+    return buildTranslatorCallNotice(call, environment);
+  }
   return {
     format: "talkhint.plab.mode-notice", version: 1, lab_release: labRelease,
     mode, call_id: call.call_sid, environment, synthetic: false,

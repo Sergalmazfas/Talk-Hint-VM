@@ -22,6 +22,13 @@ import {
 } from "./elevenLabsStream";
 import { generateDtmfMulawFrames, isValidDtmfDigits } from "./dtmfTone";
 import { createRingbackPlayer, type RingbackPlayer } from "./ringbackTone";
+import {
+  RU_PHONE_TRANSCRIPTION_PROMPT,
+  expandPhoneNumbersToEnglishWords,
+  extractDigitsFromSpokenText,
+  formatDigitsSpokenEnglish,
+  isNumericUtterance,
+} from "./digitMode";
 
 const RATE = 24_000;
 const MODEL = process.env.TRANSLATOR_SPIKE_MODEL || "gpt-realtime";
@@ -172,6 +179,7 @@ type BridgeState = {
   guestStatuses: TranslatorGuestStatusEntry[];
   lastGuestStatus?: TranslatorGuestStatus;
   ringback?: RingbackPlayer;
+  digitDictation?: { digits: string; timer: ReturnType<typeof setTimeout> | null };
   transcriptsByItem: Map<string, string>;
   ownerPlaybackTokens: Set<string>;
   translationPlaybackTokenByLeg: Map<TranslatorLeg, string>;
@@ -920,6 +928,81 @@ function summarizeCloneTimings(entries: BridgeState["cloneTimings"]) {
   return { entries: entries.slice(-200), byProvider };
 }
 
+const DIGIT_DICTATION_FLUSH_MS = 1_500;
+
+function flushDigitDictationFallback(call: RegisteredTranslatorCall, state: BridgeState) {
+  if (state.finalized || state.failed || !state.digitDictation?.digits) return;
+  const accumulated = state.digitDictation.digits;
+  state.digitDictation.digits = "";
+  if (state.digitDictation.timer) {
+    clearTimeout(state.digitDictation.timer);
+    state.digitDictation.timer = null;
+  }
+  const spokenText = formatDigitsSpokenEnglish(accumulated);
+  if (!spokenText) return;
+  const syntheticId = `digit-fallback-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  sendFeed(call.ownerId, {
+    type: "translated_transcript_done",
+    callSid: call.ownerCallSid,
+    leg: "owner",
+    text: spokenText,
+    responseId: syntheticId,
+  });
+  if (useStreamingClone(call) && state.cartesiaClient) {
+    const turn: CartesiaStreamTurn = {
+      responseId: syntheticId,
+      sourceItemId: syntheticId,
+      speechStoppedAtMs: Date.now(),
+      firstDeltaAtMs: Date.now(),
+      firstByteAtMs: null,
+      firstTwilioPacketAtMs: null,
+      translationDoneAtMs: Date.now(),
+      pendingWord: spokenText,
+      sentAnyText: false,
+      textDone: false,
+      audioDone: false,
+      cancelled: false,
+      playbackStarted: false,
+      audioChunks: [],
+      totalAudioBytes: 0,
+    };
+    state.cartesiaTurnsByResponse.set(syntheticId, turn);
+    state.cartesiaPlaybackQueue.push(turn);
+    finishCartesiaTurnText(turn, state.cartesiaClient);
+    void drainCartesiaPlaybackQueue(call, state);
+  } else if (call.cloneVoiceId) {
+    if (state.cloneQueue.length < 3) {
+      state.cloneQueue.push({
+        responseId: syntheticId,
+        sourceItemId: syntheticId,
+        text: spokenText,
+        translationDoneAtMs: Date.now(),
+      });
+      void drainCloneQueue(call, state);
+    }
+  }
+}
+
+function queueDigitDictationFallback(call: RegisteredTranslatorCall, state: BridgeState, digits: string) {
+  if (!digits || state.finalized || state.failed) return;
+  if (!state.digitDictation) {
+    state.digitDictation = { digits: "", timer: null };
+  }
+  state.digitDictation.digits += digits;
+  if (state.digitDictation.timer) {
+    clearTimeout(state.digitDictation.timer);
+    state.digitDictation.timer = null;
+  }
+  if (state.digitDictation.digits.length >= 10) {
+    flushDigitDictationFallback(call, state);
+    return;
+  }
+  state.digitDictation.timer = setTimeout(() => {
+    flushDigitDictationFallback(call, state);
+  }, DIGIT_DICTATION_FLUSH_MS);
+  (state.digitDictation.timer as any).unref?.();
+}
+
 /** Pair two independently-streamed Twilio legs with explicit asymmetric routing. */
 export function handleTranslatorTwilioStream(
   ws: WebSocket,
@@ -967,6 +1050,10 @@ export function handleTranslatorTwilioStream(
     state.finalized = true;
     state.failed = failed;
     state.ringback?.stop(true);
+    if (state.digitDictation?.timer) {
+      clearTimeout(state.digitDictation.timer);
+      state.digitDictation.timer = null;
+    }
     if (reason) state.errors.push(reason);
     state.cloneAbortController?.abort();
     state.cloneQueue = [];
@@ -1047,6 +1134,7 @@ export function handleTranslatorTwilioStream(
         session = await provider.startSession({
           languages: ["ru", "en"],
           sourceLangHint: leg === "owner" ? "ru" : "en",
+          ...(leg === "owner" ? { transcriptionPrompt: RU_PHONE_TRANSCRIPTION_PROMPT } : {}),
           outputLanguage: leg === "owner" ? "en" : "ru",
           outputMode: leg === "owner" && call.cloneVoiceId
             ? "text"
@@ -1265,6 +1353,11 @@ export function handleTranslatorTwilioStream(
               if (responseId) state.cloneSourceByResponse.delete(responseId);
               if (responseId && (metrics.responseStatus === "cancelled" || metrics.cancelled)) {
                 state.cloneCancelledResponses.delete(responseId);
+                const src = metrics.sourceTranscript || "";
+                if (isNumericUtterance(src)) {
+                  const digits = extractDigitsFromSpokenText(src);
+                  if (digits) queueDigitDictationFallback(call, state, digits);
+                }
                 return;
               }
               const turn = responseId ? state.cartesiaTurnsByResponse.get(responseId) : undefined;
@@ -1278,6 +1371,11 @@ export function handleTranslatorTwilioStream(
                 state.cartesiaClient?.cancelContext(responseId);
                 state.cartesiaTurnsByResponse.delete(responseId);
                 state.cartesiaPlaybackQueue = state.cartesiaPlaybackQueue.filter(t => t.responseId !== responseId);
+                const src = metrics.sourceTranscript || "";
+                if (isNumericUtterance(src)) {
+                  const digits = extractDigitsFromSpokenText(src);
+                  if (digits) queueDigitDictationFallback(call, state, digits);
+                }
                 return;
               }
               if (metrics.responseStatus !== "completed" || !responseId || !sourceItemId ||
@@ -1299,6 +1397,11 @@ export function handleTranslatorTwilioStream(
                 state.cloneTextByResponse.delete(responseId);
                 state.cloneSourceByResponse.delete(responseId);
                 state.cloneCancelledResponses.delete(responseId);
+                const src = metrics.sourceTranscript || "";
+                if (isNumericUtterance(src)) {
+                  const digits = extractDigitsFromSpokenText(src);
+                  if (digits) queueDigitDictationFallback(call, state, digits);
+                }
                 return;
               }
               const responseText = responseId ? state.cloneTextByResponse.get(responseId) : undefined;
@@ -1307,7 +1410,26 @@ export function handleTranslatorTwilioStream(
                 state.cloneTextByResponse.delete(responseId);
                 state.cloneSourceByResponse.delete(responseId);
               }
-              const text = (responseText || "").trim();
+              let text = expandPhoneNumbersToEnglishWords((responseText || "").trim());
+              if (!text && isNumericUtterance(metrics.sourceTranscript || "")) {
+                const digits = extractDigitsFromSpokenText(metrics.sourceTranscript || "");
+                if (digits) {
+                  queueDigitDictationFallback(call, state, digits);
+                  return;
+                }
+              }
+              if (state.digitDictation?.digits && isNumericUtterance(metrics.sourceTranscript || text)) {
+                const moreDigits = extractDigitsFromSpokenText(metrics.sourceTranscript || text);
+                if (moreDigits) {
+                  if (state.digitDictation.timer) {
+                    clearTimeout(state.digitDictation.timer);
+                    state.digitDictation.timer = null;
+                  }
+                  const combined = `${state.digitDictation.digits}${moreDigits}`;
+                  state.digitDictation.digits = "";
+                  text = formatDigitsSpokenEnglish(combined);
+                }
+              }
               if (metrics.responseStatus !== "completed" || !responseId || !sourceItemId ||
                 responseSourceItemId !== sourceItemId || !text || !isSafeEnglishTranslation(text)) {
                 finishBridge(true, "Owner cloned voice received an incomplete or non-English translation");
