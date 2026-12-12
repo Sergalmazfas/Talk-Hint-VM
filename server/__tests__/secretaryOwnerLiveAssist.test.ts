@@ -8,6 +8,8 @@ import {
   detectBlockedSecret,
   getActiveOwnerQuestion,
   getTaskSensitiveValues,
+  isKatyaAskOwnerEnabled,
+  isLuhnValid,
   maskSensitiveText,
   maskTextForTask,
   openOwnerQuestion,
@@ -15,7 +17,7 @@ import {
   resolveOwnerQuestion,
 } from "../secretary/ownerLiveAssist";
 import { RetellEngineRegistry } from "../secretaryLab/retellEngine";
-import { SecretaryConversationEngine, type EngineStream, type TelephoneTools } from "../secretary/conversationEngine";
+import { getSecretaryPhoneTools, SecretaryConversationEngine, type EngineStream, type TelephoneTools } from "../secretary/conversationEngine";
 import { secretaryEvidence } from "../aiCrew/secretaryReview";
 import { observeSecretaryFeed, publishSecretaryFeedEvent, type SecretaryFeedEvent } from "../secretary/feed";
 
@@ -216,34 +218,61 @@ describe("Secretary owner live assist: secrets filter, masking, whispers, ask_ow
     unsub();
   });
 
-  it("Scenario 4: masks SSN, last-4 digits, and account numbers in transcripts, summaries, and AI Crew evidence", () => {
+  it("Scenario 4: preserves phones & order numbers, masks owner whispers, SSN, and Luhn-valid cards", () => {
     const id = track("task-masking");
-    registerOwnerWhisper(id, "скажи, что последние 4 цифры SSN — 4567, счёт 9876543210");
+    registerOwnerWhisper(id, "SSN 4567");
 
-    const transcriptLine = "Secretary: The last four digits are 4567, full SSN 123-45-6789, account 9876543210.";
+    // Phone number (954 555 1234) and order number (48213377) MUST NOT be masked
+    const transcriptLine =
+      "Guest: Call back at 954 555 1234, your order number is 48213377. " +
+      "Secretary: Last four of SSN is 4567, full SSN 123-45-6789, card 4532 0151 1283 0366.";
     const masked = maskTextForTask(id, transcriptLine);
+    expect(masked).toContain("954 555 1234");
+    expect(masked).toContain("48213377");
     expect(masked).toContain("***4567");
     expect(masked).toContain("***-**-6789");
-    expect(masked).toContain("***3210");
+    expect(masked).toContain("***0366");
     expect(masked).not.toContain("123-45-6789");
-    expect(masked).not.toContain("9876543210");
+    expect(masked).not.toContain("4532 0151 1283 0366");
 
-    // Generic masking even after task RAM is cleared
+    // Non-Luhn 16-digit tracking/reference number is NOT masked; Luhn-valid card IS masked
+    expect(isLuhnValid("4532015112830366")).toBe(true);
+    expect(isLuhnValid("4532015112830367")).toBe(false);
     clearOwnerLiveAssist(id);
     expect(getTaskSensitiveValues(id)).toEqual([]);
-    const postClear = maskSensitiveText("Account 9876543210 and SSN 123-45-6789");
-    expect(postClear).toBe("Account ***3210 and SSN ***-**-6789");
+    const summary = maskSensitiveText(
+      "Phone 954 555 1234, order 48213377, ref 4532015112830367, card 4532-0151-1283-0366, SSN 123-45-6789.",
+    );
+    expect(summary).toBe(
+      "Phone 954 555 1234, order 48213377, ref 4532015112830367, card ***0366, SSN ***-**-6789.",
+    );
 
-    // AI Crew secretaryEvidence also applies masking
+    // AI Crew secretaryEvidence masks Luhn-valid cards (while keeping its own [ENTITY_N] redaction)
     const ev = secretaryEvidence(
-      "Verify card payment status",
+      "Check order status",
       [
-        { speaker: "guest", text: "Please confirm your account 9876543210." },
-        { speaker: "secretary", text: "The account is ***3210 and last digits ***4567." },
+        { speaker: "guest", text: "Card on file 4532 0151 1283 0366, SSN 123-45-6789." },
+        { speaker: "secretary", text: "Thank you." },
       ],
       "deadbeef",
     );
-    expect(ev.transcript[0].text).not.toContain("9876543210");
-    expect(ev.transcript[0].text).toContain("***3210");
+    expect(ev.transcript[0].text).toContain("***0366");
+    expect(ev.transcript[0].text).not.toContain("4532 0151 1283 0366");
+    expect(ev.transcript[0].text).not.toContain("123-45-6789");
+  });
+
+  it("Scenario 5: KATYA_ASK_OWNER_ENABLED defaults to false (hides ask_owner tool & prompt) and enables when true", () => {
+    const id = track("task-flag-check");
+    expect(isKatyaAskOwnerEnabled({})).toBe(false);
+    expect(isKatyaAskOwnerEnabled({ KATYA_ASK_OWNER_ENABLED: "false" })).toBe(false);
+    expect(isKatyaAskOwnerEnabled({ KATYA_ASK_OWNER_ENABLED: "true" })).toBe(true);
+
+    const offTools = getSecretaryPhoneTools({}).map((t: any) => t.name);
+    expect(offTools).not.toContain("ask_owner");
+    expect(buildOwnerLiveAssistPrompt(id, {})).not.toContain("ask_owner");
+
+    const onTools = getSecretaryPhoneTools({ KATYA_ASK_OWNER_ENABLED: "true" }).map((t: any) => t.name);
+    expect(onTools).toContain("ask_owner");
+    expect(buildOwnerLiveAssistPrompt(id, { KATYA_ASK_OWNER_ENABLED: "true" })).toContain("ask_owner");
   });
 });

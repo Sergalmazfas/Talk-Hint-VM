@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { RetellSecretaryLab, type RetellLabProfile, type RetellReport } from "./retell";
-import { SecretaryConversationEngine, secretaryTestTools, secretaryPhoneTools, type EngineStream } from "../secretary/conversationEngine";
+import { SecretaryConversationEngine, secretaryTestTools, getSecretaryPhoneTools, type EngineStream } from "../secretary/conversationEngine";
 import { confirmedSecretaryOwnerName, secretaryIntroductionPolicy } from "../secretary/ownerIdentity";
 import type { PersonalityBinding } from "../secretary/personalities/types";
 import { SECRETARY_TEST_CONTEXT } from "./testContext";
@@ -77,7 +77,7 @@ export function speedEngine(owner: string, instruction: string, variant: SpeedVa
       requestBudget.unknown(reservation); limit(e); throw e;
     }
   } } };
-  const rawStream = speedStream(adapter, variant, rehearsal?.productionRules ? secretaryPhoneTools : secretaryTestTools,
+  const rawStream = speedStream(adapter, variant, rehearsal?.productionRules ? getSecretaryPhoneTools() : secretaryTestTools,
     rehearsal?.productionRules === true);
   if (rehearsal?.manners && (rehearsal.productionRules || !rehearsal.waiting || variant !== "C" ||
       process.env.NODE_ENV !== "development" || process.env.REPLIT_DEPLOYMENT === "1"))

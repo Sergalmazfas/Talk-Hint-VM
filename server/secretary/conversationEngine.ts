@@ -10,6 +10,7 @@ import { applyPersonality, outgoingFactsPrompt, type PersonalityBinding } from "
 import type { OutgoingContext } from "./personalities/outgoing";
 import type { LabPersonalitySummary } from "../../shared/secretaryLabPersonality";
 import { secretaryEndTool, parseSecretaryEndRequest, type SecretaryEndRequest } from "./callEnding";
+import { isKatyaAskOwnerEnabled } from "./ownerLiveAssist";
 import { IVR_INSTRUCTIONS } from "./ivr";
 import { selectPhonePrompt } from "./phonePrompt";
 import { SECRETARY_CHECKLIST_POLICY, splitCallChecklist } from "../../shared/callChecklist";
@@ -39,6 +40,17 @@ export const secretaryTestTools = [
 ];
 // Telephone has no browser TEST/business tools. IVR tools navigate only the
 // existing call; the end tool still requires completed playback.
+export const secretaryAskOwnerTool = schema(
+  "ask_owner",
+  "Ask the call owner for a missing fact or decision NOT in the task. Never ask for or speak passwords, PINs, one-time codes (OTP/SMS), or CVV. Katya immediately says hold_phrase_en ('One moment, please.') and waits up to 30 seconds.",
+  {
+    question_ru: { type: "string", maxLength: 400 },
+    context_ru: { type: "string", maxLength: 400 },
+    hold_phrase_en: { type: "string", maxLength: 120 },
+  },
+  ["question_ru"],
+);
+
 export const secretaryPhoneTools = [
   { ...secretaryEndTool, type: "function" as const, strict: false,
     description: "After every authorized SAY item has actually been spoken by you and every ASK item has a guest reply (including explicit unknown), or an explicit refusal, prepare ONE thank-you/farewell. No recap/Is that right needed. Never end during IVR, silence, hold or transfer. Playback must complete; new speech cancels preparation." },
@@ -51,12 +63,13 @@ export const secretaryPhoneTools = [
   schema("confirm_menu_reached", "Record the observed live department answer and remember this menu route.", {
     heard: { type: "string", maxLength: 4000 },
   }, ["heard"]),
-  schema("ask_owner", "Ask the call owner for a missing fact or decision NOT in the task. Never ask for or speak passwords, PINs, one-time codes (OTP/SMS), or CVV. Katya immediately says hold_phrase_en ('One moment, please.') and waits up to 30 seconds.", {
-    question_ru: { type: "string", maxLength: 400 },
-    context_ru: { type: "string", maxLength: 400 },
-    hold_phrase_en: { type: "string", maxLength: 120 },
-  }, ["question_ru"]),
 ];
+
+export function getSecretaryPhoneTools(env: NodeJS.ProcessEnv = process.env) {
+  return isKatyaAskOwnerEnabled(env)
+    ? [...secretaryPhoneTools, secretaryAskOwnerTool]
+    : secretaryPhoneTools;
+}
 export type TelephoneTools = {
   beforeTurn: (turns: SpokenTurn[]) => Promise<string>;
   liveAssistPrompt?: () => string | undefined;
@@ -180,7 +193,7 @@ export class SecretaryConversationEngine {
         this.report.model = "gpt-6-sol";
         // Keep dependency-injected streams for offline transport/tool tests.
         if (this.stream === streamSecretaryResponse)
-          this.stream = request => streamSecretaryResponse(request, { tools: secretaryPhoneTools,
+          this.stream = request => streamSecretaryResponse(request, { tools: getSecretaryPhoneTools(),
             model: "gpt-6-sol", reasoning: "low", maxOutput: 300, cacheKey: prompt.cacheKey });
         this.report.phoneRuntime = { variant: "C", promptMode: prompt.mode,
           fallbackReason: prompt.reason, promptHash: prompt.hash, promptChars: prompt.chars,
@@ -189,7 +202,7 @@ export class SecretaryConversationEngine {
         if (prompt.reason) this.record("compact_fallback_full_prompt");
       } else {
         if (this.stream === streamSecretaryResponse)
-          this.stream = request => streamSecretaryResponse(request, { tools: secretaryPhoneTools, reasoning: "medium" });
+          this.stream = request => streamSecretaryResponse(request, { tools: getSecretaryPhoneTools(), reasoning: "medium" });
         this.report.phoneRuntime = { variant: "legacy", promptMode: "full", fallbackReason: null,
           promptHash: createHash("sha256").update(this.instructions).digest("hex"),
           promptChars: this.instructions.length, reasoning: "medium", maxOutput: 1600 };

@@ -12,6 +12,7 @@ import {
   DEFAULT_TIMEOUT_REPLY_EN,
   detectBlockedSecret,
   getActiveOwnerQuestion,
+  isKatyaAskOwnerEnabled,
   markWhispersConsumed,
   maskTextForTask,
   openOwnerQuestion,
@@ -104,6 +105,9 @@ export function resolvedPhoneIvrTools(id: string): TelephoneTools {
     fallback: signal => resolved!.fallback(signal),
     execute: async (name, args, signal) => {
       if (name === "ask_owner") {
+        if (!isKatyaAskOwnerEnabled()) {
+          return { ok: false, error: "ask_owner is disabled by KATYA_ASK_OWNER_ENABLED" };
+        }
         const parsed = JSON.parse(args || "{}");
         const questionRu = typeof parsed?.question_ru === "string" ? parsed.question_ru.trim() : "";
         const contextRu = typeof parsed?.context_ru === "string" ? parsed.context_ru.trim() : undefined;

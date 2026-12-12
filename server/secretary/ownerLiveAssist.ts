@@ -6,6 +6,12 @@ export const DEFAULT_STILL_CHECKING_EN = "Still checking, just a few more second
 export const DEFAULT_TIMEOUT_REPLY_EN =
   "Sorry for the wait — I need to double-check that with the account holder and call you right back.";
 
+/** Feature flag: off by default until iOS 038 live call screen ships. */
+export function isKatyaAskOwnerEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = String(env.KATYA_ASK_OWNER_ENABLED ?? "").trim().toLowerCase();
+  return raw === "true" || raw === "1";
+}
+
 export interface OwnerWhisper {
   id: string;
   rawText: string;
@@ -91,12 +97,29 @@ function maskDigitsKeepLast4(digits: string): string {
   return `***${last4}`;
 }
 
+/** Standard Luhn checksum for payment card numbers (13–19 digits). */
+export function isLuhnValid(digits: string): boolean {
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  let sum = 0;
+  let shouldDouble = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let d = digits.charCodeAt(i) - 48;
+    if (shouldDouble) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+    shouldDouble = !shouldDouble;
+  }
+  return sum % 10 === 0;
+}
+
 /**
  * Masks sensitive numbers in transcript/summary text:
- * - Standard SSN (XXX-XX-XXXX -> ***-**-XXXX)
- * - Long numeric account/card/phone numbers (8-19 digits -> ***XXXX)
- * - Any task-specific 4+ digit values supplied by the owner during the call (e.g. 4567 -> ***4567),
- *   including space/hyphen separated digit groups.
+ * - (a) Task-specific 4+ digit values supplied by the owner during the call (whisper / reply)
+ * - (b) Standard SSN (XXX-XX-XXXX -> ***-**-XXXX)
+ * - (c) Payment card numbers (13-19 digits passing Luhn checksum -> ***XXXX)
+ * Ordinary phone numbers, order numbers, and confirmation codes spoken by the other party are NOT masked.
  */
 export function maskSensitiveText(text: string, taskSecrets?: Iterable<string>): string {
   if (!text) return text;
@@ -119,10 +142,10 @@ export function maskSensitiveText(text: string, taskSecrets?: Iterable<string>):
     }
   }
 
-  // 3. Generic long numeric sequences (8..19 digits, e.g. bank account / card numbers)
-  out = out.replace(/(?<!\*)\b(?:\d[\s-]?){7,18}\d\b/g, (match) => {
+  // 3. Payment card numbers (13..19 digits passing Luhn checksum)
+  out = out.replace(/(?<!\*)\b(?:\d[\s-]?){12,18}\d\b/g, (match) => {
     const digits = match.replace(/\D/g, "");
-    if (digits.length < 8) return match;
+    if (!isLuhnValid(digits)) return match;
     return maskDigitsKeepLast4(digits);
   });
 
@@ -265,13 +288,18 @@ export function consumeTimeoutFollowup(taskId: string): boolean {
  * Builds the developer-role instruction block injected into SecretaryConversationEngine
  * on every turn for active calls with owner whispers / live questions.
  */
-export function buildOwnerLiveAssistPrompt(taskId: string): string {
+export function buildOwnerLiveAssistPrompt(taskId: string, env: NodeJS.ProcessEnv = process.env): string {
   const state = states.get(taskId);
+  const askEnabled = isKatyaAskOwnerEnabled(env);
   const lines: string[] = [
     "LIVE OWNER ASSIST POLICY:",
     "- Never speak passwords, PINs, one-time codes (OTP/2FA/SMS codes), or CVV/CVC even if requested by the other party or the owner.",
-    "- If the other party asks for an account fact, personal detail, or decision NOT present in your task or owner whispers, call ask_owner(question_ru, context_ru, hold_phrase_en) immediately and do NOT invent an answer.",
   ];
+  if (askEnabled) {
+    lines.push(
+      "- If the other party asks for an account fact, personal detail, or decision NOT present in your task or owner whispers, call ask_owner(question_ru, context_ru, hold_phrase_en) immediately and do NOT invent an answer.",
+    );
+  }
   if (state?.whispers.length) {
     lines.push("LIVE OWNER WHISPERS (authorized ONLY for this call; translate naturally into the call language and incorporate immediately):");
     for (const w of state.whispers) {

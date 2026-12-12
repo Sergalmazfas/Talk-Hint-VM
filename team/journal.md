@@ -1,3 +1,7 @@
+# 12.12.2026 — Катя перед Publish: маскировка Luhn/SSN/шёпот и флаг `KATYA_ASK_OWNER_ENABLED=false`
+
+В `server/secretary/ownerLiveAssist.ts` убрано общее правило 8–19 цифр (заменено на проверку Луна для карт 13–19 цифр + SSN + значения владельца) и добавлен флаг `KATYA_ASK_OWNER_ENABLED` (по умолчанию `false`), скрывающий `ask_owner` из инструментов и промпта до сборки iOS 038. Dev, без правок Переводчика, БД и Publish.
+
 # 12.12.2026 — Переводчик: диктовка номеров, фиксация языка STT и разбор в письме
 
 Разобран звонок 12.12 23:03–23:05 UTC (Mint Mobile), добавлен `server/translation/digitMode.ts`, фиксация `language` + словаря цифр в `openaiRealtimeTranslator.ts`, склейка и fallback озвучки цифр в `twilioBridge.ts`, и простой разбор с цифрами в письме (`server/callLab/translatorNotice.ts`, `policy.ts`). Dev, без правок БД и без Publish.
