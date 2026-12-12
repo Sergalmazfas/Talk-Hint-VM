@@ -60,7 +60,7 @@ describe("Reviewed telephone C without lab budgets, scripts or synthetic speech"
       max_output_tokens: 300, stream: true, store: false, parallel_tool_calls: false });
     expect(body.prompt_cache_key).toMatch(/^katya-C-/);
     expect(body.tools.map((t: any) => t.name)).toEqual([
-      "prepare_call_end", "press_digits", "request_menu_help", "confirm_menu_reached",
+      "prepare_call_end", "press_digits", "request_menu_help", "confirm_menu_reached", "ask_owner",
     ]);
     expect(body.instructions).toContain(IVR_INSTRUCTIONS);
     expect(body.instructions).toContain(briefSecretaryIntroductionPolicy(undefined));

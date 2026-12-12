@@ -9,7 +9,10 @@ export type SecretaryFeedEvent =
   | { type: "audio"; role: "secretary" | "guest"; payload: string }
   | { type: "monitor_state"; transport: string; sourceConnected?: boolean; sourceReconnectSupported: boolean;
       guestReceived: boolean; secretaryReceived: boolean }
-  | { type: "status"; status: string };
+  | { type: "status"; status: string }
+  | { type: "owner_question"; questionId: string; questionRu: string; contextRu?: string; expiresAt: number }
+  | { type: "owner_question_resolved"; questionId: string; outcome: "answered" | "skipped" | "timeout"; maskedText?: string }
+  | { type: "whisper_ack"; whisperId: string; maskedText: string; status: "queued" | "spoken" };
 
 const MAX_FEED_BUFFER_BYTES = 512 * 1024;
 const MAX_PENDING_HANDOFF_BYTES = 256 * 1024;

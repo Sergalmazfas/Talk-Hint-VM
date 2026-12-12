@@ -84,3 +84,58 @@ export async function notifySecretaryResult(userId: string, taskId: string, inco
     throw new Error(errors.length ? errors.join("; ") : "No registered alert device or web subscription for this owner");
   }
 }
+
+export async function notifySecretaryOwnerQuestion(
+  userId: string,
+  taskId: string,
+  questionId: string,
+  questionRu: string,
+): Promise<void> {
+  const body = questionRu.trim().slice(0, 220) || "Катя просит уточнить ответ во время звонка.";
+  const tokens = await db.select().from(deviceTokens).where(and(
+    eq(deviceTokens.userId, userId),
+    eq(deviceTokens.platform, "ios_alert"),
+    eq(deviceTokens.isActive, true),
+  ));
+  for (const token of tokens) {
+    const provider = providerFor(token.environment ?? "production");
+    if (!provider) continue;
+    const notification = new apn.Notification();
+    notification.topic = token.bundleId || process.env.APNS_BUNDLE_ID || "app.talkhint";
+    notification.pushType = "alert";
+    notification.priority = 10;
+    notification.expiry = Math.floor(Date.now() / 1000) + 120;
+    notification.alert = {
+      title: "Катя спрашивает",
+      body,
+    };
+    notification.payload = {
+      type: "secretary_owner_question",
+      taskId,
+      questionId,
+    };
+    notification.collapseId = `sec-q-${questionId.slice(0, 32)}`;
+    try {
+      const result = await provider.send(notification, token.token);
+      if (result.failed.length) {
+        const reason = result.failed[0].response?.reason ?? "";
+        if (["Unregistered", "BadDeviceToken", "DeviceTokenNotForTopic"].includes(reason)) {
+          await db.update(deviceTokens).set({ isActive: false }).where(eq(deviceTokens.id, token.id));
+        }
+      }
+    } catch {
+      // Never fail a live call if push delivery is unavailable.
+    }
+  }
+  await sendPushToUser(userId, {
+    title: "Катя спрашивает",
+    body,
+    tag: `sec-q-${questionId}`,
+    data: {
+      type: "secretary_owner_question",
+      taskId,
+      questionId,
+      url: `/app?secretaryTask=${encodeURIComponent(taskId)}&questionId=${encodeURIComponent(questionId)}`,
+    },
+  }).catch(() => {});
+}

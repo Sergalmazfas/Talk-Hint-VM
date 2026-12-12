@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { maskSensitiveText } from "../secretary/ownerLiveAssist";
 import type { CrewState, Task } from "./domain";
 import type { ProjectModelState } from "../../shared/projectModel";
 import { HINT_AGENTS } from "./hintPilot";
@@ -111,7 +112,7 @@ export function secretaryEvidence(goal: string, transcript: unknown, codeVersion
       throw Error("SECRETARY_SOURCE_UNAVAILABLE");
     const speaker = /^(secretary|agent|assistant|katya|катя)$/i.test(t.speaker ?? t.role ?? "") ? "secretary"
       : /^(user|caller|guest|human|собеседник)$/i.test(t.speaker ?? t.role ?? "") ? "guest" : "unknown";
-    return { speaker, text: redact(t.text) };
+    return { speaker, text: redact(maskSensitiveText(t.text)) };
   });
   let items = [goal], source: "structured" | "free-text" = "free-text";
   let savedPlan: unknown = null;

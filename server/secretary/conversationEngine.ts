@@ -51,9 +51,16 @@ export const secretaryPhoneTools = [
   schema("confirm_menu_reached", "Record the observed live department answer and remember this menu route.", {
     heard: { type: "string", maxLength: 4000 },
   }, ["heard"]),
+  schema("ask_owner", "Ask the call owner for a missing fact or decision NOT in the task. Never ask for or speak passwords, PINs, one-time codes (OTP/SMS), or CVV. Katya immediately says hold_phrase_en ('One moment, please.') and waits up to 30 seconds.", {
+    question_ru: { type: "string", maxLength: 400 },
+    context_ru: { type: "string", maxLength: 400 },
+    hold_phrase_en: { type: "string", maxLength: 120 },
+  }, ["question_ru"]),
 ];
 export type TelephoneTools = {
   beforeTurn: (turns: SpokenTurn[]) => Promise<string>;
+  liveAssistPrompt?: () => string | undefined;
+  onSpoken?: () => void;
   navigate?: (signal: AbortSignal) => Promise<boolean>;
   needsChoice?: () => boolean;
   fallback?: (signal: AbortSignal) => Promise<boolean>;
@@ -257,6 +264,8 @@ export class SecretaryConversationEngine {
       if (signal.aborted) return;
       if (await this.telephoneTools.navigate?.(signal)) return;
       input.push({ role: "developer", content: state });
+      const liveAssist = this.telephoneTools.liveAssistPrompt?.();
+      if (liveAssist) input.push({ role: "developer", content: liveAssist });
     }
     const openingToolOnly = this.telephone && !vm && (!this.opening.permit(turns) ||
       (this.purposeFirst && !!this.telephoneTools?.needsChoice?.()));
@@ -334,6 +343,7 @@ export class SecretaryConversationEngine {
           await this.telephoneTools?.fallback?.(signal);
           return;
         }
+        if (spoken.trim()) this.telephoneTools?.onSpoken?.();
         // Never attach end_call to a different/unfinished response.
         if (preparedEnd && spoken.trim() === preparedEnd.farewell) return preparedEnd;
         if (vm && spoken.trim()) return { reason: "follow_up" as const, farewell: spoken.trim() };

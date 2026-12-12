@@ -27,6 +27,32 @@ import {
 } from "./tasks";
 import { hangupSecretaryCall, secretaryCallbackOrigin } from "./dialer";
 import { publishSecretaryFeedEvent } from "./feed";
+import {
+  DEFAULT_TIMEOUT_REPLY_EN,
+  registerOwnerWhisper,
+  resolveOwnerQuestion,
+} from "./ownerLiveAssist";
+import OpenAI from "openai";
+
+async function transcribeOwnerWhisperAudio(audioBase64: string, mimeType?: string): Promise<string> {
+  if (!process.env.OPENAI_API_KEY) {
+    throw Object.assign(new Error("Speech transcription is not configured."), { status: 503 });
+  }
+  const clean = audioBase64.replace(/^data:[^;]+;base64,/, "").trim();
+  const buf = Buffer.from(clean, "base64");
+  if (!buf.length || buf.length > 2 * 1024 * 1024) {
+    throw Object.assign(new Error("Audio clip must be between 1 byte and 2 MB."), { status: 400 });
+  }
+  const safeMime = mimeType && /^audio\/[a-z0-9.+-]+$/i.test(mimeType) ? mimeType : "audio/m4a";
+  const ext = safeMime.includes("wav") ? "wav" : safeMime.includes("webm") ? "webm" : safeMime.includes("mp3") || safeMime.includes("mpeg") ? "mp3" : "m4a";
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 15_000, maxRetries: 0 });
+  const file = new File([buf], `whisper.${ext}`, { type: safeMime });
+  const response = await client.audio.transcriptions.create({
+    model: "gpt-4o-transcribe",
+    file,
+  });
+  return String((response as any)?.text || "").trim();
+}
 import { prepareOutgoingContext, assertOutgoingRetryLine } from "./personalities/outgoing";
 import { outgoingDefault } from "./personalities/defaults";
 import { registerSecretaryIvrRoutes } from "./ivrRoutes";
@@ -259,6 +285,94 @@ export function registerSecretaryRoutes(app: Express, deps: SecretaryWorkerDepen
       res.json({ task: toSecretaryTaskReport(await getSecretaryTaskById(task.id) ?? task) });
     } catch (error) {
       sendError(res, error, "Could not end the Secretary call.");
+    }
+  });
+
+  app.post("/api/secretary/tasks/:id/whisper", authMiddleware, async (req, res) => {
+    const userId = ownerId(req);
+    if (!userId) return res.status(401).json({ error: "Unauthorized" });
+    try {
+      const task = await getSecretaryTaskById(req.params.id);
+      if (!task || task.userId !== userId) return res.status(404).json({ error: "Secretary task not found." });
+      if (task.mode !== "live" || !["starting", "ringing", "connected"].includes(task.status)) {
+        return res.status(409).json({ error: "Only an active live Secretary call accepts whispers." });
+      }
+      if (task.voiceProvider !== "retell") {
+        return res.status(409).json({ error: "Live whisper requires Retell + TalkHint Engine." });
+      }
+      let text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      if (!text && typeof req.body?.audioBase64 === "string" && req.body.audioBase64.trim()) {
+        text = await transcribeOwnerWhisperAudio(req.body.audioBase64, req.body?.mimeType);
+      }
+      const registered = registerOwnerWhisper(task.id, text);
+      if (!registered.ok) {
+        return res.status(registered.code === "SENSITIVE_SECRET_BLOCKED" ? 422 : 400).json({
+          code: registered.code,
+          error: registered.error,
+        });
+      }
+      const { retellPhoneRegistry } = await import("./retellPhone");
+      const spokenNow = await retellPhoneRegistry.triggerOwnerFollowup(task.id);
+      const status = spokenNow ? "spoken" : "queued";
+      publishSecretaryFeedEvent(task.id, {
+        type: "whisper_ack",
+        whisperId: registered.whisper.id,
+        maskedText: registered.whisper.maskedText,
+        status,
+      });
+      res.status(200).json({
+        ok: true,
+        whisperId: registered.whisper.id,
+        maskedText: registered.whisper.maskedText,
+        status,
+      });
+    } catch (error) {
+      sendError(res, error, "Could not deliver whisper to Katya.");
+    }
+  });
+
+  app.post("/api/secretary/tasks/:id/owner-reply", authMiddleware, async (req, res) => {
+    const userId = ownerId(req);
+    if (!userId) return res.status(401).json({ error: "Unauthorized" });
+    try {
+      const task = await getSecretaryTaskById(req.params.id);
+      if (!task || task.userId !== userId) return res.status(404).json({ error: "Secretary task not found." });
+      if (task.mode !== "live" || !["starting", "ringing", "connected"].includes(task.status)) {
+        return res.status(409).json({ error: "Only an active live Secretary call accepts owner replies." });
+      }
+      const questionId = typeof req.body?.questionId === "string" ? req.body.questionId.trim() : "";
+      if (!questionId) return res.status(400).json({ error: "questionId is required." });
+      const skip = req.body?.action === "skip";
+      let text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      if (!skip && !text && typeof req.body?.audioBase64 === "string" && req.body.audioBase64.trim()) {
+        text = await transcribeOwnerWhisperAudio(req.body.audioBase64, req.body?.mimeType);
+      }
+      const resolved = resolveOwnerQuestion(task.id, questionId, { text, skip });
+      if (!resolved.ok) {
+        const httpStatus = resolved.code === "SENSITIVE_SECRET_BLOCKED" ? 422 :
+          resolved.code === "QUESTION_NOT_FOUND" ? 409 : 400;
+        return res.status(httpStatus).json({ code: resolved.code, error: resolved.error });
+      }
+      publishSecretaryFeedEvent(task.id, {
+        type: "owner_question_resolved",
+        questionId,
+        outcome: resolved.outcome,
+        ...(resolved.maskedText ? { maskedText: resolved.maskedText } : {}),
+      });
+      const { retellPhoneRegistry } = await import("./retellPhone");
+      const spokenNow = await retellPhoneRegistry.triggerOwnerFollowup(
+        task.id,
+        resolved.outcome === "skipped" ? DEFAULT_TIMEOUT_REPLY_EN : undefined,
+      );
+      res.status(200).json({
+        ok: true,
+        questionId,
+        outcome: resolved.outcome,
+        ...(resolved.maskedText ? { maskedText: resolved.maskedText } : {}),
+        status: spokenNow ? "spoken" : "queued",
+      });
+    } catch (error) {
+      sendError(res, error, "Could not deliver reply to Katya.");
     }
   });
 

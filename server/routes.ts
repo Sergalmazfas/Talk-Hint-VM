@@ -405,8 +405,9 @@ export async function registerRoutes(
       if (task) publishSecretaryFeedEvent(taskId, { type: "status", status: task.status });
       if (task && ["completed", "no-answer", "busy", "failed", "canceled"].includes(status)) {
         const call = await storage.getCallByCallSid(callSid);
+        const { maskSensitiveText } = await import("./secretary/ownerLiveAssist");
         if (call) await storage.updateCall(call.id, {
-          status, endedAt: new Date(), transcript: task.transcript,
+          status, endedAt: new Date(), transcript: maskSensitiveText(task.transcript ?? ""),
         });
       }
       res.status(200).send("OK");

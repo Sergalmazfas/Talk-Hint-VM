@@ -875,12 +875,13 @@ async function settleSecretaryFinalization(taskId: string, callSid: string): Pro
     report.summary = `Оставлено сообщение. ${report.summary}`;
     report.nextStep = "Получение сообщения и выполнение поручения собеседником не подтверждены.";
   }
+  const { maskTextForTask } = await import("./ownerLiveAssist");
   const [updated] = await db.update(secretaryTasks).set({
     status: "completed",
     outcome: report.outcome,
-    summary: report.summary,
-    verifiedFacts: report.verifiedFacts,
-    nextStep: report.nextStep,
+    summary: maskTextForTask(taskId, report.summary),
+    verifiedFacts: report.verifiedFacts.map((f) => maskTextForTask(taskId, f)),
+    nextStep: maskTextForTask(taskId, report.nextStep),
     notificationStatus: "pending",
     notificationClaimedAt: null,
     finalizationClaimedAt: null,

@@ -1,3 +1,7 @@
+# 12.12.2026 — Катя: «Шепнуть Кате», `ask_owner` (30 с), маскировка и задание Mac 038
+
+Добавлены `server/secretary/ownerLiveAssist.ts`, маршруты `/whisper` и `/owner-reply`, `ask_owner` + push, `agent_interrupt` в тишине, маскировка во всех 5 точках хранения/разбора, тесты `secretaryOwnerLiveAssist.test.ts` и задание `tasks/ios/038.md` по макету владельца. Dev, без правок БД, без `ios/` и без Publish.
+
 # 11.12.2026 — Переводчик: гудки (ringback), статусы собеседника и задание Mac 037
 
 Добавлен генератор гудков `server/translation/ringbackTone.ts`, передача статусов плеча собеседника в `/translator-feed` и сохранение в разбор звонка (`server/callLab/hintSummary.ts`), `statusCallbackEvent` в `server/routes.ts`, тесты `translatorRingbackAndStatus.test.ts` и задание для Mac `tasks/ios/037.md` (общее меню звука, статусы в Translator, дефолт наушников/Bluetooth; Copilot не трогать). Dev, без Publish и без правок БД.

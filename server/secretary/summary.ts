@@ -1,4 +1,5 @@
 /** Reporting only. No live personality, voice, dialing or retry changes. */
+import { maskSensitiveText } from "./ownerLiveAssist";
 export const secretarySummaryFormat = {
   type: "json_schema", name: "secretary_call_report", strict: true,
   schema: {
@@ -34,7 +35,7 @@ export async function summarizeSecretaryReport<T extends { outcome: string; veri
     log?: (event: SummaryDiagnostic) => void; timeoutMs?: number;
   } = {},
 ): Promise<T> {
-  const transcript = (task.transcript ?? "").slice(-40_000);
+  const transcript = maskSensitiveText((task.transcript ?? "").slice(-40_000));
   const diagnostic: SummaryDiagnostic = {
     event: "secretary_summary", taskId: safeId(task.id) ?? "invalid",
     reason: "unavailable", httpStatus: null, requestId: null, outputTokens: null, reasoningTokens: null,

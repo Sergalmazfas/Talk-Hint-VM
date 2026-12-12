@@ -14,6 +14,7 @@ import { resolveOutgoingPersonality } from "./personalities/store";
 import { validateOutgoingSnapshot } from "./personalities/outgoing";
 import { resolvedPhoneIvrTools, endPhoneIvr, observePhoneIvr } from "./ivrPhone";
 import { mergeIvrTranscript } from "./ivrSelection";
+import { maskTextForTask } from "./ownerLiveAssist";
 import { selectedPhoneVariant, selectedPhoneConfiguration, type PhoneVariant, type PhoneConversationVersion } from "./phoneRollout";
 
 export const RETELL_PHONE_AGENT = "TalkHint Secretary — Telephone + Engine";
@@ -118,7 +119,7 @@ async function saveTranscript(taskId: string, turns: SpokenTurn[]) {
   const next = previous.then(async () => {
     let snapshot: (import("./ivrSelection").IvrTranscriptTurn & { role: "secretary" | "guest" })[] = turns.map((turn, index) => ({
       id: `retell:${index}`, role: turn.role === "agent" ? "secretary" as const : "guest" as const,
-      text: turn.content.trim().slice(0, 4000),
+      text: maskTextForTask(taskId, turn.content.trim().slice(0, 4000)),
     })).filter(t => t.text);
     await db.transaction(async tx => {
       const [task] = await tx.select().from(secretaryTasks).where(eq(secretaryTasks.id, taskId)).for("update");

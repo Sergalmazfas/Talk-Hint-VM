@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 12.12.2026 — Катя: «Шепнуть Кате», «Катя спрашивает хозяина» (сервер Dev) и задание Mac 038
+
+- Реализована серверная часть (A–D) в Dev без правок БД и без Publish: `ownerLiveAssist.ts`, `POST /api/secretary/tasks/:id/whisper` и `/owner-reply`, инструмент `ask_owner` (30 с таймаут + APNs push), запрет паролей/PIN/OTP/CVV (`422`), маскировка чувствительных чисел во всех 5 точках сохранения и разбора (`retellPhone.ts`, `ivrPhone.ts`, `summary.ts`/`tasks.ts`, `routes.ts`, `secretaryReview.ts`), очистка RAM по окончании звонка.
+- Создано задание для Mac [tasks/ios/038.md](../tasks/ios/038.md) (после `037.md`, по макету `https://claude.ai/artifact/FZW6vrjJ53u63YydgpWu3m`).
+
 ## 11.12.2026 — Переводчик: гудки, статусы собеседника и задание Mac 037 (меню звука)
 
 - В `twilioBridge.ts` и `routes.ts` (`statusCallbackEvent`) добавлена передача статусов плеча собеседника (`dialing` → `ringing` → `answered`/`busy`/`no_answer`/`ended`) через `/translator-feed`, гудки `ringbackTone.ts` в плечо владельца до ответа с мгновенным `clear` при ответе, и строка «Статусы собеседника» в разборе звонка (`hintSummary.ts`).

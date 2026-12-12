@@ -21,6 +21,7 @@ import { rehearsalBindings } from "./rehearsalBinding";
 import { devColleagueSpeech, devQuestion, devProviderHasText } from "../rehearsal/manners";
 import { RehearsalMannersV1Gate } from "../rehearsal/mannersV1";
 import type { PhoneConversationVersion } from "../secretary/phoneRollout";
+import { clearOwnerLiveAssist } from "../secretary/ownerLiveAssist";
 
 export const RETELL_ENGINE_AGENT = "TalkHint Secretary Lab — Retell + Engine Dev";
 const fail = (text: string): never => { throw new RetellApiError(409, text); };
@@ -83,6 +84,8 @@ type Entry = {
   noHumanEnded?: boolean;
   waiting?: DevWaitingPolicy;
   waitingTimer?: ReturnType<typeof setInterval>;
+  latestTurns: SpokenTurn[];
+  userSpeaking: boolean;
 };
 function refreshWaitingReport(entry: Entry) {
   if (entry.waiting) (entry.engine.report as any).waiting = {
@@ -120,7 +123,8 @@ export class RetellEngineRegistry {
         phoneProfile, phoneConversationVersion === "C-reserve" && !purposeFirstEnabled() ? false : undefined);
     const entry: Entry = { id, ticket, engine,
       responseId: -1, epoch: 0, handled: new Set(), introduced: false, closed: false,
-      expiresAt: Date.now() + (this.options.phone ? SECRETARY_CALL_LIMIT_MS : 300_000) };
+      expiresAt: Date.now() + (this.options.phone ? SECRETARY_CALL_LIMIT_MS : 300_000),
+      latestTurns: [], userSpeaking: false };
     if (this.options.phone && engine.report.phoneRuntime?.variant === "C") {
       // Freeze at admission: rollback affects the NEXT call, never an active one.
       entry.phoneConversationVersion = phoneConversationVersion ?? "C-reserve";
@@ -192,7 +196,59 @@ export class RetellEngineRegistry {
     }
     if (menuHash) entry.lineGuard?.progress(menuHash); // Same menu/ASR or repeat digit is not progress.
   }
+  /**
+   * Triggers Katya to speak a newly injected owner whisper/reply (or timeout apology)
+   * when the other party is NOT currently speaking. If the other party is mid-sentence
+   * or a response is already in flight, returns false so the whisper is naturally picked
+   * up on the next response_required turn without interrupting the speaker.
+   */
+  async triggerOwnerFollowup(id: string, forcedText?: string): Promise<boolean> {
+    const entry = this.entries.get(id), ws = entry?.socket;
+    if (!this.options.phone || !entry || entry.closed || !ws || ws.readyState !== 1) return false;
+    if (entry.userSpeaking || entry.pending !== undefined) return false;
+    if (ws.bufferedAmount > 256 * 1024) return false;
+    if (forcedText && forcedText.trim()) {
+      entry.interruptSequence = (entry.interruptSequence ?? 0) + 1;
+      ws.send(JSON.stringify({
+        response_type: "agent_interrupt",
+        interrupt_id: entry.interruptSequence,
+        content: forcedText.trim(),
+        content_complete: true,
+      }));
+      entry.engine.record("owner_live_assist_interrupt");
+      return true;
+    }
+    const controller = new AbortController();
+    entry.abort = controller;
+    let spoken = "";
+    try {
+      await entry.engine.respond(
+        entry.latestTurns,
+        controller.signal,
+        (chunk) => { spoken += chunk; },
+        false,
+      );
+    } catch {
+      return false;
+    } finally {
+      if (entry.abort === controller) entry.abort = undefined;
+    }
+    const text = spoken.trim();
+    if (!text || controller.signal.aborted || entry.closed || entry.userSpeaking || entry.socket !== ws || ws.readyState !== 1) {
+      return false;
+    }
+    entry.interruptSequence = (entry.interruptSequence ?? 0) + 1;
+    ws.send(JSON.stringify({
+      response_type: "agent_interrupt",
+      interrupt_id: entry.interruptSequence,
+      content: text,
+      content_complete: true,
+    }));
+    entry.engine.record("owner_live_assist_interrupt");
+    return true;
+  }
   ended(id: string) {
+    clearOwnerLiveAssist(id);
     const entry = this.entries.get(id); if (!entry) return;
     entry.closed = true; clearInterval(entry.waitingTimer); entry.lineGuard?.close(); entry.buffer?.close(); entry.abort?.abort(); entry.engine.report.connected = false;
     entry.socket?.close(1000, "Test ended"); this.entries.delete(id); this.tickets.delete(entry.ticket);
@@ -488,6 +544,8 @@ export class RetellEngineRegistry {
         if (!Array.isArray(frame.transcript) || frame.transcript.length > 300 ||
             frame.transcript.some((t: any) => !["agent", "user"].includes(t?.role) ||
               typeof t.content !== "string" || t.content.length > 4000)) { ws.close(1008, "Invalid transcript"); return; }
+        entry.latestTurns = frame.transcript.map((t: any) => ({ role: t.role, content: t.content }));
+        entry.userSpeaking = frame.turntaking === "user_turn";
         heardOpening(frame.transcript);
         const waiting = entry.waiting && waitingInput(frame.transcript, frame.turntaking === "user_turn", false);
         if (this.options.phone && Array.isArray(frame.transcript)) {
@@ -517,6 +575,8 @@ export class RetellEngineRegistry {
           frame.transcript.some((t: any) => !["agent", "user"].includes(t?.role) || typeof t?.content !== "string" || t.content.length > 4000)) {
         ws.close(1008, "Invalid response request"); return;
       }
+      entry.latestTurns = frame.transcript.map((t: any) => ({ role: t.role, content: t.content }));
+      entry.userSpeaking = false;
       heardOpening(frame.transcript);
       if (entry.waiting) waitingInput(frame.transcript, false, frame.interaction_type === "response_required");
       if (this.options.phone) {

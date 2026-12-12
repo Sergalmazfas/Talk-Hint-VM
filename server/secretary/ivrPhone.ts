@@ -4,9 +4,18 @@ import { db } from "../db";
 import { getSecretaryTaskById } from "./tasks";
 import { SecretaryIvr, type IvrEvent, type MenuStep } from "./ivr";
 import { publishSecretaryFeedEvent } from "./feed";
-import { notifySecretaryResult } from "./notifications";
+import { notifySecretaryResult, notifySecretaryOwnerQuestion } from "./notifications";
 import type { TelephoneTools } from "./conversationEngine";
 import { mergeIvrTranscript } from "./ivrSelection";
+import {
+  buildOwnerLiveAssistPrompt,
+  DEFAULT_TIMEOUT_REPLY_EN,
+  detectBlockedSecret,
+  getActiveOwnerQuestion,
+  markWhispersConsumed,
+  maskTextForTask,
+  openOwnerQuestion,
+} from "./ownerLiveAssist";
 
 const contexts = new Map<string, Promise<{ owner: string; controller: SecretaryIvr }>>();
 async function activeTask(id: string) {
@@ -35,7 +44,10 @@ async function record(id: string, event: IvrEvent, path?: MenuStep[]) {
         text: `Катя нажала ${event.digits} (команда отправлена; принятие меню пока неизвестно).` };
       const existing = ((current.transcriptTurns ?? []) as any[]).filter(t => t.id !== turn.id);
       const turns = mergeIvrTranscript(existing.filter(t => !t.id.startsWith("ivr:")),
-        [...existing.filter(t => t.id.startsWith("ivr:")), turn]);
+        [...existing.filter(t => t.id.startsWith("ivr:")), turn]).map(t => ({
+          ...t,
+          text: maskTextForTask(id, t.text),
+        }));
       const transcript = turns.map(t => `${t.role === "guest" ? "Other party" : "Secretary"}: ${t.text}`).join("\n");
       await tx.update(secretaryTasks).set({ transcriptTurns: turns, transcript, updatedAt: new Date() }).where(eq(secretaryTasks.id, id));
       await tx.update(calls).set({ transcript }).where(eq(calls.id, call.id));
@@ -85,13 +97,53 @@ export function resolvedPhoneIvrTools(id: string): TelephoneTools {
   let resolved: SecretaryIvr | undefined;
   return {
     beforeTurn: async turns => { resolved = (await context(id)).controller; await resolved.observe(turns); return resolved.context(); },
+    liveAssistPrompt: () => buildOwnerLiveAssistPrompt(id),
+    onSpoken: () => markWhispersConsumed(id),
     navigate: signal => resolved!.navigate(signal),
     needsChoice: () => resolved?.needsChoice() ?? false,
     fallback: signal => resolved!.fallback(signal),
     execute: async (name, args, signal) => {
+      if (name === "ask_owner") {
+        const parsed = JSON.parse(args || "{}");
+        const questionRu = typeof parsed?.question_ru === "string" ? parsed.question_ru.trim() : "";
+        const contextRu = typeof parsed?.context_ru === "string" ? parsed.context_ru.trim() : undefined;
+        const holdPhraseEn = typeof parsed?.hold_phrase_en === "string" ? parsed.hold_phrase_en.trim() : undefined;
+        if (!questionRu) throw Error("ask_owner requires question_ru");
+        const blocked = detectBlockedSecret(questionRu);
+        if (blocked.blocked) {
+          return {
+            ok: false,
+            error: "Never ask the owner for or speak passwords, PINs, OTP/SMS codes, or CVV. Politely decline to share secrets.",
+          };
+        }
+        const task = await activeTask(id);
+        const question = openOwnerQuestion(
+          id,
+          { questionRu, contextRu, holdPhraseEn },
+          (timedOutId) => {
+            publishSecretaryFeedEvent(id, {
+              type: "owner_question_resolved",
+              questionId: timedOutId,
+              outcome: "timeout",
+            });
+            void import("./retellPhone").then(({ retellPhoneRegistry }) =>
+              retellPhoneRegistry.triggerOwnerFollowup(id, DEFAULT_TIMEOUT_REPLY_EN),
+            ).catch(() => {});
+          },
+        );
+        publishSecretaryFeedEvent(id, {
+          type: "owner_question",
+          questionId: question.questionId,
+          questionRu: question.questionRu,
+          ...(question.contextRu ? { contextRu: question.contextRu } : {}),
+          expiresAt: question.expiresAt,
+        });
+        void notifySecretaryOwnerQuestion(task.userId, id, question.questionId, question.questionRu).catch(() => {});
+        return { silent: true, spokenFallback: question.holdPhraseEn };
+      }
       resolved = (await context(id)).controller; return resolved.tool(name, args, signal);
     },
-    blocksEnd: () => resolved?.blocksEnd() ?? false,
+    blocksEnd: () => (resolved?.blocksEnd() ?? false) || !!getActiveOwnerQuestion(id),
   };
 }
 export async function ownerIvr(id: string, owner: string) {
