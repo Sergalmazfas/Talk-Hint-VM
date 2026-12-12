@@ -1,5 +1,10 @@
 # Состояние команды и проекта
 
+## 11.12.2026 — Переводчик: гудки, статусы собеседника и задание Mac 037 (меню звука)
+
+- В `twilioBridge.ts` и `routes.ts` (`statusCallbackEvent`) добавлена передача статусов плеча собеседника (`dialing` → `ringing` → `answered`/`busy`/`no_answer`/`ended`) через `/translator-feed`, гудки `ringbackTone.ts` в плечо владельца до ответа с мгновенным `clear` при ответе, и строка «Статусы собеседника» в разборе звонка (`hintSummary.ts`).
+- Для Mac создано [tasks/ios/037.md](../tasks/ios/037.md) (после `036.md`): общее меню звука (телефон / громкая / наушники / Bluetooth) на `Translator` и `SecretaryLiveCall` (Copilot не трогать), отображение статуса звонка в `Translator`, наушники/Bluetooth по умолчанию при старте. БД и production не трогались.
+
 ## 11.12.2026 — Переводчик: исправлен обрыв при переключении и добавлен серверный DTMF (Dev)
 
 - Установлена причина обрыва звонка в Union (11.12.2026): пустой `completed`-ответ OpenAI в text-only режиме помечался как `fatal: true` и завершал оба плеча. Исправлено в `server/translation/openaiRealtimeTranslator.ts` и `server/translation/twilioBridge.ts`.

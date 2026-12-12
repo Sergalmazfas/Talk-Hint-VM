@@ -896,8 +896,11 @@ describe("PSTN translator bridge routing", () => {
     sessions[0].emit({ type: "source_transcript", text: "Привет", itemId: "i1" });
     sessions[1].emit({ type: "turn_completed", metrics: { turnIndex: 1, provider: "test", model: "gpt-realtime" } });
     sessions[0].emit({ type: "error", message: "fatal upstream", fatal: true });
-    expect(JSON.parse(feed.sent[0])).toMatchObject({ type: "source_transcript", leg: "owner", text: "Привет" });
-    expect(JSON.parse(feed.sent.at(-1)!)).toMatchObject({ type: "error", fatal: true });
+    const feedEvents = feed.sent.map(JSON.parse);
+    expect(feedEvents.some((e: any) => e.type === "guest_status" && e.status === "dialing")).toBe(true);
+    expect(feedEvents.some((e: any) => e.type === "guest_status" && e.status === "answered")).toBe(true);
+    expect(feedEvents.find((e: any) => e.type === "source_transcript")).toMatchObject({ type: "source_transcript", leg: "owner", text: "Привет" });
+    expect(feedEvents.at(-1)).toMatchObject({ type: "error", fatal: true });
     expect(stranger.sent).toEqual([]);
     expect(owner.closed).toBe(1011);
     expect(guest.closed).toBe(1011);

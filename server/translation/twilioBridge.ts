@@ -21,6 +21,7 @@ import {
   type ElevenLabsStreamFactory,
 } from "./elevenLabsStream";
 import { generateDtmfMulawFrames, isValidDtmfDigits } from "./dtmfTone";
+import { createRingbackPlayer, type RingbackPlayer } from "./ringbackTone";
 
 const RATE = 24_000;
 const MODEL = process.env.TRANSLATOR_SPIKE_MODEL || "gpt-realtime";
@@ -31,6 +32,40 @@ for (let i = 0; i < 256; i++) {
 }
 
 export type TranslatorLeg = "owner" | "guest";
+export type TranslatorGuestStatus =
+  | "dialing"
+  | "ringing"
+  | "answered"
+  | "busy"
+  | "no_answer"
+  | "ended";
+export interface TranslatorGuestStatusEntry {
+  status: TranslatorGuestStatus;
+  rawStatus: string;
+  at: number;
+}
+export function mapTwilioGuestStatus(rawStatus: string): TranslatorGuestStatus | null {
+  switch (String(rawStatus || "").toLowerCase()) {
+    case "queued":
+    case "initiated":
+      return "dialing";
+    case "ringing":
+      return "ringing";
+    case "in-progress":
+    case "answered":
+      return "answered";
+    case "busy":
+      return "busy";
+    case "no-answer":
+      return "no_answer";
+    case "completed":
+    case "canceled":
+    case "failed":
+      return "ended";
+    default:
+      return null;
+  }
+}
 export function oppositeTranslatorLeg(leg: TranslatorLeg): TranslatorLeg {
   return leg === "owner" ? "guest" : "owner";
 }
@@ -134,6 +169,9 @@ type BridgeState = {
   startedLegs: Set<TranslatorLeg>;
   guestStartRequested: boolean;
   guestCallSid?: string;
+  guestStatuses: TranslatorGuestStatusEntry[];
+  lastGuestStatus?: TranslatorGuestStatus;
+  ringback?: RingbackPlayer;
   transcriptsByItem: Map<string, string>;
   ownerPlaybackTokens: Set<string>;
   translationPlaybackTokenByLeg: Map<TranslatorLeg, string>;
@@ -205,10 +243,58 @@ export function subscribeTranslatorFeed(userId: string, ws: WebSocket) {
   const set = feedSubscribers.get(userId) || new Set<WebSocket>();
   set.add(ws); feedSubscribers.set(userId, set);
   ws.on("close", () => { set.delete(ws); if (!set.size) feedSubscribers.delete(userId); });
+  // Immediately replay current guest call status if a translator call is already active.
+  for (const call of Array.from(calls.values())) {
+    if (call.ownerId !== userId) continue;
+    const state = activeCalls.get(call.id);
+    const latest = state?.guestStatuses[state.guestStatuses.length - 1];
+    if (state && !state.finalized && latest && ws.readyState === ws.OPEN) {
+      ws.send(JSON.stringify({
+        type: "guest_status",
+        callSid: call.ownerCallSid,
+        status: latest.status,
+        rawStatus: latest.rawStatus,
+        at: latest.at,
+      }));
+      break;
+    }
+  }
 }
 function sendFeed(userId: string, event: object) {
   const encoded = JSON.stringify(event);
   for (const ws of Array.from(feedSubscribers.get(userId) || [])) if (ws.readyState === ws.OPEN) ws.send(encoded);
+}
+function recordGuestStatus(
+  call: RegisteredTranslatorCall,
+  state: BridgeState,
+  status: TranslatorGuestStatus,
+  rawStatus: string,
+) {
+  if (state.finalized) return;
+  const last = state.guestStatuses[state.guestStatuses.length - 1];
+  if (last && last.status === status) return;
+  const entry: TranslatorGuestStatusEntry = { status, rawStatus, at: Date.now() };
+  state.guestStatuses.push(entry);
+  state.lastGuestStatus = status;
+  sendFeed(call.ownerId, {
+    type: "guest_status",
+    callSid: call.ownerCallSid,
+    status: entry.status,
+    rawStatus: entry.rawStatus,
+    at: entry.at,
+  });
+  if (status === "dialing" || status === "ringing") {
+    if (!state.legs.has("guest")) {
+      state.ringback?.start();
+    }
+  } else {
+    state.ringback?.stop(true);
+  }
+  void storage.mergeCallMetadataByCallSid(call.ownerCallSid, {
+    mode: "translator",
+    translatorGuestStatus: entry.status,
+    translatorGuestStatuses: state.guestStatuses,
+  });
 }
 let dialer: TranslatorDialer | undefined;
 export function configureTranslatorDialer(value: TranslatorDialer) { dialer = value; }
@@ -302,11 +388,18 @@ export function sendTranslatorDtmf(
 }
 
 export function handleTranslatorGuestStatus(callSid: string, status: string): boolean {
+  const mapped = mapTwilioGuestStatus(status);
+  if (!mapped) return false;
   const terminal = new Set(["completed", "busy", "failed", "no-answer", "canceled"]);
-  if (!terminal.has(status)) return false;
   for (const [id, state] of Array.from(activeCalls.entries())) {
     if (state.guestCallSid !== callSid) continue;
-    terminationHandlers.get(id)?.(status !== "completed", `Translator guest leg ended: ${status}`);
+    const call = calls.get(id);
+    if (call) {
+      recordGuestStatus(call, state, mapped, status);
+    }
+    if (terminal.has(status)) {
+      terminationHandlers.get(id)?.(status !== "completed", `Translator guest leg ended: ${status}`);
+    }
     return true;
   }
   return false;
@@ -314,7 +407,14 @@ export function handleTranslatorGuestStatus(callSid: string, status: string): bo
 /** Read-only snapshot used by regression tests; never exposes socket objects. */
 export function getTranslatorBridgeSnapshot(id: string) {
   const state = activeCalls.get(id);
-  return state && { turns: state.turns.map(t => ({ ...t })), errors: [...state.errors], legCount: state.legs.size };
+  return state && {
+    turns: state.turns.map(t => ({ ...t })),
+    errors: [...state.errors],
+    legCount: state.legs.size,
+    guestStatuses: state.guestStatuses.map(s => ({ ...s })),
+    lastGuestStatus: state.lastGuestStatus,
+    ringbackPlaying: state.ringback?.isPlaying() ?? false,
+  };
 }
 
 export function mulawToPcm24(payload: string): Buffer {
@@ -837,6 +937,10 @@ export function handleTranslatorTwilioStream(
     void storage.mergeCallMetadataByCallSid(call.ownerCallSid, {
       mode: "translator", direction: "ru_en_bidirectional", provider: "openai-realtime",
       model: MODEL, translatorTurns: turns, translatorErrors: state?.errors || [],
+      ...(state?.guestStatuses?.length ? {
+        translatorGuestStatus: state.lastGuestStatus,
+        translatorGuestStatuses: state.guestStatuses,
+      } : {}),
       ...(state?.cloneTimings?.length ? {
         translatorCloneTiming: {
           ...summarizeCloneTimings(state.cloneTimings),
@@ -862,6 +966,7 @@ export function handleTranslatorTwilioStream(
     if (!state || state.finalized) return;
     state.finalized = true;
     state.failed = failed;
+    state.ringback?.stop(true);
     if (reason) state.errors.push(reason);
     state.cloneAbortController?.abort();
     state.cloneQueue = [];
@@ -912,7 +1017,8 @@ export function handleTranslatorTwilioStream(
       }
       if (!state) {
         state = { legs: new Map(), turns: [], errors: [], failed: false, finalized: false,
-          expiresAt: Date.now() + CALL_TTL_MS, startedLegs: new Set(), guestStartRequested: false, transcriptsByItem: new Map(),
+          expiresAt: Date.now() + CALL_TTL_MS, startedLegs: new Set(), guestStartRequested: false,
+          guestStatuses: [], transcriptsByItem: new Map(),
           ownerPlaybackTokens: new Set(), translationPlaybackTokenByLeg: new Map(),
           guestOriginal: { speaking: false, preRoll: [] }, playbackSequence: 0,
           cloneQueue: [], cloneTimings: [], cloneSynthesisActive: false, cloneTextByResponse: new Map(),
@@ -920,6 +1026,8 @@ export function handleTranslatorTwilioStream(
           clonePlaybackStarted: false, cloneCancelledCount: 0, cloneCancelledDuringPlaybackCount: 0,
           cloneMarkWaiters: new Map(),
           cartesiaTurnsByResponse: new Map(), cartesiaPlaybackQueue: [], cartesiaPlaybackActive: false };
+        const bridgeState = state;
+        bridgeState.ringback = createRingbackPlayer(() => bridgeState.legs.get("owner"));
         activeCalls.set(call.id, state);
       }
       if (leg === "owner" && useStreamingClone(call) && !state.cartesiaClient) {
@@ -1285,6 +1393,9 @@ export function handleTranslatorTwilioStream(
           }
         });
         state.legs.set(leg, { ws, streamSid, session });
+        if (leg === "guest") {
+          recordGuestStatus(call, state, "answered", "stream_started");
+        }
         if (useStreamingClone(call) && state.cartesiaPlaybackQueue.length) {
           void drainCartesiaPlaybackQueue(call, state);
         } else if (call.cloneVoiceId && state.cloneQueue.length) {
@@ -1293,6 +1404,7 @@ export function handleTranslatorTwilioStream(
         if (leg === "owner" && !state.guestStartRequested) {
           state.guestStartRequested = true;
           if (!dialer) throw new Error("Translator PSTN dialer is not configured");
+          recordGuestStatus(call, state, "dialing", "initiated");
           const guest = await dialer.createGuestLeg(call);
           if (socketClosed || ws.readyState !== ws.OPEN || activeCalls.get(call.id) !== state || state.finalized) {
             if (dialer.hangup) void dialer.hangup(guest.sid).catch(() => {});

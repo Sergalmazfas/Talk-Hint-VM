@@ -428,6 +428,7 @@ export async function registerRoutes(
       const created = await client.calls.create({
         to: call.guestNumber, from: call.callerId, url: url.toString(), method: "POST",
         statusCallback: new URL("/twilio/status", call.baseUrl).toString(),
+        statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
         statusCallbackMethod: "POST",
       });
       return { sid: created.sid };

@@ -92,6 +92,8 @@ export function hintCallFacts(call: any) {
     ...(katHint ? { katHint } : {}),
     ...(m.translatorCloneTiming ? { translatorCloneTiming: m.translatorCloneTiming } : {}),
     ...(m.translatorCloneCancelled ? { translatorCloneCancelled: m.translatorCloneCancelled } : {}),
+    ...(Array.isArray(m.translatorGuestStatuses) && m.translatorGuestStatuses.length
+      ? { translatorGuestStatuses: m.translatorGuestStatuses } : {}),
     total: ids.length || (shared || m.hintLatency ? 0 : null),
     // Missing client evidence is unknown, not proof of zero cards on screen.
     shown: visible || null, used, usedVerbatim, usedSemantic, unused: knownUsage ? unusedIds.length : null,
@@ -201,6 +203,31 @@ export function formatTranslatorCloneCancelledLine(cancelled: any): string | nul
   return `Отменено фраз клона: ${total} (во время озвучки: ${duringPlayback}).`;
 }
 
+const GUEST_STATUS_LABELS: Record<string, string> = {
+  dialing: "набираю",
+  ringing: "идут гудки",
+  answered: "ответил",
+  busy: "занято",
+  no_answer: "не ответил",
+  ended: "сброс",
+};
+
+export function formatTranslatorGuestStatusesLine(statuses: any): string | null {
+  if (!Array.isArray(statuses) || !statuses.length) return null;
+  const firstAt = typeof statuses[0]?.at === "number" && Number.isFinite(statuses[0].at) ? statuses[0].at : null;
+  const parts = statuses
+    .filter((entry) => entry && typeof entry.status === "string")
+    .map((entry) => {
+      const label = GUEST_STATUS_LABELS[entry.status] || String(entry.status);
+      if (firstAt !== null && typeof entry.at === "number" && Number.isFinite(entry.at)) {
+        const deltaSec = Math.max(0, (entry.at - firstAt) / 1000).toFixed(1);
+        return `${label} (+${deltaSec}с)`;
+      }
+      return label;
+    });
+  return parts.length ? `Статусы собеседника: ${parts.join(" → ")}.` : null;
+}
+
 export function renderHintSummary(report: any, privateReportUrl?: string) {
   const s = summarizeHintCall(report), n = (x: any) => count(x) === null ? "неясно" : String(x);
   const seconds = (x: number | null) => x === null ? "не измерено" : (x / 1000).toFixed(2) + "с";
@@ -212,6 +239,9 @@ export function renderHintSummary(report: any, privateReportUrl?: string) {
   const cloneCancelledLine = formatTranslatorCloneCancelledLine(
     report?.translator_clone_cancelled ?? report?.hint_call_facts?.translatorCloneCancelled ?? cloneTiming?.cancelled,
   );
+  const guestStatusesLine = formatTranslatorGuestStatusesLine(
+    report?.translator_guest_statuses ?? report?.hint_call_facts?.translatorGuestStatuses,
+  );
   const usageBreakdown = count(s.usedVerbatim) !== null && count(s.usedSemantic) !== null && count(s.unused) !== null
     ? `Использовано: дословно ${s.usedVerbatim}, по смыслу ${s.usedSemantic}, не использована ${s.unused} (всего ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"})).`
     : `Подсказок: ${n(s.total)} → показано ${n(s.shown)} → использовано ${n(s.used)} (${s.percent === null ? "неясно" : s.percent + "%"}).`;
@@ -221,6 +251,7 @@ export function renderHintSummary(report: any, privateReportUrl?: string) {
   const body = [
     `Звонок: ${line(s.target)}, ${s.date ?? "дата неизвестна"}, ${s.durationMs === null ? "длительность неизвестна" : (s.durationMs / 60000).toFixed(1) + "мин"}, подсказчик ${s.provider}${s.fallback ? " → прежний DeepHint" : ""}.`,
     ...(katHintLine ? [katHintLine] : []),
+    ...(guestStatusesLine ? [guestStatusesLine] : []),
     ...(cloneTimingLine ? [cloneTimingLine] : []),
     ...(cloneCancelledLine ? [cloneCancelledLine] : []),
     usageBreakdown,

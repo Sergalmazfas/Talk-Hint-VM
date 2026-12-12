@@ -1,3 +1,7 @@
+# 11.12.2026 — Переводчик: гудки (ringback), статусы собеседника и задание Mac 037
+
+Добавлен генератор гудков `server/translation/ringbackTone.ts`, передача статусов плеча собеседника в `/translator-feed` и сохранение в разбор звонка (`server/callLab/hintSummary.ts`), `statusCallbackEvent` в `server/routes.ts`, тесты `translatorRingbackAndStatus.test.ts` и задание для Mac `tasks/ios/037.md` (общее меню звука, статусы в Translator, дефолт наушников/Bluetooth; Copilot не трогать). Dev, без Publish и без правок БД.
+
 # 11.12.2026 — Переводчик: исправление обрыва и серверный DTMF + задание Mac 036
 
 По разбору звонка в Union (11.12.2026, `status: failed`, `"Text-only Translator response completed without translated text"`) переведён пустой `completed`-ответ в text-only режиме в нефатальный и добавлен безопасный пропуск пустых клон-реплик. Добавлен генератор DTMF-тонов `server/translation/dtmfTone.ts`, `sendTranslatorDtmf` в `twilioBridge.ts`, `POST /api/translator/dtmf` в `routes.ts`, тесты `translatorDtmf.test.ts` и задание для Mac `tasks/ios/036.md`. Dev, без Publish.
