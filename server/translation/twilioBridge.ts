@@ -2,7 +2,11 @@
 // websocket handler or Deepgram: translator calls have their own media path.
 import type WebSocket from "ws";
 import { performance } from "node:perf_hooks";
-import { openaiRealtimeTranslationProvider } from "./openaiRealtimeTranslator";
+import {
+  DEFAULT_SERVER_VAD_SILENCE_MS,
+  openaiRealtimeTranslationProvider,
+  resolveTranslatorTurnDetectionMode,
+} from "./openaiRealtimeTranslator";
 import type { RealtimeTranslationProvider, RealtimeTranslationSession, TranslationTurnMetrics } from "./provider";
 import { storage } from "../storage";
 import {
@@ -1586,7 +1590,12 @@ export function handleTranslatorTwilioStream(
         session = await provider.startSession({
           languages: ["ru", "en"],
           sourceLangHint: leg === "owner" ? "ru" : "en",
-          ...(leg === "owner" ? { transcriptionPrompt: RU_PHONE_TRANSCRIPTION_PROMPT } : {}),
+          ...(leg === "owner" ? {
+            transcriptionPrompt: RU_PHONE_TRANSCRIPTION_PROMPT,
+            turnDetectionMode: resolveTranslatorTurnDetectionMode(),
+            semanticEagerness: "high",
+            serverVadSilenceMs: DEFAULT_SERVER_VAD_SILENCE_MS,
+          } : {}),
           outputLanguage: leg === "owner" ? "en" : "ru",
           outputMode: leg === "owner" && call.cloneVoiceId
             ? "text"

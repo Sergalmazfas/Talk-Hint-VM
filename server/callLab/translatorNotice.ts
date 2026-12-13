@@ -14,6 +14,8 @@ interface TranslatorTurn {
   cancelled?: boolean;
   cancelReason?: string;
   textLatencyMs?: number;
+  speechEndToTurnEndMs?: number;
+  turnDetectionMode?: string;
 }
 
 interface CloneTimingEntry {
@@ -54,6 +56,13 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
   const p50 = pct(0.5);
   const p95 = pct(0.95);
 
+  const turnEndSamples = ownerTurns
+    .map((t) => t.speechEndToTurnEndMs)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const avgSpeechEndToTurnEndMs = turnEndSamples.length
+    ? Math.round(turnEndSamples.reduce((a, b) => a + b, 0) / turnEndSamples.length)
+    : null;
+
   const gapsOver40Total = timingEntries.reduce(
     (sum, e) => sum + (typeof e.gapsOver40Ms === "number" ? e.gapsOver40Ms : 0),
     0,
@@ -88,8 +97,11 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
     } else {
       const audioMs = timing?.speechToFirstPacketMs ?? timing?.firstTwilioPacketMs;
       const gaps = typeof timing?.gapsOver40Ms === "number" ? timing.gapsOver40Ms : 0;
+      const turnEndNote = typeof t.speechEndToTurnEndMs === "number" && Number.isFinite(t.speechEndToTurnEndMs)
+        ? `конец речи→фразы ${formatMs(t.speechEndToTurnEndMs)}, `
+        : "";
       const gapNote = gaps > 0 ? `, пауз >40мс: ${gaps} (макс ${formatMs(timing?.maxPacketGapMs)})` : "";
-      ownerLines.push(`${idx + 1}. [${gapSec}] «${src}» → «${tr}» (до звука ${formatMs(audioMs)}${gapNote})`);
+      ownerLines.push(`${idx + 1}. [${gapSec}] «${src}» → «${tr}» (${turnEndNote}до звука ${formatMs(audioMs)}${gapNote})`);
     }
   });
 
@@ -100,6 +112,7 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
     `Звонок в Translator: ${call?.to_number || "номер не указан"}${durationSec !== null ? `, ${durationSec}с` : ""}.`,
     ...(guestStatusLine ? [guestStatusLine] : []),
     `Фраз владельца: ${ownerTurns.length} (озвучено ${spokenOwnerTurns}, пропало ${droppedOwnerTurns.length}). Фраз собеседника: ${guestTurns.length}.`,
+    `Конец речи → конец фразы: среднее ${formatMs(avgSpeechEndToTurnEndMs)} (замеров ${turnEndSamples.length}).`,
     `Время до звука (клон): p50 ${formatMs(p50)}, p95 ${formatMs(p95)} (замеров ${firstPacketSamples.length}).`,
     `Паузы >40 мс: ${gapsOver40Total}${maxGapMs > 0 ? ` (макс ${formatMs(maxGapMs)})` : ""}.`,
     ...(errors.length ? [`Ошибки: ${errors.slice(0, 5).join("; ")}.`] : []),
@@ -131,6 +144,7 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
       guestTurnsTotal: guestTurns.length,
       firstPacketP50Ms: p50,
       firstPacketP95Ms: p95,
+      avgSpeechEndToTurnEndMs,
       gapsOver40MsTotal: gapsOver40Total,
       maxPacketGapMs: maxGapMs || null,
       droppedPhrases: droppedOwnerTurns.map((t) => ({

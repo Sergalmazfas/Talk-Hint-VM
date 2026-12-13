@@ -87,7 +87,35 @@ export function processReport(report: any) {
   };
 }
 
+export function isEmptyHintReport(report: any): boolean {
+  if (!report || typeof report !== "object") return true;
+  if (report.mode && report.mode !== "hint") return false;
+  if (report.execution === "mode_analysis_not_connected") return false;
+  const m = report.deterministic ?? {};
+  const f = report.hint_call_facts ?? {};
+  const hasDuration = (typeof report.duration_ms === "number" && Number.isFinite(report.duration_ms) && report.duration_ms >= 0)
+    || (typeof f.durationMs === "number" && Number.isFinite(f.durationMs) && f.durationMs >= 0);
+  const hasCounts = [m.sent, m.recorded_attempts, m.hints_ui_claimed, f.total, f.shown, f.used]
+    .some((v) => typeof v === "number" && Number.isFinite(v));
+  return !hasDuration && !hasCounts;
+}
+
 export function renderProcessLetter(report: any): { subject: string; body: string } {
+  // Translator deterministic report must ALWAYS render its own letter and never
+  // fall through into the Hint template ("Hint · ? мин · до экрана дошло ? из ?").
+  if (
+    report.mode === "translator"
+    || report.execution === "deterministic_translator_report"
+    || report.format === "talkhint.plab.translator-report"
+  ) {
+    const v = report.code_version;
+    const versionLine = v && typeof v === "object"
+      ? `Версия кода звонка: ${v.commit ?? "commit неизвестен"}; source ${v.sourceHash ?? "неизвестен"}${v.dirty ? "; рабочая версия с изменениями" : ""}.`
+      : "Версия кода звонка: неизвестна (историческая запись без метки).";
+    const subject = report.letter?.subject || "Звонок в Translator · разбор";
+    const body = report.letter?.body || "Разбор звонка в Translator сформирован.";
+    return { subject, body: `${body}\n\n${versionLine}` };
+  }
   // All Hint sends, including old queued reports/corrections, use ONE short renderer.
   // Detailed evidence remains available privately; never append it to this email.
   if (report.mode === "hint" || !report.mode) {

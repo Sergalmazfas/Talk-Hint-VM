@@ -29,7 +29,29 @@ const DEFAULT_VOICE = process.env.TRANSLATOR_SPIKE_VOICE || "marin";
  */
 export const MICROTURN_MIN_AUDIO_MS = 700;
 export const DEFAULT_VAD_SILENCE_MS = 500;
+export const DEFAULT_SERVER_VAD_SILENCE_MS = 350;
 export const DIGIT_MODE_VAD_SILENCE_MS = 1_500;
+export const ACTIVE_SPEECH_RMS_THRESHOLD = 300;
+
+export type TranslatorTurnDetectionMode = "semantic" | "server";
+
+export function resolveTranslatorTurnDetectionMode(
+  env: Record<string, string | undefined> = process.env,
+): TranslatorTurnDetectionMode {
+  const raw = (env.TRANSLATOR_TURN_DETECTION || "semantic").trim().toLowerCase();
+  return raw === "server" ? "server" : "semantic";
+}
+
+function pcm16ChunkHasSpeech(chunk: Buffer): boolean {
+  if (chunk.length < 2) return false;
+  let sumSq = 0;
+  const samples = Math.floor(chunk.length / 2);
+  for (let i = 0; i < samples; i++) {
+    const s = chunk.readInt16LE(i * 2);
+    sumSq += s * s;
+  }
+  return Math.sqrt(sumSq / samples) >= ACTIVE_SPEECH_RMS_THRESHOLD;
+}
 
 // FROZEN interpreter prompt (attached verbatim to the spike report).
 // Pure-translation behavior is the top acceptance gate: the model must never
@@ -192,6 +214,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   // keeps flowing after response.done (a cancelled response "kept talking").
   private currentResponseId?: string;
   private currentVadSilenceMs = DEFAULT_VAD_SILENCE_MS;
+  private digitModeActive = false;
+  private lastActiveSpeechTs?: number;
+  private speechEndToTurnEndMs?: number;
   private responsesForHeadItem = 0;
   private finishedResponseIds = new Set<string>();
   private outputAfterDoneFlagged = new Set<string>();
@@ -205,6 +230,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
     this.config = config;
     this.model = config.model || DEFAULT_MODEL;
     this.voice = config.voice || DEFAULT_VOICE;
+    this.currentVadSilenceMs = config.serverVadSilenceMs ?? DEFAULT_VAD_SILENCE_MS;
     this.instructions = config.instructionsOverride ?? buildInterpreterInstructions(config.languages, {
       inputLang: config.sourceLangHint,
       outputLang: config.outputLanguage,
@@ -289,16 +315,33 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       ...(fixedLanguage ? { language: fixedLanguage } : {}),
       ...(this.config.transcriptionPrompt ? { prompt: this.config.transcriptionPrompt } : {}),
     };
+    const turnDetection = this.config.manualTurn
+      ? null
+      : this.digitModeActive
+        ? {
+            type: "server_vad",
+            threshold: 0.5,
+            prefix_padding_ms: 300,
+            silence_duration_ms: DIGIT_MODE_VAD_SILENCE_MS,
+          }
+        : this.config.turnDetectionMode === "semantic"
+          ? {
+              type: "semantic_vad",
+              eagerness: this.config.semanticEagerness ?? "high",
+              create_response: true,
+              interrupt_response: true,
+            }
+          : {
+              type: "server_vad",
+              threshold: 0.5,
+              prefix_padding_ms: 300,
+              silence_duration_ms: this.currentVadSilenceMs,
+            };
     const audio: any = {
       input: {
         format: { type: "audio/pcm", rate: this.config.inputFormat.sampleRateHz },
         transcription,
-        turn_detection: this.config.manualTurn ? null : {
-          type: "server_vad",
-          threshold: 0.5,
-          prefix_padding_ms: 300,
-          silence_duration_ms: this.currentVadSilenceMs,
-        },
+        turn_detection: turnDetection,
       },
     };
     if ((this.config.outputMode ?? "audio") === "audio") {
@@ -328,6 +371,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   sendAudio(chunk: Buffer): void {
     if (!this.connected) return;
     this.totalInBytes += chunk.length;
+    if (this.speechStartTs !== undefined && this.speechEndTs === undefined && pcm16ChunkHasSpeech(chunk)) {
+      this.lastActiveSpeechTs = Date.now();
+    }
     this.sendJson({ type: "input_audio_buffer.append", audio: chunk.toString("base64") });
   }
 
@@ -424,6 +470,8 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         const ts = Date.now();
         this.speechStartTs = ts;
         this.speechEndTs = undefined;
+        this.lastActiveSpeechTs = undefined;
+        this.speechEndToTurnEndMs = undefined;
         this.firstAudioTs = undefined;
         this.firstTextTs = undefined;
         // Attribute from the VAD prefix window (300ms) before speech_started.
@@ -435,6 +483,13 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       case "input_audio_buffer.speech_stopped": {
         const ts = Date.now();
         this.speechEndTs = ts;
+        if (typeof this.lastActiveSpeechTs === "number" && this.speechStartTs !== undefined && this.lastActiveSpeechTs >= this.speechStartTs) {
+          this.speechEndToTurnEndMs = Math.max(0, ts - this.lastActiveSpeechTs);
+        } else if (this.digitModeActive) {
+          this.speechEndToTurnEndMs = DIGIT_MODE_VAD_SILENCE_MS;
+        } else if (this.config.turnDetectionMode !== "semantic") {
+          this.speechEndToTurnEndMs = this.currentVadSilenceMs;
+        }
         this.turnInBytes = Math.max(0, this.totalInBytes - this.turnInStartBytes);
         this.emit({ type: "speech_stopped", ts });
         break;
@@ -505,13 +560,16 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           this.sourceTranscript = transcript;
           if (msg.item_id) this.transcriptsByItem.set(msg.item_id, transcript);
           this.emit({ type: "source_transcript", text: transcript, itemId: msg.item_id });
-          // Digit dictation mode: extend VAD silence window to 1.5s when digits/numerals
-          // are being dictated so pauses between digit groups do not split or cancel turns.
+          // Digit dictation mode: force server_vad 1.5s when digits/numerals
+          // are being dictated so pauses between digit groups do not split or cancel turns;
+          // restore semantic_vad (or configured server_vad) on normal speech.
           if (!this.config.manualTurn) {
-            const desiredSilence = isNumericUtterance(transcript)
+            const wantDigitMode = isNumericUtterance(transcript);
+            const desiredSilence = wantDigitMode
               ? DIGIT_MODE_VAD_SILENCE_MS
-              : DEFAULT_VAD_SILENCE_MS;
-            if (desiredSilence !== this.currentVadSilenceMs) {
+              : (this.config.serverVadSilenceMs ?? DEFAULT_VAD_SILENCE_MS);
+            if (wantDigitMode !== this.digitModeActive || desiredSilence !== this.currentVadSilenceMs) {
+              this.digitModeActive = wantDigitMode;
               this.currentVadSilenceMs = desiredSilence;
               this.sendSessionUpdate();
             }
@@ -660,6 +718,10 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
             this.speechEndTs && this.firstAudioTs ? this.firstAudioTs - this.speechEndTs : undefined,
           textLatencyMs:
             this.speechEndTs && this.firstTextTs ? this.firstTextTs - this.speechEndTs : undefined,
+          speechEndToTurnEndMs: this.speechEndToTurnEndMs,
+          turnDetectionMode: this.digitModeActive
+            ? "server_digit"
+            : this.config.turnDetectionMode === "semantic" ? "semantic" : "server",
           // Attributed turns read strictly by item id; if the transcription
           // has not arrived yet this is honestly undefined (the client
           // reconciles late transcripts via sourceItemId). Only unattributed

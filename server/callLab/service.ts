@@ -5,7 +5,7 @@ import { isBenchmarkAdmin } from "../benchmark/adminGate";
 import { GmailLabMail } from "./mail";
 import { hintCallFacts } from "./hintSummary";
 import { HintGitHubJournal } from "./hintJournal";
-import { completeLabReport } from "./processReport";
+import { completeLabReport, isEmptyHintReport } from "./processReport";
 import { LabStore } from "./store";
 import { runHintLab, checkHintLabRuntime, cleanupLabScratch, labAnalysisFailure } from "./process";
 import { authorizedHintSource, registerLabSourceOwner } from "./source";
@@ -263,6 +263,13 @@ export async function hintLabTick(pool: Pool, dependencies: {
             break processClaim;
           }
         }
+        if (call.lab_mode === "translator") {
+          // Translator has its own deterministic report; never attach Hint action
+          // reports or wake the Hint watchdog.
+          await store.finish(job.key, null, notice);
+          await store.note(job.key, "mode:translator:deterministic_report_saved");
+          break processClaim;
+        }
         await finishWithProduct(job.key, null, notice);
         await store.note(job.key, `mode:${call.lab_mode}:analysis_not_connected`);
       } else {
@@ -325,6 +332,11 @@ export async function hintLabTick(pool: Pool, dependencies: {
     }
     const message = await store.claimMail(config.environment, config.owner);
     if (!message) return;
+    if (isEmptyHintReport(message.report)) {
+      await store.mailState(message.key, "sent_confirmed", "skipped_empty_hint");
+      await store.note(message.key, "mail:skipped_empty_hint");
+      return;
+    }
     try {
       await store.note(message.key, "mail:send_started");
       const existing = await deadline(dependencies.mail.sent(control, message.message_id), 30_000);

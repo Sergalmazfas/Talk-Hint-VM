@@ -42,6 +42,12 @@ export interface RealtimeTranslationConfig {
   microturnMinAudioMs?: number;
   /** Opt-in bounded meeting utterance. Other consumers retain server VAD. */
   manualTurn?: boolean;
+  /** Turn detection strategy for normal (non-digit) speech. */
+  turnDetectionMode?: "semantic" | "server";
+  /** Eagerness for semantic_vad (defaults to "high"). */
+  semanticEagerness?: "low" | "medium" | "high" | "auto";
+  /** Silence duration (ms) when turnDetectionMode is "server". */
+  serverVadSilenceMs?: number;
   /** Opt-in provider-side output bound, used by meeting spend reservations. */
   maxOutputTokens?: number;
   /** Optional model for isolated benchmark sessions; normal sessions use the provider default. */
@@ -63,6 +69,10 @@ export interface TranslationTurnMetrics {
   latencyMs?: number;
   /** speechEnd -> first translated text delta, ms. */
   textLatencyMs?: number;
+  /** Last active speech audio frame -> VAD turn end (speech_stopped), ms. */
+  speechEndToTurnEndMs?: number;
+  /** Active turn detection mode when this turn completed. */
+  turnDetectionMode?: "semantic" | "server" | "server_digit";
   sourceTranscript?: string;
   translatedTranscript?: string;
   provider: string;

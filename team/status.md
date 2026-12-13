@@ -1,5 +1,11 @@
 # Состояние команды и проекта
 
+## 13.12.2026 — Переводчик: починка письма/Дежурного (а), Mac 040 (б), `semantic_vad` (в)
+
+- (а) Починен `renderProcessLetter` и `watchdog.ts`/`service.ts`: звонки Переводчика всегда получают письмо `translatorNotice` и не будят Дежурного Hint `QA_UNACCEPTED`; пустые письма Hint со всеми `?` подавляются.
+- (б) Создано отдельное задание Mac `tasks/ios/040.md` на кнопку «Продиктовать номер» (`POST /api/translator/:callId/speak-digits`), т.к. `036.result.md` покрыл только DTMF.
+- (в) Для плеча владельца включён `semantic_vad` (`eagerness: "high"`, `TRANSLATOR_TURN_DETECTION=semantic|server`, `server` = 350 мс, цифры = `server_vad` 1500 мс) + метрика «конец речи → конец фразы» в разборе. Обновлён `tech-passport.md`.
+
 ## 13.12.2026 — Переводчик: «Говорю сам» (сервер Dev + Mac 039) и разбор задержки Marriott
 
 - Добавлен `POST /api/translator/:callId/passthrough` (`{ on: true|false }`, прямой μ-law 8 кГц 20 мс, `clear`, автостоп 30 с, запись `YOU (сам, EN): живой голос`) и задание Mac `tasks/ios/039.md`. Обновлён `team/architecture/tech-passport.md`.

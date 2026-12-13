@@ -21,13 +21,22 @@ describe("owner standing authorization 2026-10-28", () => {
     vi.stubEnv("LAB_TARGET_ENVIRONMENT", "development");
     expect(ownerMonitoringConfiguration().allowed).toBe(false);
   });
-  it.each(["copilot", "translator", "secretary", "prepare", "unknown"])("%s sends honest versioned notice, never fake QA", mode => {
+  it.each(["copilot", "secretary", "prepare", "unknown"])("%s sends honest versioned notice, never fake QA", mode => {
     const report = modeNotice({ call_sid: "fixture", lab_mode: mode, ended_at: "2026-10-28T06:00:00Z" }, "development");
     const letter = renderProcessLetter(report);
     expect(letter.subject).toContain("разбор не подключён");
     expect(report.lab_release.version).toBe(labRelease.version);
     expect(letter.body).not.toContain(labRelease.version);
     expect(report.analysis).toBeNull();
+    expect(report.qa_status).not.toBe("QA: принято");
+  });
+  it("translator sends deterministic report letter, never fake QA or Hint '?' template", () => {
+    const report = modeNotice({ call_sid: "fixture", lab_mode: "translator", ended_at: "2026-10-28T06:00:00Z" }, "development");
+    const letter = renderProcessLetter(report);
+    expect(letter.subject).toContain("Звонок в Translator · разбор");
+    expect(letter.subject).not.toContain("Hint ·");
+    expect(report.lab_release.version).toBe(labRelease.version);
+    expect(letter.body).not.toContain(labRelease.version);
     expect(report.qa_status).not.toBe("QA: принято");
   });
   it("versions full analyses, including unavailable AI outcomes", () => {

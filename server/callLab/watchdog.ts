@@ -96,11 +96,13 @@ export function detectHintIncident(row: Row, now = Date.now()): Incident | null 
   // Give that existing attempt its normal delivery grace, not a second mail.
   if (row.action_delivery === "immediate" && row.mail_status !== "sent_confirmed" &&
       !older(row.job_updated, watchdogPolicy.mailMs, now)) return null;
-  if (row.execution === "mode_analysis_not_connected")
+  if (row.execution === "mode_analysis_not_connected"
+    || row.execution === "deterministic_translator_report"
+    || row.lab_mode === "translator")
     return row.mail_status === "sent_confirmed" ? null :
       older(row.job_updated, watchdogPolicy.mailMs, now)
-        ? { code: "MODE_NOTICE_MISSING", lastStep: "Режим без разбора зафиксирован",
-          expected: "Короткое письмо владельцу", reason: "Нет подтверждения отправки уведомления о звонке." } : null;
+        ? { code: "MODE_NOTICE_MISSING", lastStep: "Режим зафиксирован",
+          expected: "Письмо владельцу", reason: "Нет подтверждения отправки разбора или уведомления о звонке." } : null;
   if (row.execution === "analysis_not_completed") return { code: "ANALYSIS_UNAVAILABLE",
     lastStep: "Материалы приняты", expected: "Завершённый разбор", reason: "Сохранён отчёт о незавершённом разборе, а не успешный результат." };
   if (row.qa_status !== "QA: принято") return { code: "QA_UNACCEPTED", lastStep: "Разбор сохранён",

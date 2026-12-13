@@ -1,3 +1,7 @@
+# 13.12.2026 — Переводчик: письмо/Дежурный (а), Mac 040 (б), `semantic_vad` (в)
+
+Исправлен рендер и изоляция `translatorNotice` от Hint/Дежурного (`processReport.ts`, `watchdog.ts`, `service.ts`), создано задание Mac `tasks/ios/040.md`, включён `semantic_vad` (`eagerness: "high"`) с `TRANSLATOR_TURN_DETECTION=semantic|server` и метрикой «конец речи → конец фразы», обновлён `tech-passport.md`. Dev, без правок БД и Publish.
+
 # 13.12.2026 — Переводчик: «Говорю сам» (passthrough) и разбор звонка Marriott
 
 Реализован режим «Говорю сам» в `twilioBridge.ts` + `POST /api/translator/:callId/passthrough` (прямой μ-law 20 мс, очистка клона, автостоп 30 с, запись `YOU (сам, EN): живой голос`), создано задание Mac `tasks/ios/039.md`, обновлён `tech-passport.md` и разобран звонок Marriott `+15058816800`. Dev, без правок БД и Publish.
