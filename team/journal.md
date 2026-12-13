@@ -1,3 +1,7 @@
+# 12.12.2026 — Переводчик: обход модели на цифрах, группы 7–11 цифр и `speak-digits`
+
+В `server/translation/twilioBridge.ts` добавлен прямой обход модели для числовых фраз владельца (1.5 с склейка + озвучка клоном группами 3-3-4), в `digitMode.ts` расширен `expandPhoneNumbersToEnglishWords` (запятые/пробелы/дефисы/точки, защита от денег/времени/дат), добавлен `POST /api/translator/:callId/speak-digits` и дополнен `tasks/ios/036.md`. Dev, без правок БД и Publish.
+
 # 12.12.2026 — Катя перед Publish: маскировка Luhn/SSN/шёпот и флаг `KATYA_ASK_OWNER_ENABLED=false`
 
 В `server/secretary/ownerLiveAssist.ts` убрано общее правило 8–19 цифр (заменено на проверку Луна для карт 13–19 цифр + SSN + значения владельца) и добавлен флаг `KATYA_ASK_OWNER_ENABLED` (по умолчанию `false`), скрывающий `ask_owner` из инструментов и промпта до сборки iOS 038. Dev, без правок Переводчика, БД и Publish.

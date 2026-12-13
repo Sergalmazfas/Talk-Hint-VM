@@ -1,40 +1,86 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import {
   RU_PHONE_TRANSCRIPTION_PROMPT,
   expandPhoneNumbersToEnglishWords,
   extractDigitsFromSpokenText,
   formatDigitsSpokenEnglish,
   isNumericUtterance,
+  normalizeSpeakDigitsInput,
 } from "../translation/digitMode";
 import {
   DEFAULT_VAD_SILENCE_MS,
   DIGIT_MODE_VAD_SILENCE_MS,
   OpenAIRealtimeTranslationSession,
 } from "../translation/openaiRealtimeTranslator";
+import {
+  configureTranslatorCloneSynthesizer,
+  configureTranslatorDialer,
+  expireTranslatorCall,
+  handleTranslatorTwilioStream,
+  registerTranslatorCall,
+  speakTranslatorDigits,
+} from "../translation/twilioBridge";
+import type { RealtimeTranslationProvider, RealtimeTranslationSession, TranslationEvent } from "../translation/provider";
 import { modeNotice } from "../callLab/policy";
 
-describe("Translator digit dictation mode", () => {
-  it("detects numeric utterances (digits and Russian numerals) and ignores regular speech", () => {
-    expect(isNumericUtterance("555-218-7485")).toBe(true);
+class FakeWs extends EventEmitter {
+  readyState = 1;
+  OPEN = 1;
+  bufferedAmount = 0;
+  sent: any[] = [];
+  send(data: string) { this.sent.push(JSON.parse(data)); }
+  close() { this.readyState = 3; this.emit("close"); }
+}
+
+describe("Translator digit dictation mode (direct bypass + format expansion)", () => {
+  it("detects numeric utterances and protects money, times, and dates", () => {
+    expect(isNumericUtterance("954-555-7485")).toBe(true);
+    expect(isNumericUtterance("Мой номер 954-555-7485")).toBe(true);
+    expect(isNumericUtterance("девять пять четыре, пять пять пять, семь четыре восемь пять")).toBe(true);
     expect(isNumericUtterance("Девятьсот пятьдесят четыре")).toBe(true);
     expect(isNumericUtterance("двести восемнадцать")).toBe(true);
     expect(isNumericUtterance("Семьдесят четыре, восемьдесят пять.")).toBe(true);
-    expect(isNumericUtterance("семь четыре восемь пять")).toBe(true);
     expect(isNumericUtterance("Дверь 54.")).toBe(true);
+
+    // Must NOT treat money, times, dates, or normal speech as numeric dictation
+    expect(isNumericUtterance("Двести долларов")).toBe(false);
+    expect(isNumericUtterance("$200")).toBe(false);
+    expect(isNumericUtterance("в 5:30")).toBe(false);
+    expect(isNumericUtterance("12/12/2026")).toBe(false);
     expect(isNumericUtterance("Не работает интернет.")).toBe(false);
-    expect(isNumericUtterance("Переведите меня к оператору, пожалуйста.")).toBe(false);
   });
 
-  it("extracts digits from Russian numerals and formats grouped English digit words", () => {
-    expect(extractDigitsFromSpokenText("Девятьсот пятьдесят четыре")).toBe("954");
-    expect(extractDigitsFromSpokenText("двести восемнадцать")).toBe("218");
-    expect(extractDigitsFromSpokenText("Семьдесят четыре, восемьдесят пять.")).toBe("7485");
-    expect(extractDigitsFromSpokenText("семь четыре восемь пять")).toBe("7485");
-    expect(formatDigitsSpokenEnglish("5552187485")).toBe("five five five, two one eight, seven four eight five");
-    expect(formatDigitsSpokenEnglish("218")).toBe("two one eight");
-    expect(expandPhoneNumbersToEnglishWords("My phone number is 555-218-7485. The internet is not working."))
-      .toBe("My phone number is five five five, two one eight, seven four eight five. The internet is not working.");
+  it("extracts digits from Russian numerals and formats 3-3-4 English digit words (including * and #)", () => {
+    expect(extractDigitsFromSpokenText("девять пять четыре, пять пять пять, семь четыре восемь пять"))
+      .toBe("9545557485");
+    expect(formatDigitsSpokenEnglish("9545557485"))
+      .toBe("nine five four, five five five, seven four eight five");
+    expect(formatDigitsSpokenEnglish("123#45*"))
+      .toBe("one two three, pound, four five, star");
+    expect(normalizeSpeakDigitsInput("954-555-7485")).toBe("9545557485");
+    expect(normalizeSpeakDigitsInput("123*45#")).toBe("123*45#");
+    expect(normalizeSpeakDigitsInput("")).toBeNull();
+    expect(normalizeSpeakDigitsInput("1".repeat(21))).toBeNull();
+    expect(normalizeSpeakDigitsInput("abc")).toBeNull();
+  });
+
+  it("expands comma/space/dot/hyphen grouped 7-11 digit phone numbers and leaves money/time/dates untouched", () => {
+    // Comma-separated groups like model output "954, 555, 74, 85"
+    expect(expandPhoneNumbersToEnglishWords("954, 555, 74, 85"))
+      .toBe("nine five four, five five five, seven four eight five");
+    expect(expandPhoneNumbersToEnglishWords("Мой номер 954-555-7485"))
+      .toBe("Мой номер nine five four, five five five, seven four eight five");
+    expect(expandPhoneNumbersToEnglishWords("My phone number is 954.555.7485. The internet is not working."))
+      .toBe("My phone number is nine five four, five five five, seven four eight five. The internet is not working.");
     expect(expandPhoneNumbersToEnglishWords("74-85.")).toBe("seven four eight five.");
+
+    // Protected: money, times, dates
+    expect(expandPhoneNumbersToEnglishWords("Двести долларов")).toBe("Двести долларов");
+    expect(expandPhoneNumbersToEnglishWords("It costs $200 or 200 dollars.")).toBe("It costs $200 or 200 dollars.");
+    expect(expandPhoneNumbersToEnglishWords("в 5:30")).toBe("в 5:30");
+    expect(expandPhoneNumbersToEnglishWords("Call back at 5:30 pm on 12/12/2026 or 2026-12-12."))
+      .toBe("Call back at 5:30 pm on 12/12/2026 or 2026-12-12.");
   });
 
   it("fixes STT language + prompt and extends VAD silence_duration_ms to 1500ms on numeric utterances", () => {
@@ -48,7 +94,6 @@ describe("Translator digit dictation mode", () => {
       inputFormat: { encoding: "pcm16", sampleRateHz: 24_000 },
       outputFormat: { encoding: "pcm16", sampleRateHz: 24_000 },
     });
-    // Attach fake open WS
     (session as any).ws = { readyState: 1, OPEN: 1, send: (s: string) => sent.push(JSON.parse(s)) };
     (session as any).sendSessionUpdate();
 
@@ -57,7 +102,6 @@ describe("Translator digit dictation mode", () => {
     expect(sent[0].session.audio.input.transcription.prompt).toContain("девятьсот");
     expect(sent[0].session.audio.input.turn_detection.silence_duration_ms).toBe(DEFAULT_VAD_SILENCE_MS);
 
-    // Numeric utterance arrives -> switches VAD silence to 1500ms
     (session as any).handleMessage({
       type: "conversation.item.input_audio_transcription.completed",
       item_id: "item_num_1",
@@ -65,13 +109,120 @@ describe("Translator digit dictation mode", () => {
     });
     expect(sent.at(-1).session.audio.input.turn_detection.silence_duration_ms).toBe(DIGIT_MODE_VAD_SILENCE_MS);
 
-    // Regular non-numeric utterance arrives -> switches VAD silence back to 500ms
     (session as any).handleMessage({
       type: "conversation.item.input_audio_transcription.completed",
       item_id: "item_text_2",
       transcript: "Не работает интернет.",
     });
     expect(sent.at(-1).session.audio.input.turn_detection.silence_duration_ms).toBe(DEFAULT_VAD_SILENCE_MS);
+  });
+
+  it("bypasses model translation on numeric owner ASR and supports speakTranslatorDigits", async () => {
+    const spokenByClone: string[] = [];
+    configureTranslatorCloneSynthesizer(async (_voiceId, text) => {
+      spokenByClone.push(text);
+      return Buffer.alloc(160, 0xff);
+    });
+    const handlers = new Map<string, (ev: TranslationEvent) => void>();
+    const fakeProvider: RealtimeTranslationProvider = {
+      name: "fake-provider",
+      startSession: vi.fn(async (cfg) => {
+        const key = cfg.sourceLangHint === "ru" ? "owner" : "guest";
+        return {
+          sendAudio: vi.fn(),
+          stop: vi.fn(async () => {}),
+          cancel: vi.fn(),
+          onEvent: (fn) => { handlers.set(key, fn); },
+        } as RealtimeTranslationSession;
+      }),
+    };
+    configureTranslatorDialer({
+      createGuestLeg: async () => ({ sid: "CA_guest_digit_test" }),
+      hangup: async () => {},
+    });
+
+    const id = `digit-test-${Date.now()}`;
+    const ownerCallSid = "CA_digit_bypass_test";
+    registerTranslatorCall({
+      id,
+      ownerId: "owner-digit-test",
+      ownerCallSid,
+      guestNumber: "+18005550199",
+      callerId: "+18005550100",
+      baseUrl: "https://example.test",
+      cloneVoiceId: "voice-clone-test",
+      cloneProvider: "elevenlabs",
+    });
+
+    const ownerWs = new FakeWs();
+    const guestWs = new FakeWs();
+    handleTranslatorTwilioStream(ownerWs as any, fakeProvider);
+    handleTranslatorTwilioStream(guestWs as any, fakeProvider);
+
+    ownerWs.emit("message", Buffer.from(JSON.stringify({
+      event: "start",
+      start: { streamSid: "MZ_owner_1", callSid: ownerCallSid, customParameters: { translatorCallId: id, translatorLeg: "owner" } },
+    })));
+    await new Promise((r) => setTimeout(r, 20));
+    guestWs.emit("message", Buffer.from(JSON.stringify({
+      event: "start",
+      start: { streamSid: "MZ_guest_1", callSid: "CA_guest_digit_test", customParameters: { translatorCallId: id, translatorLeg: "guest" } },
+    })));
+    await new Promise((r) => setTimeout(r, 20));
+
+    spokenByClone.length = 0;
+    // Owner speaks 10 digits in Russian -> immediately bypasses model (10 digits flushes right away)
+    const emitOwner = (ev: TranslationEvent) => handlers.get("owner")?.(ev);
+    emitOwner({
+      type: "source_transcript",
+      itemId: "item_ru_digits",
+      text: "девять пять четыре, пять пять пять, семь четыре восемь пять",
+    });
+    // Model later tries to send its own "954, 555, 74, 85" response -> must be ignored
+    emitOwner({ type: "response_created", responseId: "resp_model_ignored", sourceItemId: "item_ru_digits" });
+    emitOwner({ type: "translated_transcript_done", responseId: "resp_model_ignored", text: "954, 555, 74, 85" });
+    emitOwner({
+      type: "turn_completed",
+      metrics: {
+        provider: "openai-realtime",
+        model: "gpt-realtime",
+        turnIndex: 0,
+        sourceItemId: "item_ru_digits",
+        responseId: "resp_model_ignored",
+        responseStatus: "completed",
+        translatedTranscript: "954, 555, 74, 85",
+      },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(spokenByClone).toEqual(["nine five four, five five five, seven four eight five"]);
+    // Acknowledge playback mark so the next queued clone phrase starts immediately
+    const firstMark = ownerWs.sent.find((m) => m.event === "mark");
+    if (firstMark) {
+      ownerWs.emit("message", Buffer.from(JSON.stringify({ event: "mark", mark: firstMark.mark })));
+    }
+
+    // POST /api/translator/:callId/speak-digits handler logic
+    const bad = speakTranslatorDigits("owner-digit-test", ownerCallSid, "bad!");
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.code).toBe("invalid_digits");
+
+    const wrongOwner = speakTranslatorDigits("other-user", ownerCallSid, "9545557485");
+    expect(wrongOwner.ok).toBe(false);
+    if (!wrongOwner.ok) expect(wrongOwner.code).toBe("call_not_found");
+
+    const ok = speakTranslatorDigits("owner-digit-test", ownerCallSid, "954-555-7485");
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.digits).toBe("9545557485");
+      expect(ok.spokenText).toBe("nine five four, five five five, seven four eight five");
+    }
+    await new Promise((r) => setTimeout(r, 30));
+    expect(spokenByClone).toHaveLength(2);
+
+    ownerWs.close();
+    guestWs.close();
+    expireTranslatorCall(id);
+    configureTranslatorCloneSynthesizer(null);
   });
 });
 

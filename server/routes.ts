@@ -50,7 +50,7 @@ import { registerAdminWebBoundary } from "./adminWeb";
 import { registerMeetingPreflight } from "./meeting/routes";
 import { registerMeetingApi } from "./meeting/api";
 import { registerProjectModel } from "./projectModel/routes";
-import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback, sendTranslatorDtmf } from "./translation/twilioBridge";
+import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback, sendTranslatorDtmf, speakTranslatorDigits } from "./translation/twilioBridge";
 import { getClone, getCartesiaClone } from "./voiceLab/store";
 import { requireReadyTranslatorClone, resolveTranslatorCloneProvider } from "./translation/cloneSpeech";
 import { registerSecretaryRoutes } from "./secretary/routes";
@@ -3008,6 +3008,19 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       return res.status(status).json({ ok: false, code: result.code, error: result.error });
     }
     return res.json({ ok: true, digits: result.digits, framesSent: result.framesSent });
+  });
+
+  // Speak a phone/account number digit-by-digit via the owner's cloned voice into an active Translator call.
+  app.post("/api/translator/:callId/speak-digits", authMiddleware, (req, res) => {
+    const callId = typeof req.params.callId === "string" ? req.params.callId.trim() : "";
+    const result = speakTranslatorDigits(req.user!.id, callId, req.body?.digits);
+    if (!result.ok) {
+      const status = result.code === "invalid_digits" ? 400
+        : result.code === "call_not_found" ? 404
+        : 409;
+      return res.status(status).json({ ok: false, code: result.code, error: result.error });
+    }
+    return res.json({ ok: true, digits: result.digits, spokenText: result.spokenText, responseId: result.responseId });
   });
 
   // Phone numbers endpoints - with graceful degradation

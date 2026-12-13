@@ -1,9 +1,10 @@
 /**
  * Digit dictation mode helpers for Translator:
  * - Detects numeric/phone-dictation utterances (digits and Russian/English number words)
- * - Converts Russian spoken numerals ("девятьсот пятьдесят четыре", "двести восемнадцать",
- *   "семьдесят четыре, восемьдесят пять") into raw digit strings
- * - Formats digit sequences as grouped English digit words
+ *   while ignoring money amounts, times, and dates
+ * - Converts Russian spoken numerals ("девять пять четыре, два один восемь, семь четыре восемь пять",
+ *   "девятьсот пятьдесят четыре", "двести восемнадцать") into raw digit strings
+ * - Formats digit sequences (and * / #) as grouped English single-digit words
  *   ("nine five four, two one eight, seven four eight five") so TTS / IVR bots
  *   never swallow or slur digits.
  */
@@ -49,6 +50,34 @@ const FILLER_WORDS = new Set([
   "my", "phone", "number", "is", "dash", "plus",
 ]);
 
+const MONEY_OR_TIME_WORDS_RE = new RegExp(
+  "(?:[$€£₽]|\\b(?:dollars?|usd|bucks?|cents?|euros?|am|pm|o'clock)\\b|(?:^|[^\\p{L}])(?:доллар\\p{L}*|рубл\\p{L}*|евро|цент\\p{L}*|тысяч\\p{L}*|миллион\\p{L}*|час\\p{L}*|минут\\p{L}*)(?=$|[^\\p{L}]))",
+  "iu",
+);
+
+function looksLikeTimeOrDate(text: string): boolean {
+  if (/\b\d{1,2}:\d{2}\b/.test(text)) return true;
+  if (/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/.test(text)) return true;
+  if (/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(text)) return true;
+  return false;
+}
+
+function isCalendarDateMatch(match: string): boolean {
+  const m1 = match.trim().match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/);
+  if (m1) {
+    const y = Number(m1[1]), mo = Number(m1[2]), d = Number(m1[3]);
+    if (y >= 1900 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return true;
+  }
+  const m2 = match.trim().match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/);
+  if (m2) {
+    const a = Number(m2[1]), b = Number(m2[2]), y = Number(m2[3]);
+    if (y >= 1900 && y <= 2100 && ((a >= 1 && a <= 31 && b >= 1 && b <= 12) || (a >= 1 && a <= 12 && b >= 1 && b <= 31))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function tokenize(text: string): string[] {
   return String(text || "")
     .toLowerCase()
@@ -72,9 +101,14 @@ function isNumberToken(tok: string): boolean {
 /**
  * Returns true if the utterance is predominantly numbers / phone-number dictation
  * (either Arabic digits or Russian/English spoken numerals).
+ * Explicitly ignores money amounts ("Двести долларов", "$200"), times ("в 5:30"), and dates.
  */
 export function isNumericUtterance(text: string): boolean {
-  const tokens = tokenize(text);
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  if (MONEY_OR_TIME_WORDS_RE.test(raw) || looksLikeTimeOrDate(raw)) return false;
+
+  const tokens = tokenize(raw);
   if (!tokens.length) return false;
   let numTokens = 0;
   let nonFillerOther = 0;
@@ -87,16 +121,16 @@ export function isNumericUtterance(text: string): boolean {
   }
   if (numTokens === 0) return false;
   // Purely numeric or number + at most 1 ASR slip (e.g. "Дверь 54" -> 1 slip + 1 number)
-  return nonFillerOther === 0 || (numTokens >= 1 && nonFillerOther <= 1 && tokens.length <= 3 && /\d{2,}/.test(text));
+  return nonFillerOther === 0 || (numTokens >= 1 && nonFillerOther <= 1 && tokens.length <= 3 && /\d{2,}/.test(raw));
 }
 
 /**
  * Converts Russian/English spoken numbers and raw digits into a single digit string.
  * Examples:
+ * - "пять пять пять, два один восемь, семь четыре восемь пять" -> "5552187485"
  * - "Девятьсот пятьдесят четыре" -> "954"
  * - "двести восемнадцать" -> "218"
  * - "Семьдесят четыре, восемьдесят пять." -> "7485"
- * - "семь четыре восемь пять" -> "7485"
  * - "555-218-7485" -> "5552187485"
  */
 export function extractDigitsFromSpokenText(text: string): string {
@@ -168,16 +202,7 @@ export function extractDigitsFromSpokenText(text: string): string {
   return parts.join("");
 }
 
-/**
- * Formats a digit sequence into grouped English single-digit words:
- * - 10-digit US phone: "5552187485" -> "five five five, two one eight, seven four eight five"
- * - 11-digit starting with 1: "15552187485" -> "one, five five five, two one eight, seven four eight five"
- * - 7-digit local: "2187485" -> "two one eight, seven four eight five"
- * - 4-digit group: "7485" -> "seven four eight five"
- * - 3-digit group: "954" -> "nine five four"
- */
-export function formatDigitsSpokenEnglish(rawDigits: string): string {
-  const digits = String(rawDigits || "").replace(/\D/g, "");
+function formatPureDigitsEnglish(digits: string): string {
   if (!digits) return "";
   const toWords = (s: string) => s.split("").map((d) => DIGIT_WORDS_EN[Number(d)]).join(" ");
 
@@ -206,22 +231,82 @@ export function formatDigitsSpokenEnglish(rawDigits: string): string {
 }
 
 /**
- * Replaces digit-form phone numbers / digit groups inside an English translation
- * (e.g. "555-218-7485", "74-85", "218") with grouped English single-digit words
- * so TTS pronounces every digit distinctly.
+ * Formats a digit sequence (including optional * and # for keypad speak-digits)
+ * into grouped English single-digit words:
+ * - 10-digit US phone: "5552187485" -> "five five five, two one eight, seven four eight five"
+ * - 11-digit starting with 1: "15552187485" -> "one, five five five, two one eight, seven four eight five"
+ * - 7-digit local: "2187485" -> "two one eight, seven four eight five"
+ * - With * / #: "123#45*" -> "one two three, pound, four five, star"
+ */
+export function formatDigitsSpokenEnglish(rawDigits: string): string {
+  const cleaned = String(rawDigits || "").replace(/[^0-9*#]/g, "");
+  if (!cleaned) return "";
+  if (!/[*#]/.test(cleaned)) {
+    return formatPureDigitsEnglish(cleaned);
+  }
+  const parts: string[] = [];
+  let buf = "";
+  const flush = () => {
+    if (buf) {
+      parts.push(formatPureDigitsEnglish(buf));
+      buf = "";
+    }
+  };
+  for (const ch of cleaned) {
+    if (ch === "*") {
+      flush();
+      parts.push("star");
+    } else if (ch === "#") {
+      flush();
+      parts.push("pound");
+    } else {
+      buf += ch;
+    }
+  }
+  flush();
+  return parts.join(", ");
+}
+
+/**
+ * Validates digits for POST /api/translator/:callId/speak-digits (1-20 chars from 0-9, *, #).
+ */
+export function normalizeSpeakDigitsInput(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.replace(/[\s().-]/g, "");
+  if (!/^[0-9*#]{1,20}$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+/**
+ * Replaces digit-form phone numbers / grouped digit sequences (7-11 total digits separated
+ * by commas, spaces, hyphens, or dots — e.g. "555, 218, 74, 85", "555-218-7485")
+ * with grouped English single-digit words so TTS pronounces every digit distinctly.
+ * Protects money amounts, times ("5:30"), and dates ("12/12/2026", "2026-12-12").
  */
 export function expandPhoneNumbersToEnglishWords(text: string): string {
   if (!text) return text;
-  // 1. Formatted 10/11-digit phone numbers (e.g. 555-218-7485, (555) 218-7485, 1-555-218-7485)
+  // 1. Any sequence of digit groups separated by commas, spaces, hyphens, dots, or parens
+  //    whose total digit count is 7..11 (e.g. "555, 218, 74, 85", "555-218-7485", "(555) 218.7485")
   let out = text.replace(
-    /(?:\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})\b/g,
-    (match, a, b, c) => {
-      const hasLeadingOne = /^\+?1[\s.-]/.test(match);
-      return formatDigitsSpokenEnglish(`${hasLeadingOne ? "1" : ""}${a}${b}${c}`);
+    /(?<![$€£₽:\d])(?:\+?1[\s.,-]+)?(?:\(\d{3}\)|\d{1,4})(?:[\s,.-]+\d{1,4}){1,9}(?![:\d])/g,
+    (match, offset, full) => {
+      // Skip if preceded by currency symbol or followed by currency word
+      const before = full.slice(Math.max(0, offset - 3), offset);
+      const after = full.slice(offset + match.length, offset + match.length + 14);
+      if (/[$€£₽]\s*$/.test(before) || /^\s*(?:dollars?|usd|bucks?|cents?|euros?|доллар|рубл|евро)/i.test(after)) {
+        return match;
+      }
+      if (isCalendarDateMatch(match)) return match;
+      const digits = match.replace(/\D/g, "");
+      if (digits.length < 7 || digits.length > 11) return match;
+      return formatDigitsSpokenEnglish(digits);
     },
   );
-  // 2. Hyphenated short digit groups (e.g. 74-85 -> seven four eight five)
-  out = out.replace(/\b(\d{2,4})-(\d{2,4})\b/g, (_m, a, b) => formatDigitsSpokenEnglish(`${a}${b}`));
+  // 2. Hyphenated short digit groups (e.g. 74-85 -> seven four eight five), excluding dates
+  out = out.replace(/(?<![$€£₽:\d/-])\b(\d{2,4})-(\d{2,4})\b(?![:\d/-])/g, (match, a, b) => {
+    if (a.length === 4 && Number(a) >= 1900 && Number(a) <= 2100) return match;
+    return formatDigitsSpokenEnglish(`${a}${b}`);
+  });
   // 3. Standalone numeric-only replies (e.g. "954." or "218." or "7485.")
   const standalone = out.trim().match(/^(\d{2,11})([.?!]?)$/);
   if (standalone) {
