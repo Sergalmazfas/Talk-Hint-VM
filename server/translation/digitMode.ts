@@ -47,7 +47,8 @@ const EN_UNITS: Record<string, number> = {
 
 const FILLER_WORDS = new Set([
   "мой", "номер", "телефон", "телефона", "цифры", "это", "и", "тире", "дефис", "плюс",
-  "my", "phone", "number", "is", "dash", "plus",
+  "последние", "последних", "последняя", "код", "счёт", "счет", "счёта", "счета", "ssn",
+  "my", "phone", "number", "is", "dash", "plus", "last", "digits", "code", "account",
 ]);
 
 const MONEY_OR_TIME_WORDS_RE = new RegExp(
@@ -134,7 +135,12 @@ export function isNumericUtterance(text: string): boolean {
  * - "555-218-7485" -> "5552187485"
  */
 export function extractDigitsFromSpokenText(text: string): string {
-  const tokens = tokenize(text);
+  // Strip descriptive phrases like "последние четыре 4567" / "last four 4567"
+  // so the word "четыре"/"four" is not prefixed as an extra digit before 4567.
+  const cleaned = String(text || "")
+    .replace(/(?:последн(?:ие|их|яя)\s+(?:четыре|4)\s+(?:цифр[ыа]?\s+)?)(?=\d{4}\b)/gi, "")
+    .replace(/\blast\s+(?:four|4)\s+(?:digits?\s+)?(?=\d{4}\b)/gi, "");
+  const tokens = tokenize(cleaned);
   const parts: string[] = [];
   let acc: number | null = null;
   let lastMagnitude = 1000; // 1000 = none, 100 = hundred, 10 = ten, 1 = unit
@@ -307,8 +313,9 @@ export function expandPhoneNumbersToEnglishWords(text: string): string {
     if (a.length === 4 && Number(a) >= 1900 && Number(a) <= 2100) return match;
     return formatDigitsSpokenEnglish(`${a}${b}`);
   });
-  // 3. Standalone numeric-only replies (e.g. "954." or "218." or "7485.")
-  const standalone = out.trim().match(/^(\d{2,11})([.?!]?)$/);
+  // 3. Standalone numeric-only replies of 4..11 digits (e.g. "4567." or "7485.").
+  //    1-3 digit numbers ("20.", "15.", "100.") are left as normal numbers.
+  const standalone = out.trim().match(/^(\d{4,11})([.?!]?)$/);
   if (standalone) {
     return `${formatDigitsSpokenEnglish(standalone[1])}${standalone[2]}`;
   }

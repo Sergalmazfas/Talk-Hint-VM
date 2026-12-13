@@ -54,10 +54,14 @@ describe("Translator digit dictation mode (direct bypass + format expansion)", (
   it("extracts digits from Russian numerals and formats 3-3-4 English digit words (including * and #)", () => {
     expect(extractDigitsFromSpokenText("девять пять четыре, пять пять пять, семь четыре восемь пять"))
       .toBe("9545557485");
+    expect(extractDigitsFromSpokenText("последние четыре 4567")).toBe("4567");
+    expect(formatDigitsSpokenEnglish("4567")).toBe("four five six seven");
     expect(formatDigitsSpokenEnglish("9545557485"))
       .toBe("nine five four, five five five, seven four eight five");
     expect(formatDigitsSpokenEnglish("123#45*"))
       .toBe("one two three, pound, four five, star");
+    expect(expandPhoneNumbersToEnglishWords("20.")).toBe("20.");
+    expect(expandPhoneNumbersToEnglishWords("Apartment 54.")).toBe("Apartment 54.");
     expect(normalizeSpeakDigitsInput("954-555-7485")).toBe("9545557485");
     expect(normalizeSpeakDigitsInput("123*45#")).toBe("123*45#");
     expect(normalizeSpeakDigitsInput("")).toBeNull();
@@ -223,6 +227,123 @@ describe("Translator digit dictation mode (direct bypass + format expansion)", (
     guestWs.close();
     expireTranslatorCall(id);
     configureTranslatorCloneSynthesizer(null);
+  });
+
+  it("narrows bypass to 4+ digits: 'двадцать' and 'квартира 54' use model translation, 'последние четыре 4567' uses digit-by-digit", async () => {
+    vi.useFakeTimers();
+    try {
+      const spokenByClone: string[] = [];
+      configureTranslatorCloneSynthesizer(async (_voiceId, text) => {
+        spokenByClone.push(text);
+        return Buffer.alloc(160, 0xff);
+      });
+      const handlers = new Map<string, (ev: TranslationEvent) => void>();
+      const fakeProvider: RealtimeTranslationProvider = {
+        name: "fake-provider",
+        startSession: vi.fn(async (cfg) => {
+          const key = cfg.sourceLangHint === "ru" ? "owner" : "guest";
+          return {
+            sendAudio: vi.fn(),
+            stop: vi.fn(async () => {}),
+            cancel: vi.fn(),
+            onEvent: (fn) => { handlers.set(key, fn); },
+          } as RealtimeTranslationSession;
+        }),
+      };
+      configureTranslatorDialer({
+        createGuestLeg: async () => ({ sid: "CA_guest_narrow" }),
+        hangup: async () => {},
+      });
+
+      const id = `digit-narrow-${Date.now()}`;
+      const ownerCallSid = "CA_digit_narrow_test";
+      registerTranslatorCall({
+        id,
+        ownerId: "owner-narrow",
+        ownerCallSid,
+        guestNumber: "+18005550199",
+        callerId: "+18005550100",
+        baseUrl: "https://example.test",
+        cloneVoiceId: "voice-clone-test",
+        cloneProvider: "elevenlabs",
+      });
+
+      const ownerWs = new FakeWs();
+      const guestWs = new FakeWs();
+      handleTranslatorTwilioStream(ownerWs as any, fakeProvider);
+      handleTranslatorTwilioStream(guestWs as any, fakeProvider);
+
+      ownerWs.emit("message", Buffer.from(JSON.stringify({
+        event: "start",
+        start: { streamSid: "MZ_owner_n", callSid: ownerCallSid, customParameters: { translatorCallId: id, translatorLeg: "owner" } },
+      })));
+      await vi.advanceTimersByTimeAsync(20);
+      guestWs.emit("message", Buffer.from(JSON.stringify({
+        event: "start",
+        start: { streamSid: "MZ_guest_n", callSid: "CA_guest_narrow", customParameters: { translatorCallId: id, translatorLeg: "guest" } },
+      })));
+      await vi.advanceTimersByTimeAsync(20);
+
+      const emitOwner = (ev: TranslationEvent) => handlers.get("owner")?.(ev);
+      const ackMark = () => {
+        const mark = [...ownerWs.sent].reverse().find((m) => m.event === "mark");
+        if (mark) ownerWs.emit("message", Buffer.from(JSON.stringify({ event: "mark", mark: mark.mark })));
+      };
+
+      // 1) "двадцать" (2 digits < 4) -> model translation "Twenty." (NOT "two zero")
+      emitOwner({ type: "source_transcript", itemId: "item_20", text: "двадцать" });
+      emitOwner({ type: "response_created", responseId: "resp_20", sourceItemId: "item_20" });
+      emitOwner({ type: "translated_transcript_done", responseId: "resp_20", text: "Twenty." });
+      emitOwner({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 0,
+          sourceItemId: "item_20", responseId: "resp_20", responseStatus: "completed",
+          translatedTranscript: "Twenty.",
+        },
+      });
+      await vi.advanceTimersByTimeAsync(1_600);
+      expect(spokenByClone).toEqual(["Twenty."]);
+      ackMark();
+
+      // 2) "квартира 54" (1 extra word + 2 digits < 4) -> model translation "Apartment fifty-four."
+      emitOwner({ type: "source_transcript", itemId: "item_apt54", text: "квартира 54" });
+      emitOwner({ type: "response_created", responseId: "resp_apt54", sourceItemId: "item_apt54" });
+      emitOwner({ type: "translated_transcript_done", responseId: "resp_apt54", text: "Apartment fifty-four." });
+      emitOwner({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 1,
+          sourceItemId: "item_apt54", responseId: "resp_apt54", responseStatus: "completed",
+          translatedTranscript: "Apartment fifty-four.",
+        },
+      });
+      await vi.advanceTimersByTimeAsync(1_600);
+      expect(spokenByClone).toEqual(["Twenty.", "Apartment fifty-four."]);
+      ackMark();
+
+      // 3) "последние четыре 4567" (4 digits >= 4) -> bypasses model, speaks "four five six seven"
+      emitOwner({ type: "source_transcript", itemId: "item_4567", text: "последние четыре 4567" });
+      emitOwner({ type: "response_created", responseId: "resp_4567", sourceItemId: "item_4567" });
+      emitOwner({ type: "translated_transcript_done", responseId: "resp_4567", text: "Last four 4567." });
+      emitOwner({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 2,
+          sourceItemId: "item_4567", responseId: "resp_4567", responseStatus: "completed",
+          translatedTranscript: "Last four 4567.",
+        },
+      });
+      await vi.advanceTimersByTimeAsync(1_600);
+      expect(spokenByClone).toEqual(["Twenty.", "Apartment fifty-four.", "four five six seven"]);
+
+      ownerWs.close();
+      guestWs.close();
+      expireTranslatorCall(id);
+      configureTranslatorCloneSynthesizer(null);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
