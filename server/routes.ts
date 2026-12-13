@@ -50,7 +50,7 @@ import { registerAdminWebBoundary } from "./adminWeb";
 import { registerMeetingPreflight } from "./meeting/routes";
 import { registerMeetingApi } from "./meeting/api";
 import { registerProjectModel } from "./projectModel/routes";
-import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback, sendTranslatorDtmf, speakTranslatorDigits } from "./translation/twilioBridge";
+import { configureTranslatorDialer, registerTranslatorCall, getTranslatorCall, resolveTranslatorVoices, resolveTranslatorPlayback, sendTranslatorDtmf, speakTranslatorDigits, setTranslatorPassthrough } from "./translation/twilioBridge";
 import { getClone, getCartesiaClone } from "./voiceLab/store";
 import { requireReadyTranslatorClone, resolveTranslatorCloneProvider } from "./translation/cloneSpeech";
 import { registerSecretaryRoutes } from "./secretary/routes";
@@ -3021,6 +3021,19 @@ USER'S NATIVE LANGUAGE: ${langName}`;
       return res.status(status).json({ ok: false, code: result.code, error: result.error });
     }
     return res.json({ ok: true, digits: result.digits, spokenText: result.spokenText, responseId: result.responseId });
+  });
+
+  // Toggle live voice passthrough ("Говорю сам") on an active Translator call.
+  app.post("/api/translator/:callId/passthrough", authMiddleware, (req, res) => {
+    const callId = typeof req.params.callId === "string" ? req.params.callId.trim() : "";
+    const result = setTranslatorPassthrough(req.user!.id, callId, req.body?.on);
+    if (!result.ok) {
+      const status = result.code === "invalid_body" ? 400
+        : result.code === "call_not_found" ? 404
+        : 409;
+      return res.status(status).json({ ok: false, code: result.code, error: result.error });
+    }
+    return res.json({ ok: true, on: result.on, ...(result.framesForwarded !== undefined ? { framesForwarded: result.framesForwarded } : {}) });
   });
 
   // Phone numbers endpoints - with graceful degradation

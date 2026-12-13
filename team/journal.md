@@ -1,3 +1,7 @@
+# 13.12.2026 — Переводчик: «Говорю сам» (passthrough) и разбор звонка Marriott
+
+Реализован режим «Говорю сам» в `twilioBridge.ts` + `POST /api/translator/:callId/passthrough` (прямой μ-law 20 мс, очистка клона, автостоп 30 с, запись `YOU (сам, EN): живой голос`), создано задание Mac `tasks/ios/039.md`, обновлён `tech-passport.md` и разобран звонок Marriott `+15058816800`. Dev, без правок БД и Publish.
+
 # 13.12.2026 — Аудит входящих звонков и обновление `team/architecture/tech-passport.md`
 
 Проведён аудит входящих звонков (`/twilio/voice`, `/api/twilio/hold`, iOS CallKit/VoIP, `personal`/`work`, `server/incomingSecretary/`, возможность подключения `twilioBridge`) и обновлён `team/architecture/tech-passport.md` по всем изменениям после 09.12 (`abf9c2c`–`79a31e6`) с закреплением правила обновлять техпаспорт в конце каждой задачи. Код, БД и `ios/` не менялись.

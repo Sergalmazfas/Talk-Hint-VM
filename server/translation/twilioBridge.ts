@@ -196,6 +196,12 @@ type BridgeState = {
   digitHeldItems: Set<string>;
   digitBypassItems: Set<string>;
   digitBypassResponses: Set<string>;
+  passthrough?: {
+    on: boolean;
+    startedAtMs: number;
+    framesForwarded: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  };
   transcriptsByItem: Map<string, string>;
   ownerPlaybackTokens: Set<string>;
   translationPlaybackTokenByLeg: Map<TranslatorLeg, string>;
@@ -357,6 +363,159 @@ export function getTranslatorCall(id: string) { return calls.get(id); }
 export type TranslatorDtmfResult =
   | { ok: true; digits: string; framesSent: number }
   | { ok: false; code: "invalid_digits" | "call_not_found" | "guest_not_connected"; error: string };
+
+export const PASSTHROUGH_AUTO_STOP_MS = 30_000;
+
+export type TranslatorPassthroughResult =
+  | { ok: true; on: boolean; framesForwarded?: number }
+  | { ok: false; code: "invalid_body" | "call_not_found" | "guest_not_connected"; error: string };
+
+function stopTranslatorPassthrough(
+  call: RegisteredTranslatorCall,
+  state: BridgeState,
+  autoStopped: boolean,
+): number {
+  const pt = state.passthrough;
+  if (!pt || !pt.on) return 0;
+  if (pt.timer) {
+    clearTimeout(pt.timer);
+    pt.timer = null;
+  }
+  pt.on = false;
+  const framesForwarded = pt.framesForwarded;
+  const now = Date.now();
+  const label = "YOU (сам, EN): живой голос";
+  const syntheticId = `passthrough-${now}-${Math.random().toString(36).slice(2, 7)}`;
+  const ownerTurnIndex = state.turns.filter(t => t.leg === "owner").length;
+  const metrics: TranslationTurnMetrics = {
+    provider: "openai-realtime",
+    model: MODEL,
+    turnIndex: ownerTurnIndex,
+    speechStartTs: pt.startedAtMs,
+    speechEndTs: now,
+    sourceItemId: syntheticId,
+    sourceTranscript: label,
+    translatedTranscript: label,
+    responseId: syntheticId,
+    responseStatus: "completed",
+  };
+  state.turns.push({ ...metrics, leg: "owner" });
+  persistDirectTurn(call, state);
+  sendFeed(call.ownerId, {
+    type: "passthrough_state",
+    callSid: call.ownerCallSid,
+    on: false,
+    autoStopped,
+    framesForwarded,
+  });
+  sendFeed(call.ownerId, {
+    type: "source_transcript",
+    callSid: call.ownerCallSid,
+    leg: "owner",
+    text: label,
+    translatedTranscript: label,
+    itemId: syntheticId,
+  });
+  sendFeed(call.ownerId, {
+    type: "translated_transcript_done",
+    callSid: call.ownerCallSid,
+    leg: "owner",
+    text: label,
+    responseId: syntheticId,
+  });
+  sendFeed(call.ownerId, {
+    type: "turn_completed",
+    callSid: call.ownerCallSid,
+    leg: "owner",
+    metrics,
+  });
+  return framesForwarded;
+}
+
+/**
+ * Toggles "Speak myself" (live voice passthrough) on an active Translator call.
+ * While on: owner's 8 kHz μ-law 20 ms frames go straight to guest without model
+ * translation or clone TTS; any in-flight clone audio/queue is cleared immediately.
+ * Auto-stops after 30 s if no stop command arrives.
+ */
+export function setTranslatorPassthrough(
+  ownerId: string,
+  callId: string,
+  rawOn: unknown,
+): TranslatorPassthroughResult {
+  if (typeof rawOn !== "boolean") {
+    return { ok: false, code: "invalid_body", error: "Body must include boolean field 'on'" };
+  }
+  let matchedCall: RegisteredTranslatorCall | undefined;
+  let matchedState: BridgeState | undefined;
+  for (const call of Array.from(calls.values())) {
+    if (call.ownerId !== ownerId) continue;
+    if (callId && call.id !== callId && call.ownerCallSid !== callId) continue;
+    const state = activeCalls.get(call.id);
+    if (state && !state.finalized && !state.failed) {
+      matchedCall = call;
+      matchedState = state;
+      break;
+    }
+  }
+  if (!matchedCall || !matchedState) {
+    return { ok: false, code: "call_not_found", error: "No active Translator call found for this user" };
+  }
+  if (!rawOn) {
+    const frames = stopTranslatorPassthrough(matchedCall, matchedState, false);
+    return { ok: true, on: false, framesForwarded: frames };
+  }
+  const guest = matchedState.legs.get("guest");
+  if (!guest || guest.ws.readyState !== guest.ws.OPEN) {
+    return { ok: false, code: "guest_not_connected", error: "Remote party is not connected yet" };
+  }
+
+  // Stop any current clone playback & clear translation queues immediately
+  for (const legEntry of Array.from(matchedState.legs.values())) {
+    if (legEntry.ws.readyState === legEntry.ws.OPEN && legEntry.streamSid) {
+      legEntry.ws.send(JSON.stringify({ event: "clear", streamSid: legEntry.streamSid }));
+    }
+  }
+  matchedState.ownerPlaybackTokens.clear();
+  matchedState.cloneAbortController?.abort();
+  matchedState.cloneQueue = [];
+  matchedState.cloneTextByResponse.clear();
+  matchedState.cloneSourceByResponse.clear();
+  for (const [respId, turn] of Array.from(matchedState.cartesiaTurnsByResponse.entries())) {
+    turn.cancelled = true;
+    turn.notify?.();
+    matchedState.cartesiaClient?.cancelContext(respId);
+  }
+  matchedState.cartesiaTurnsByResponse.clear();
+  matchedState.cartesiaPlaybackQueue = [];
+  matchedState.cartesiaActivePlaybackTurn = undefined;
+  if (matchedState.digitDictation) {
+    if (matchedState.digitDictation.timer) clearTimeout(matchedState.digitDictation.timer);
+    matchedState.digitDictation = undefined;
+  }
+  matchedState.digitHeldItems.clear();
+  matchedState.legs.get("owner")?.session?.cancel();
+
+  if (matchedState.passthrough?.timer) {
+    clearTimeout(matchedState.passthrough.timer);
+  }
+  const timer = setTimeout(() => {
+    stopTranslatorPassthrough(matchedCall!, matchedState!, true);
+  }, PASSTHROUGH_AUTO_STOP_MS);
+  (timer as any).unref?.();
+  matchedState.passthrough = {
+    on: true,
+    startedAtMs: Date.now(),
+    framesForwarded: 0,
+    timer,
+  };
+  sendFeed(matchedCall.ownerId, {
+    type: "passthrough_state",
+    callSid: matchedCall.ownerCallSid,
+    on: true,
+  });
+  return { ok: true, on: true };
+}
 
 export type TranslatorSpeakDigitsResult =
   | { ok: true; digits: string; spokenText: string; responseId: string }
@@ -1342,6 +1501,11 @@ export function handleTranslatorTwilioStream(
       clearTimeout(state.digitDictation.timer);
       state.digitDictation.timer = null;
     }
+    if (state.passthrough?.timer) {
+      clearTimeout(state.passthrough.timer);
+      state.passthrough.timer = null;
+    }
+    if (state.passthrough) state.passthrough.on = false;
     if (reason) state.errors.push(reason);
     state.cloneAbortController?.abort();
     state.cloneQueue = [];
@@ -1899,6 +2063,16 @@ export function handleTranslatorTwilioStream(
     } else if (msg.event === "media" && session && msg.media?.payload && call && leg) {
       const state = activeCalls.get(call.id);
       if (!state) return;
+      // Live voice passthrough ("Говорю сам"): forward owner's raw 8 kHz μ-law 20 ms
+      // frames directly to guest without feeding the translation model or clone TTS.
+      if (leg === "owner" && state.passthrough?.on) {
+        const guest = state.legs.get("guest");
+        if (guest && guest.ws.readyState === guest.ws.OPEN && guest.streamSid) {
+          guest.ws.send(JSON.stringify({ event: "media", streamSid: guest.streamSid, media: { payload: msg.media.payload } }));
+          state.passthrough.framesForwarded++;
+        }
+        return;
+      }
       // Owner-bound playback is output-only. While Twilio has not acknowledged
       // its playback marks, discard Owner inbound media so acoustic speaker
       // bleed cannot create a false source turn or re-enter either provider.
