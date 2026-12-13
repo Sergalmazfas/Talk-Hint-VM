@@ -1,6 +1,7 @@
 # Технический паспорт TalkHint
 
-Актуальное описание серверных контуров и инвариантов. Изменения обновляются синхронно с кодом.
+Актуальное описание серверных контуров и инвариантов.
+**Постоянное правило (13.12.2026):** каждая задача в конце обновляет `team/architecture/tech-passport.md` (раздел «Сейчас» и строку в «План → факт»), а не только журналы `team/`.
 
 ---
 
@@ -25,7 +26,7 @@
 
 ---
 
-## Подсказчик во время звонка (Hint)
+## Подсказчик во время звонка (Hint) — сейчас
 
 | Подсказчик | Wire id | Модель / режим | Вход и выход | Статус |
 |---|---|---|---|---|
@@ -35,26 +36,117 @@
 
 ---
 
-## Переводчик (Translator)
+## Переводчик (Translator) — сейчас
 
 ### Контуры и настройки
-- **PSTN-переводчик (звонок RU↔EN, `server/translation/twilioBridge.ts`, `server/routes.ts:1500–1565`):** изолированный двуногий мост Twilio Media Streams (`wss://<host>/translator-twilio-stream`), не пересекается с Deepgram и Hint.
+- **PSTN-переводчик (звонок RU↔EN, `server/translation/twilioBridge.ts`, `server/routes.ts:1488–1567`):** изолированный двуногий мост Twilio Media Streams (`wss://<host>/translator-twilio-stream`), не пересекается с Deepgram и Hint. Сейчас работает только для **исходящих** звонков с iOS (`TranslatorMode=ru_en`).
 - **Автономный iOS-канал (`server/translation/iosTranslator.ts`):** фиксированный RU↔EN поток PCM16 24 кГц (`gpt-realtime`), без выбора модели со стороны клиента.
 - **Выбор голоса в настройках iOS (`ios/TalkHint/UI/SettingsViewController.swift`, `SessionStore.swift`):**
   - `translatorVoice`: мужской / женский голос модели OpenAI (`cedar` / `marin`) — влияет на голос модели (для собеседника в режиме озвучки; в режиме клона нога владельца всегда идёт только через клон).
-  - `voiceProvider` (`TranslatorProvider`): **ElevenLabs** (по умолчанию) или **Cartesia**. Отдельной кнопки «голос модели вместо клона» в PSTN-переводчике нет: `server/routes.ts:1513–1527` жёстко требует готовый клон владельца (fail-closed без тихого fallback).
+  - `voiceProvider` (`TranslatorProvider`): **ElevenLabs** (по умолчанию) или **Cartesia**. `server/routes.ts:1513–1527` жёстко требует готовый клон владельца (fail-closed без тихого fallback).
 
-### Модель перевода и синтез клона (production)
-- **Модель перевода:** `gpt-realtime` (`TRANSLATOR_SPIKE_MODEL || "gpt-realtime"`, `openaiRealtimeTranslator.ts:19`, `twilioBridge.ts:13`), `server_vad` (`threshold: 0.5`, `prefix_padding_ms: 300`, `silence_duration_ms: 500`), транскрипция входа `gpt-4o-mini-transcribe` (`openaiRealtimeTranslator.ts:282–288`). Адаптер `gpt-realtime-translate` (`openaiRealtimeTranslateAdapter.ts`) существует только в dev-стенде `/translator-spike`, в production не подключён.
-- **Нога владельца (RU→EN, свой голос):** `gpt-realtime` запускается в `outputMode: "text"` (`twilioBridge.ts`). Оба провайдера работают в **едином потоковом режиме WebSocket** с прямым форматом линии **8 кГц μ-law** (лимит 120 КБ = 15 с, без `pcm24ToMulaw`; `pcm24ToMulaw` остаётся только для голоса модели OpenAI):
-  - **Cartesia (`cartesiaStream.ts`, `twilioBridge.ts`):** постоянное соединение `wss://api.cartesia.ai/tts/websocket` (`sonic-3.6`, `pcm_mulaw 8000`, `context_id` + `continue: true/false`, `cancel: true`), прогревается при старте ноги владельца.
-  - **ElevenLabs (`elevenLabsStream.ts`, `twilioBridge.ts`):** WebSocket `stream-input` (`output_format=ulaw_8000`, `eleven_flash_v2_5` по умолчанию; запасная `eleven_multilingual_v2` через `TRANSLATOR_ELEVENLABS_MODEL`), с заранее прогретым standby-сокетом для следующей фразы.
-  - **Общий потоковый конвейер (`twilioBridge.ts`):** `translated_transcript_delta` подаются по границам слов по мере прихода (без ожидания `turn_completed`); `isSafeEnglishDelta` проверяется на каждом куске; отправка в Twilio идёт через монотонный pacer `createTwilioAudioPacer` без поштучного дрейфа `delay(20)` — 1-й чанк TTS отдаётся сразу целиком (по 160 байт подряд), дальше держится опережение ≥ 250 мс (не выше 1 с) по монотонной сетке `nextSendAt += 20` (одинаково для ElevenLabs и Cartesia, потокового и непотокового пути). Следующая фраза начинает синтез до прихода `mark` предыдущей при строго последовательном воспроизведении без наложения. При `response_cancelled` во время воспроизведения отправляется `clear` обеим ногам, освобождается `ownerPlaybackTokens` и отменяется только текущий контекст — **звонок не обрывается**, следующая фраза озвучивается как обычно.
-  - **Телеметрия клона (`calls.metadata.translatorCloneTiming`, `translatorCloneCancelled`):** для каждой фразы фиксируются `speechStoppedAtMs` → `firstDeltaAtMs` → `firstByteAtMs` → `firstTwilioPacketAtMs`, а также `maxPacketGapMs` и `gapsOver40Ms` с p50/p95 и счётчиком отменённых фраз (`total`, `duringPlayback`) в разборе звонка (`hintSummary.ts`).
-- **Клоны владельца (БД):** ElevenLabs (создан в Dev 26.09.2026 из записи 29.9 с, прилинкован в prod 26.09.2026) и Cartesia (создан в Dev 26.09.2026 из записи 21.1 с, прилинкован в prod 26.09.2026); в production `duration_ms = 0` из-за `link-existing`, метрики качества исходных записей (SNR/частота) в БД не хранятся.
+### Модель перевода, диктовка цифр и синтез клона
+- **Модель перевода:** `gpt-realtime` (`openaiRealtimeTranslator.ts`), `server_vad` (`threshold: 0.5`, `prefix_padding_ms: 300`, `silence_duration_ms: 500` → динамически `1500` мс на числовых фразах), транскрипция входа `gpt-4o-mini-transcribe` с **фиксированным `language`** (`"ru"` для владельца, `"en"` для собеседника) и **словарём числительных** `RU_PHONE_TRANSCRIPTION_PROMPT` (`digitMode.ts`, `0770ea4`).
+- **Режим цифр и обход модели (`server/translation/digitMode.ts`, `twilioBridge.ts`, `0770ea4`, `cf23a38`, `79a31e6`):**
+  - числовые фразы владельца (`isNumericUtterance`) накапливаются в буфере склейки `digitDictation` (1.5 с, автосброс на 10+ цифрах);
+  - **порог обхода модели — 4+ цифры** (`MIN_DIGITS_FOR_BYPASS = 4`): телефоны, счета, коды и «последние четыре 4567» озвучиваются клоном напрямую по одной цифре группами 3-3-4 (`nine five four, ...`), а ответ модели на эти фразы отменяется;
+  - **фразы из 1–3 цифр** («двадцать», «квартира 54») придерживаются на 1.5 с на случай продолжения; если итог `< 4` цифр — выпускается обычный перевод модели без потерь;
+  - `expandPhoneNumbersToEnglishWords` дополнительно ловит любые группы 7–11 цифр через запятые/пробелы/дефисы/точки (`954, 555, 74, 85`), не трогая деньги (`Двести долларов`, `$200`), время (`в 5:30`) и даты (`12/12/2026`).
+- **Нога владельца (RU→EN, свой голос):** `gpt-realtime` в `outputMode: "text"`, потоковые WebSocket Cartesia (`sonic-3.6`, `pcm_mulaw 8000`) и ElevenLabs (`eleven_flash_v2_5`, `ulaw_8000`, прогретый standby-сокет) с монотонным pacer `createTwilioAudioPacer` (20 мс сетка).
+- **Устойчивость и управление звонком:**
+  - пустые завершённые ответы (музыка ожидания, переключение IVR) и `response_cancelled` очищают только свой контекст — **звонок не обрывается** (`abf9c2c`);
+  - статусы исходящей ноги собеседника (`initiated` → `ringing` → `answered` / `busy` / `no-answer` / `failed`) транслируются в ленту iOS + звучат настоящие американские гудки (`ringbackTone.ts`, 440+480 Гц) до ответа собеседника (`ccada31`, iOS `tasks/ios/037.md`);
+  - серверный **DTMF** `POST /api/translator/dtmf` инжектирует ITU-T Q.23 μ-law тоны в ногу собеседника (`dtmfTone.ts`, `abf9c2c`, iOS `tasks/ios/036.md`);
+  - серверная кнопка **«Продиктовать номер»** `POST /api/translator/:callId/speak-digits` (`1–20` символов `[0-9*#]`) озвучивает номер клоном по одной цифре группами и пишет реплику в ленту и разбор (`cf23a38`, дополнение `tasks/ios/036.md`).
+- **Письмо-разбор Переводчика (`server/callLab/translatorNotice.ts`, `policy.ts`, `0770ea4`):** вместо заглушки «разбор не подключён» после звонка отправляется детерминированный разбор с цифрами: число фраз (озвучено/пропало), p50/p95 времени до звука, паузы >40 мс, статусы собеседника и построчный список фраз с пометкой пропавших.
 
-### Путь звука и известные узкие места
-1. **Телефон → модель (`mulawToPcm24`, `twilioBridge.ts`):** μ-law 8 кГц → PCM16 24 кГц 3-кратным повторением сэмпла (zero-order hold, без фильтра).
-2. **Модель → клон:** оба провайдера — потоковый WebSocket по `translated_transcript_delta`: Cartesia p50 **0.51 с** / p95 **0.53 с**, ElevenLabs p50 **0.55 с** / p95 **0.76 с** от `speech_stopped` до 1-го пакета в Twilio (Dev, 4 фразы включая длинную).
-3. **Клон → линия:** прямой μ-law 8 кГц от провайдера по 160 байт / 20 мс (алиасинг `pcm24ToMulaw` для клона устранён; `pcm24ToMulaw` сохранён только для голоса модели OpenAI).
+---
 
+## Секретарь во время звонка (Катя — live assist) — сейчас
+
+- **«Шепнуть Кате» и ответы владельца (`server/secretary/ownerLiveAssist.ts`, `routes.ts`, `retellPhone.ts`, `6f409c2`, `629a2e5`):**
+  - `POST /api/secretary/tasks/:id/whisper` — живое текстовое указание владельца во время звонка (подмешивается в промпт Кати и в паузе запускает `agent_interrupt`, не перебивая собеседника посреди фразы);
+  - `POST /api/secretary/tasks/:id/owner-reply` — ответ или пропуск на вопрос Кати;
+  - **фильтр запрещённых секретов (HTTP 422):** пароли, PIN, OTP/2FA/SMS-коды и CVV блокируются сервером и никогда не произносятся;
+  - **точечная маскировка (`maskSensitiveText`, `629a2e5`):** в расшифровках, итогах, ленте, истории и AI Crew доказательствах маскируются только (а) значения из шёпота/ответа владельца, (б) SSN `XXX-XX-XXXX`, (в) номера карт 13–19 цифр, проходящие проверку Луна (`isLuhnValid`). Телефоны и номера заказов **не маскируются**. Сырые значения живут только в RAM до конца звонка (`clearOwnerLiveAssist`).
+  - **флаг `KATYA_ASK_OWNER_ENABLED` (default `false`, `629a2e5`):** пока выключен, инструмент `ask_owner` (30 с ожидания и «One moment, please.») не передаётся модели и Катя ведёт себя как раньше; включим после сборки iOS с `tasks/ios/038.md` (макет `tasks/ios/038-katya-live-call-mockup.pdf`).
+
+---
+
+## Входящие звонки
+
+### 1. Серверный путь звонка (файлы и строки)
+1. **Приём webhook `POST /twilio/voice`** (`server/routes.ts:1449–1742`):
+   - Проверка подписи Twilio (`validateTwilioSignature`, `routes.ts:1449`).
+   - Входящим считается звонок, где `From` не начинается с `client:` и `To` начинается с `+` (`routes.ts:1572–1573`).
+   - Поиск владельца номера: сначала таблица `phone_numbers` (`storage.getPhoneNumberByTwilio(toNumber)`, `routes.ts:1588–1593` → заполняет `ownerUserId`, `ownerPhoneNumberId`, `ownerPhoneNumberType`), затем пул `available_numbers` (`routes.ts:1596–1606` → если номер не назначен пользователю, проигрывается `Thank you for calling. This line is currently not attended. Please try again later.` и `hangup`, `routes.ts:1743–1755`).
+   - Перед обычным путём вызывается `tryIncomingSecretary(...)` (`routes.ts:1665`): для `personal` или при выключенном флаге сразу возвращает `false`.
+   - Создаётся запись в `pending_calls` со статусом `"ringing"` и **`expiresAt = now + 120 000 мс` (120 секунд / 2 минуты)** (`routes.ts:1671–1682`).
+   - Создаётся запись в истории `calls` (`direction: "incoming"`, `status: "ringing"`, `routes.ts:1691–1703`).
+   - Асинхронно отправляются уведомления владельцу:
+     - **Push** (`sendIncomingCallPush`, `routes.ts:1709`, реализация `server/pushService.ts:109–129`): Web Push + мульти-канальный роутер (VoIP APNs на iOS).
+     - **SMS** на `user.forwardingPhone` (`routes.ts:1714–1732`, через `sendSmsSafely`, если задан `forwardingPhone`).
+   - **Что слышит звонящий на шаге 1 (`routes.ts:1738–1740`):**
+     - голос Alice (`en-US`): `"Please hold while we connect your call."`
+     - тихая пауза `8` секунд (`<Pause length="8"/>`)
+     - `<Redirect method="POST">/api/twilio/hold?callSid=...&userId=...</Redirect>`.
+2. **Цикл удержания `POST /api/twilio/hold`** (`server/routes.ts:1217–1360`):
+   - Читает `pending_calls` по `callSid` (`routes.ts:1229–1231`). Если записи нет — `"Sorry, this call could not be connected. Goodbye."` + `hangup` (`routes.ts:1233–1238`).
+   - Проверяет `isExpired = pendingCall.expiresAt < now` (`routes.ts:1241`).
+   - **Пока `status === "ringing"` и не истёк (`routes.ts:1341–1352`):** звонящий слышит **тишину** — `<Pause length="8"/>` и повторный `POST`-redirect на `/api/twilio/hold` каждые 8 секунд (до истечения **120 с**).
+   - **Если `status === "rejected"` или `isExpired` (`routes.ts:1328–1340`):**
+     - звонящий слышит `"The person you are calling is unavailable. Please try again later. Goodbye."` + `hangup`;
+     - при таймауте статус в `pending_calls` переводится в `"expired"`.
+     - При явном отказе `POST /api/call/reject` (`routes.ts:1180–1214`) сервер дополнительно сразу завершает звонок через `client.calls(callSid).update({ status: "completed" })` (`routes.ts:1205`).
+   - **Если `status === "accepted"` (`routes.ts:1245–1326`):**
+     - запускается `<Start><Stream url="wss://<host>/twilio-stream" track="both_tracks">` с параметром `callType=incoming_answered` (`routes.ts:1258–1264`, кроме замороженного `ios_copilot`);
+     - звонящий слышит `"Connecting you now."` (`routes.ts:1278`);
+     - дальше разветвление по `clientType`:
+       - **iOS (`clientType === "ios"` или `"ios_copilot"`, `routes.ts:1280–1304`):** звонящий помещается в конференцию `call-<callSid>` (`startConferenceOnEnter: false`, `endConferenceOnExit: true`, `beep: "false"`). iOS-приложение отдельным исходящим `TwilioVoiceSDK.connect({ conferenceRoom: "call-<callSid>" })` заходит в `/twilio/voice` (`routes.ts:1613–1662`), сервер проверяет `pendingCalls` (владелец + `accepted` + `isIosConferenceClientType`) и впускает с `startConferenceOnEnter: true`, соединяя обе ноги.
+       - **Browser (`clientType === "browser"`, `routes.ts:1306–1326`):** прямое `<Dial><Client>user-<userId></Client></Dial>`.
+
+### 2. Как iOS принимает входящий
+- **PushKit VoIP push (`ios/TalkHint/Push/PushManager.swift:37–64`):** `PKPushRegistry` (отдельный VoIP-токен, не путать с обычными APNs-алертами в `SecretaryAlertManager.swift`) получает `callSid` и `fromNumber` и вызывает `CallManager.shared.reportIncomingCall(...)`.
+- **CallKit (`ios/TalkHint/Calls/CallManager.swift:138–169`):** показывает системный экран входящего звонка `provider.reportNewIncomingCall`.
+- **Режим и `clientType`:**
+  - `selectedIncomingMode()` (`CallManager.swift:421–424`) **всегда возвращает `.hint`** (режим не угадывается по открытой вкладке).
+  - При ответе пользователя (`CallManager.swift:561–566`, `APIClient.swift:276`): вызывается `POST /api/call/accept` с **`clientType: "ios"`** (для `.copilot` было `"ios_copilot"`, сейчас Copilot заморожен и на сервере отдаёт 410).
+  - Затем `GET /api/token` → `TwilioVoiceSDK.connect(params: ["conferenceRoom": "call-<callSid>"])`.
+- **Какой экран открывается (`CallManager.swift:365–392, 649`):** после соединения открывается **`InCallViewController` (экран подсказок Hint)** с `usesPreparedGoal: false` и `dtmfSender: nil` (клавиатура DTMF скрыта на входящих).
+
+### 3. Личный (`personal`) и рабочий (`work`) номер — разница
+- На **обычном входящем пути** (push + SMS + hold + conference + Hint) **разницы нет**: оба типа номеров идут по одной ветке `server/routes.ts:1663–1742`, в CallKit/push тип линии не передаётся.
+- **Единственное отличие** — точка входа `tryIncomingSecretary` (`server/routes.ts:1665`, `server/incomingSecretary/runtime.ts:49–50`): ветка входящего AI-секретаря срабатывает **только** для `ownerPhoneNumberType === "work"`, никогда для `personal`.
+
+### 4. `server/incomingSecretary/`: что готово и почему не активирован в production
+- **Что готово:**
+  - полный изолированный контур приёма заявок на рабочем номере: `runtime.ts` (`tryIncomingSecretary`, подписанный 5-минутный `streamToken`, отзыв сессии при смене карточки/настроек `revocation.ts`), `audio.ts` (прямой OpenAI Realtime `gpt-realtime-2.1` / `marin`, `audio/pcmu`, `semantic_vad`, EN/RU/ES), `policy.ts` (строгий сбор заявок без бронирования, только явно разрешённые `work`-карточки), `session.ts` + `store.ts` (постоянное сохранение частичных данных, уникальность по `CallSid`, outbox уведомлений обычным APNs/Web Push), `routes.ts` (`GET /api/incoming-secretary`, `PUT /api/incoming-secretary/settings/:numberId`), Dev-стенд с микрофоном (`devMicrophone.ts`, `DEV-MICROPHONE.md`), read-only календарный контур (`workCalendar.ts`, `ownerCalendar.ts`) и экраны в React (`/incoming-secretary`) и iOS (`Settings → Work number → Incoming AI secretary`).
+- **Почему не активирован в production:**
+  1. Серверный глобальный флаг `INCOMING_SECRETARY_RUNTIME_ENABLED` по умолчанию **`false`** (`server/incomingSecretary/runtime.ts:19`), и дополнительно требуется явный opt-in `settings.enabled = true` на конкретном `work`-номере (`runtime.ts:53`).
+  2. Продуктовое ограничение владельца (`server/incomingSecretary/README.md:10, 27–35, 96–100`, память `incoming-live-dev.md`): требуется отдельное решение владельца на запуск, проверка схемы БД при Publish, сборка iOS и контролируемые PSTN-прогоны (проверка ASR, переключения языков, перебиваний и обычных APNs-алертов).
+
+### 5. Подключение моста Переводчика (`twilioBridge`) к входящему звонку
+- **Можно ли подключить:** да, архитектура `twilioBridge` двуногая и асимметричная — она уже умеет сводить две отдельные Media Streams ноги (`owner` и `guest`) через `wss://<host>/translator-twilio-stream`.
+- **Что уже есть:**
+  - весь движок перевода, клон голоса владельца (ElevenLabs/Cartesia streaming), pacer, режим цифр/обход модели, DTMF, `speak-digits`, разбор звонка;
+  - на входящем: `pending_calls`, `/api/twilio/hold`, `/api/call/accept`, VoIP push и CallKit, `TranslatorViewController` на iOS.
+- **Чего не хватает:**
+  1. **Новый `clientType: "ios_translator"`** в `POST /api/call/accept` (`server/routes.ts:1134`) и ветка в `/api/twilio/hold` (`routes.ts:1245`): вместо `<Dial><Conference>` + `/twilio-stream` регистрировать пару в `twilioBridge` (`registerTranslatorCall` с флагом `direction: "incoming"` и уже существующей ногой `guest` = входящий PSTN-звонящий) и отдавать звонящему `<Connect><Stream url="wss://<host>/translator-twilio-stream">` с `translatorLeg=guest`.
+  2. **Инверсия инициатора в `twilioBridge.ts`:** сейчас `owner`-нога при подключении сама дозванивается до `guest` (`createGuestLeg`, `twilioBridge.ts`). Для входящего звонка `guest`-нога уже на линии (подключается из `/api/twilio/hold`), а `owner`-нога подключается исходящим `TwilioVoiceSDK.connect({ TranslatorIncomingCallId: ... })` через `/twilio/voice` без вызова `createGuestLeg` и без `ringbackTone`.
+  3. **Проверка готовности клона владельца до ответа** (`requireReadyTranslatorClone`, fail-closed) и корректное завершение/отбой `guest`, если владелец не подключился за N секунд.
+  4. **Выбор режима на iOS (Mac):** в CallKit нет встроенной кнопки «Ответить с Переводчиком» — нужен либо переключатель «Входящие: Подсказки / Переводчик» в настройках/экране звонков (`CallManager.selectedIncomingMode()`), либо кнопка перевода на `TranslatorViewController` после ответа; передача `clientType: "ios_translator"` и `TranslatorIncomingCallId` при `connect()`.
+- **Оценка трудозатрат:** **1.5–2 дня сервер** (`routes.ts` + `twilioBridge.ts` + сквозные тесты) + **1 день iOS (Mac)** (настройка/переключатель режима входящих + подключение `TranslatorViewController` + XCTest).
+
+---
+
+## План → факт (после 09.12.2026)
+
+| Коммит | Что сделано | Статус production / iOS |
+|---|---|---|
+| `abf9c2c` | Переводчик: пустые завершённые фразы без обрыва звонка, серверный DTMF (`POST /api/translator/dtmf`, `dtmfTone.ts`), задание Mac `tasks/ios/036.md` | **Сервер на production** (`5a966968`); **iOS 036 ждёт сборку Mac** |
+| `ccada31` | Переводчик: статусы собеседника в ленте, американские гудки (`ringbackTone.ts`), строка статусов в итоге, задание Mac `tasks/ios/037.md` | **Сервер на production** (`ffdd42ff`); **iOS 037 ждёт сборку Mac** |
+| `6f409c2`, `79ae591` | Катя: «Шепнуть Кате» (`/whisper`), `ask_owner` (30 с таймаут, `/owner-reply`), фильтр секретов (422), маскировка в 5 точках, задание Mac `tasks/ios/038.md` и PDF-макет | **Сервер на production** (`4e43410b`); **iOS 038 ждёт сборку Mac** |
+| `0770ea4` | Переводчик: режим цифр (`digitMode.ts`, VAD 1.5 с), фиксация `language` + словарь цифр в `gpt-4o-mini-transcribe`, детерминированное письмо-разбор (`translatorNotice.ts`) | **Сервер на production** (`4e43410b`) |
+| `629a2e5` | Катя: точечная маскировка (шёпот/ответ владельца + SSN + карты по Луна; телефоны и заказы не маскируются) + флаг `KATYA_ASK_OWNER_ENABLED=false` по умолчанию | **Сервер на production** (`4e43410b`) |
+| `cf23a38` | Переводчик: обход модели для числовых фраз, расширение `expandPhoneNumbersToEnglishWords` (группы через запятые/точки/пробелы 7–11 цифр + защита денег/времени/дат), `POST /api/translator/:callId/speak-digits`, дополнение `tasks/ios/036.md` | **Ждёт Publish** (после `4e43410b`); **iOS 036 ждёт сборку Mac** |
+| `79a31e6` | Переводчик: сужение обхода модели до 4+ цифр в буфере склейки (1–3-значные фразы «двадцать», «квартира 54» идут обычным переводом моделью; «последние четыре 4567» — по цифрам) | **Ждёт Publish** (после `4e43410b`) |
