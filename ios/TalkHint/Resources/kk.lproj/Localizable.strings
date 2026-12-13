@@ -465,7 +465,7 @@
 "secretary.task.ready" = "Тапсырма дайын ✓";
 "secretary.task.not_ready.message" = "«Қоңырау шалу» түймесін баспай тұрып Хатшы тапсырмасын дайындап, растаңыз.";
 "secretary.live.unavailable" = "Сервер нақты уақыт режимін растаған жоқ. Мониторингпен қоңырау басталмады.";
-"secretary.live.title" = "Хатшы қоңырауы";
+"secretary.live.title" = "Катя қоңырау шалуда";
 "secretary.live.resume" = "Мониторингті жалғастыру";
 "secretary.live.connecting" = "Қоңырау дыбысына қосылу…";
 "secretary.live.connected" = "Тікелей мониторинг қосылды";
@@ -898,3 +898,30 @@
 "hint_provider.error.test_budget" = "Кеңестердің сынақ бюджеті таусылды.";
 "hint_provider.error.voice_monthly" = "Айлық дауыс лимиті таусылды";
 "hint_provider.error.requires_flux" = "Үйлесімсіз эксперименттік сөйлеу танушысы таңдалған.";
+
+/* 038: Катяның тікелей қоңырауы, «Сіз және Катя», сыбыр, қайту жолағы */
+"secretary.live.minimize" = "Жию";
+"secretary.live.role.secretary" = "Катя";
+"secretary.live.role.guest" = "Әңгімелесуші";
+"secretary.live.owner.title" = "Сіз және Катя";
+"secretary.live.owner.waiting" = "жауап күтуде · %d с";
+"secretary.live.owner.skip" = "Кейін нақтылаймын";
+"secretary.live.owner.empty" = "Катяға кеңес сыбырлаңыз — әңгімелесуші сізді естімейді.";
+"secretary.live.owner.you" = "Сіз: %@";
+"secretary.live.owner.katya" = "Катя: %@";
+"secretary.live.owner.queued" = "үзілісте айтады";
+"secretary.live.owner.skipped" = "Сіз: кейін нақтылаймын";
+"secretary.live.owner.timeout" = "Жауап жоқ — Катя өзі жалғастырады";
+"secretary.live.whisper.mic" = "Катяға сыбырлау";
+"secretary.live.whisper.mic_hint" = "Басып тұрып сөйлеңіз. Тек Катя естиді, әңгімелесуші ешқашан естімейді.";
+"secretary.live.whisper.placeholder" = "Катяға сыбырлау…";
+"secretary.live.whisper.send" = "Жіберу";
+"secretary.live.whisper.recording" = "Сөйлеңіз… жіберу үшін жіберіңіз";
+"secretary.live.whisper.blocked" = "Катя құпиясөздерді, PIN, бір реттік кодтарды және CVV айтпайды";
+"secretary.live.whisper.failed" = "Катяға жеткізу мүмкін болмады. Қайталап көріңіз.";
+"secretary.live.whisper.mic_denied" = "Микрофонға рұқсат жоқ. Баптауларда рұқсат етіңіз немесе мәтінмен жазыңыз.";
+"secretary.live.takeover" = "Қабылдап алу";
+"secretary.live.takeover.unavailable" = "Қоңырауды қабылдап алу әзірге қолжетімсіз. Катя желіде қалады: оған кеңес сыбырлауға немесе қоңырауды аяқтауға болады.";
+"secretary.live.banner.title" = "Катя сөйлеп жатыр · %@";
+"secretary.live.banner.awaiting" = "сіздің жауабыңызды күтуде";
+"secretary.live.banner.open" = "Ашу";

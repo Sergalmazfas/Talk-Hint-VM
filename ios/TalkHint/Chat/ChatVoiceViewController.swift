@@ -463,6 +463,12 @@ final class ChatVoiceViewController: UIViewController {
                 // A successful task POST, not generated text, is the acceptance evidence.
                 if task.status == "failed" { throw APIError.decoding }
                 planMessage = nil
+                // 038: Katya's live screen opens immediately, like InCall after a dial.
+                // It takes over the audio session, so this voice screen pauses.
+                if task.isActiveLive, SecretaryLiveCallRouter.open(task) {
+                    pause()
+                    return
+                }
             }
             session.microphone(true)
             listen()

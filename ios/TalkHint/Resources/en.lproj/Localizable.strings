@@ -465,7 +465,7 @@
 "secretary.task.ready" = "Task ready ✓";
 "secretary.task.not_ready.message" = "Prepare and confirm a Secretary task before tapping Call.";
 "secretary.live.unavailable" = "The server did not confirm live mode. No monitored call was opened.";
-"secretary.live.title" = "Secretary call";
+"secretary.live.title" = "Katya is calling";
 "secretary.live.resume" = "Resume monitoring";
 "secretary.live.connecting" = "Connecting to live call audio…";
 "secretary.live.connected" = "Live monitoring connected";
@@ -898,3 +898,30 @@
 "hint_provider.error.test_budget" = "The hint test budget is used up.";
 "hint_provider.error.voice_monthly" = "The monthly voice limit is used up";
 "hint_provider.error.requires_flux" = "An incompatible experimental speech recognizer is selected.";
+
+/* 038: Katya live call, «You & Katya», whispers, return strip */
+"secretary.live.minimize" = "Minimize";
+"secretary.live.role.secretary" = "Katya";
+"secretary.live.role.guest" = "Other party";
+"secretary.live.owner.title" = "You & Katya";
+"secretary.live.owner.waiting" = "waiting for reply · %d s";
+"secretary.live.owner.skip" = "I'll check later";
+"secretary.live.owner.empty" = "Whisper a hint to Katya — the other party won't hear you.";
+"secretary.live.owner.you" = "You: %@";
+"secretary.live.owner.katya" = "Katya: %@";
+"secretary.live.owner.queued" = "at the next pause";
+"secretary.live.owner.skipped" = "You: I'll check later";
+"secretary.live.owner.timeout" = "No reply — Katya carries on herself";
+"secretary.live.whisper.mic" = "Whisper to Katya";
+"secretary.live.whisper.mic_hint" = "Hold and speak. Only Katya hears it, never the other party.";
+"secretary.live.whisper.placeholder" = "Whisper to Katya…";
+"secretary.live.whisper.send" = "Send";
+"secretary.live.whisper.recording" = "Speak… release to send";
+"secretary.live.whisper.blocked" = "Katya never says passwords, PINs, one-time codes or CVV";
+"secretary.live.whisper.failed" = "Couldn't deliver it to Katya. Try again.";
+"secretary.live.whisper.mic_denied" = "No microphone access. Allow it in Settings or type the hint.";
+"secretary.live.takeover" = "Take over";
+"secretary.live.takeover.unavailable" = "Taking over the call isn't available yet. Katya stays on the line; you can whisper to her or end the call.";
+"secretary.live.banner.title" = "Katya is talking · %@";
+"secretary.live.banner.awaiting" = "waiting for your reply";
+"secretary.live.banner.open" = "Open";

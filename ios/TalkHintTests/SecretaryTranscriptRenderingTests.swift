@@ -80,7 +80,8 @@ final class SecretaryTranscriptRenderingTests: XCTestCase {
         XCTAssertEqual(stack.arrangedSubviews.count, 2)
         assertAttachedWidthConstraints(stack, count: 2)
         XCTAssertTrue(texts(controller).contains("Hello"))
-        XCTAssertFalse(texts(controller).contains("Привет"), "Secretary must show original speech, not legacy translations")
+        // 038: each turn shows the original AND its translation.
+        XCTAssertTrue(texts(controller).contains("Привет"), "Recovered turns keep their translation")
     }
 
     func testLegacyTranscriptSnapshotRestoresWithoutDuplicates() throws {
@@ -108,7 +109,7 @@ final class SecretaryTranscriptRenderingTests: XCTestCase {
         XCTAssertEqual(stack.arrangedSubviews.count, 1)
         XCTAssertTrue(texts(controller).contains("Hello there"))
         XCTAssertFalse(texts(controller).contains("Hel"))
-        XCTAssertFalse(texts(controller).contains("Здравствуйте"), "Live updates must not restore legacy translations in Secretary")
+        XCTAssertTrue(texts(controller).contains("Здравствуйте"), "038: a live update adds the translation to the same card")
         assertAttachedWidthConstraints(stack, count: 1)
     }
 

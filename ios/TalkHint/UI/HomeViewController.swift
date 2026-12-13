@@ -35,7 +35,6 @@ final class HomeViewController: UIViewController {
     private let secretaryMode: Bool
     private var outgoingCallUUID: UUID?
     private var confirmedSecretaryTask: SessionStore.SecretaryCallDraft?
-    private var activeSecretaryTask: APIClient.SecretaryTask?
     private var recoveredSecretaryTask: APIClient.SecretaryTask?
     private var isCreatingSecretaryTask = false
     /// 018: one LiveHint /start in flight per tap; blocks a second call.
@@ -61,7 +60,6 @@ final class HomeViewController: UIViewController {
     private let recentsStack = UIStackView()
     private let recentsHeader = UIStackView()
     private let callButton = UIButton(type: .system)
-    private let resumeSecretaryButton = UIButton(type: .system)
     private let copilotLanguageButton = UIButton(type: .system)
     private let secretaryLanguageButton = UIButton(type: .system)
 
@@ -243,17 +241,6 @@ final class HomeViewController: UIViewController {
         goalBadge.setContentHuggingPriority(.required, for: .horizontal)
         goalBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        var resumeConfig = UIButton.Configuration.tinted()
-        resumeConfig.title = NSLocalizedString("secretary.live.resume", comment: "")
-        resumeConfig.image = UIImage(systemName: "waveform")
-        resumeConfig.imagePadding = 8
-        resumeConfig.cornerStyle = .medium
-        resumeConfig.baseForegroundColor = Theme.greenDark
-        resumeSecretaryButton.configuration = resumeConfig
-        resumeSecretaryButton.accessibilityIdentifier = "button-secretary-resume-monitoring"
-        resumeSecretaryButton.addTarget(self, action: #selector(resumeSecretaryMonitoring), for: .touchUpInside)
-        resumeSecretaryButton.isHidden = true
-
         let numberWrap = UIView()
         numberWrap.addSubview(placeholderLabel)
         numberWrap.addSubview(numberLabel)
@@ -338,7 +325,7 @@ final class HomeViewController: UIViewController {
         let goalRow = UIStackView(arrangedSubviews: [UIView(), goalBadge])
         goalRow.isHidden = callMode != .hint && !secretaryMode
         let root = UIStackView(arrangedSubviews: [
-            header, voiceChat, fieldCard, goalRow, resumeSecretaryButton, secretaryLanguageButton, copilotLanguageButton,
+            header, voiceChat, fieldCard, goalRow, secretaryLanguageButton, copilotLanguageButton,
             keypad, recentsHeader, recentsStack
         ])
         root.axis = .vertical
@@ -587,11 +574,8 @@ final class HomeViewController: UIViewController {
                         self.renderGoalState()
                         if !self.isCreatingSecretaryTask { self.renderCallButtonIdle() }
                     }
-                    self.activeSecretaryTask = tasks
-                        .filter(\.isActiveLive)
-                        .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
-                        .first
-                    self.resumeSecretaryButton.isHidden = self.activeSecretaryTask == nil
+                    // 038: the way back is the global «Катя говорит» strip on every tab.
+                    SecretaryLiveCallCenter.shared.sync(tasks: tasks)
                 }
             } catch {
                 // Keep the last known resume state; History exposes its own
@@ -834,12 +818,12 @@ final class HomeViewController: UIViewController {
         history.openTask(id: id)
     }
 
-    @objc private func resumeSecretaryMonitoring() {
-        guard secretaryMode, let task = activeSecretaryTask, task.isActiveLive else { return }
-        presentLiveMonitoring(for: task)
-    }
-
-    private func presentLiveMonitoring(for task: APIClient.SecretaryTask) {
+    /// 038: opens Katya's live screen right away (after «Call», from the strip or
+    /// a push), the same way InCallViewController follows a dialed Hint call.
+    func presentLiveMonitoring(for task: APIClient.SecretaryTask) {
+        if task.isActiveLive { SecretaryLiveCallCenter.shared.begin(task) }
+        if let visible = navigationController?.topViewController as? SecretaryLiveCallViewController,
+           visible.taskID == task.id { return }
         let live = SecretaryLiveCallViewController(task: task)
         live.onCallEnded = { [weak self] in
             guard let self else { return }
@@ -1077,6 +1061,7 @@ final class HomeViewController: UIViewController {
                     voiceProvider: confirmed.voiceProvider,
                     live: true,
                     clientRequestId: confirmed.clientRequestId,
+                    translationLanguage: SessionStore.shared.secretaryTranslationLanguage,
                     secretaryNumberId: confirmed.secretaryNumberId,
                     secretaryBackendOrigin: confirmed.secretaryBackendOrigin)
                 await MainActor.run {

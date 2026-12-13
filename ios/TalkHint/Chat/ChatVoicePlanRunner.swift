@@ -58,6 +58,7 @@ final class ChatVoicePlanRunner {
         let task = try await api.createSecretaryTask(phoneNumber: review.phoneNumber,
             instruction: draft.instruction, confirmationToken: draft.confirmationToken,
             voiceProvider: draft.voiceProvider, live: true, clientRequestId: draft.clientRequestId,
+            translationLanguage: store.secretaryTranslationLanguage,
             secretaryNumberId: draft.secretaryNumberId, secretaryBackendOrigin: draft.secretaryBackendOrigin)
         if store.userId == draft.ownerId { store.clearPendingSecretaryCall() }
         self.draft = nil

@@ -49,6 +49,8 @@ enum APIError: LocalizedError {
     case http(Int, String)
     case secretaryCooldown(Int)
     case secretaryConfirmationRequired
+    /// 038: the server refused to let Katya say a password/PIN/OTP/CVV (HTTP 422).
+    case secretarySensitiveSecretBlocked
     case decoding
     case notAuthenticated
 
@@ -60,6 +62,8 @@ enum APIError: LocalizedError {
             return "Wait \(seconds) seconds before starting another Secretary call."
         case .secretaryConfirmationRequired:
             return NSLocalizedString("secretary.prepare.confirmation_required", comment: "")
+        case .secretarySensitiveSecretBlocked:
+            return NSLocalizedString("secretary.live.whisper.blocked", comment: "")
         case .decoding:
             return "Unexpected server response."
         case .notAuthenticated:
@@ -1025,6 +1029,67 @@ final class APIClient {
         return try Self.secretaryTaskFromResponse(data)
     }
 
+    // MARK: - 038: owner whispers / answers to Katya
+
+    /// What the owner sends to Katya. Audio is a short AAC/M4A clip that only the
+    /// server's STT hears; it is never played to the other party.
+    enum SecretaryOwnerInput: Equatable {
+        case text(String)
+        case audio(Data, mimeType: String)
+        case skip
+    }
+
+    struct SecretaryOwnerDelivery: Equatable {
+        let whisperId: String?
+        let questionId: String?
+        let outcome: String?
+        let maskedText: String?
+        let status: String?
+    }
+
+    /// `POST /api/secretary/tasks/:id/whisper` — a hint Katya uses in the call.
+    func sendSecretaryWhisper(taskID: String, input: SecretaryOwnerInput) async throws -> SecretaryOwnerDelivery {
+        guard input != .skip, let body = Self.ownerInputBody(input) else { throw APIError.decoding }
+        let pathId = try Self.secretaryTaskPathComponent(taskID)
+        let data = try await request("/api/secretary/tasks/\(pathId)/whisper", method: "POST",
+                                     json: body, authenticated: true, timeout: 30)
+        return try Self.ownerDelivery(data)
+    }
+
+    /// `POST /api/secretary/tasks/:id/owner-reply` — the answer to Katya's open question.
+    func sendSecretaryOwnerReply(taskID: String, questionID: String,
+                                 input: SecretaryOwnerInput) async throws -> SecretaryOwnerDelivery {
+        guard !questionID.isEmpty, var body = Self.ownerInputBody(input) else { throw APIError.decoding }
+        body["questionId"] = questionID
+        let pathId = try Self.secretaryTaskPathComponent(taskID)
+        let data = try await request("/api/secretary/tasks/\(pathId)/owner-reply", method: "POST",
+                                     json: body, authenticated: true, timeout: 30)
+        return try Self.ownerDelivery(data)
+    }
+
+    private static func ownerInputBody(_ input: SecretaryOwnerInput) -> [String: Any]? {
+        switch input {
+        case .text(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : ["text": trimmed]
+        case .audio(let data, let mimeType):
+            return data.isEmpty ? nil : ["audioBase64": data.base64EncodedString(), "mimeType": mimeType]
+        case .skip:
+            return ["action": "skip"]
+        }
+    }
+
+    private static func ownerDelivery(_ data: Data) throws -> SecretaryOwnerDelivery {
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              obj["ok"] as? Bool == true else { throw APIError.decoding }
+        return SecretaryOwnerDelivery(
+            whisperId: obj["whisperId"] as? String,
+            questionId: obj["questionId"] as? String,
+            outcome: obj["outcome"] as? String,
+            maskedText: obj["maskedText"] as? String,
+            status: obj["status"] as? String)
+    }
+
     private static func secretaryTaskPathComponent(_ id: String) throws -> String {
         let pathCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         guard let encoded = id.addingPercentEncoding(withAllowedCharacters: pathCharacters),
@@ -1220,6 +1285,10 @@ final class APIClient {
                     // The exact legacy response supports older servers. Other
                     // 403s must never unlock a possibly-started request.
                     throw APIError.secretaryConfirmationRequired
+                }
+                if path.hasPrefix("/api/secretary/tasks/"), http.statusCode == 422,
+                   obj["code"] as? String == "SENSITIVE_SECRET_BLOCKED" {
+                    throw APIError.secretarySensitiveSecretBlocked
                 }
                 if path == "/api/secretary/tasks", http.statusCode == 429,
                    obj["code"] as? String == "SECRETARY_COOLDOWN" {

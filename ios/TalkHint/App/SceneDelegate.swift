@@ -49,6 +49,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                !taskID.isEmpty {
                 Task { @MainActor in SecretaryNotificationRouter.open(taskID: taskID) }
             }
+            if payload["type"] as? String == "secretary_owner_question",
+               let taskID = payload["taskId"] as? String,
+               !taskID.isEmpty {
+                Task { @MainActor in SecretaryNotificationRouter.openLive(taskID: taskID) }
+            }
         }
 
         // If already logged in, make sure the VoIP token is registered.

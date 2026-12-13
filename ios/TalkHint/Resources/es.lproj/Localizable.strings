@@ -465,7 +465,7 @@
 "secretary.task.ready" = "Tarea lista ✓";
 "secretary.task.not_ready.message" = "Prepara y confirma una tarea del Secretario antes de pulsar Llamar.";
 "secretary.live.unavailable" = "El servidor no confirmó el modo en directo. No se inició una llamada monitorizada.";
-"secretary.live.title" = "Llamada del Secretario";
+"secretary.live.title" = "Katya está llamando";
 "secretary.live.resume" = "Reanudar monitoreo";
 "secretary.live.connecting" = "Conectando al audio de la llamada…";
 "secretary.live.connected" = "Monitorización en directo conectada";
@@ -898,3 +898,30 @@
 "hint_provider.error.test_budget" = "Se agotó el presupuesto de prueba de sugerencias.";
 "hint_provider.error.voice_monthly" = "Se agotó el límite mensual de voz";
 "hint_provider.error.requires_flux" = "Está seleccionado un reconocedor de voz experimental incompatible.";
+
+/* 038: llamada en vivo de Katya, «Tú y Katya», susurros, franja de regreso */
+"secretary.live.minimize" = "Minimizar";
+"secretary.live.role.secretary" = "Katya";
+"secretary.live.role.guest" = "Interlocutor";
+"secretary.live.owner.title" = "Tú y Katya";
+"secretary.live.owner.waiting" = "espera respuesta · %d s";
+"secretary.live.owner.skip" = "Lo confirmo luego";
+"secretary.live.owner.empty" = "Susúrrale una pista a Katya: el interlocutor no te oye.";
+"secretary.live.owner.you" = "Tú: %@";
+"secretary.live.owner.katya" = "Katya: %@";
+"secretary.live.owner.queued" = "en la próxima pausa";
+"secretary.live.owner.skipped" = "Tú: lo confirmo luego";
+"secretary.live.owner.timeout" = "Sin respuesta: Katya sigue por su cuenta";
+"secretary.live.whisper.mic" = "Susurrar a Katya";
+"secretary.live.whisper.mic_hint" = "Mantén pulsado y habla. Solo lo oye Katya, nunca el interlocutor.";
+"secretary.live.whisper.placeholder" = "Susurrar a Katya…";
+"secretary.live.whisper.send" = "Enviar";
+"secretary.live.whisper.recording" = "Habla… suelta para enviar";
+"secretary.live.whisper.blocked" = "Katya no dice contraseñas, PIN, códigos de un solo uso ni CVV";
+"secretary.live.whisper.failed" = "No se pudo enviar a Katya. Inténtalo de nuevo.";
+"secretary.live.whisper.mic_denied" = "Sin acceso al micrófono. Permítelo en Ajustes o escribe la pista.";
+"secretary.live.takeover" = "Tomar llamada";
+"secretary.live.takeover.unavailable" = "Aún no se puede tomar la llamada. Katya sigue en línea: puedes susurrarle una pista o terminar la llamada.";
+"secretary.live.banner.title" = "Katya habla · %@";
+"secretary.live.banner.awaiting" = "espera tu respuesta";
+"secretary.live.banner.open" = "Abrir";

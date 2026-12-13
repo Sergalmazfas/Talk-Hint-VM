@@ -56,6 +56,14 @@ final class TalkHintTabBarController: UITabBarController, UITabBarControllerDele
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// 038: «Катя говорит · Открыть» return strip, shared by every tab.
+    private(set) var secretaryReturnBanner: SecretaryLiveReturnBannerHost?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        secretaryReturnBanner = SecretaryLiveReturnBannerHost(container: self)
+    }
+
     func tabBarController(_ tabBarController: UITabBarController,
                           shouldSelect viewController: UIViewController) -> Bool {
         guard (viewController as? UINavigationController)?.viewControllers.first is ChatEntryViewController else { return true }

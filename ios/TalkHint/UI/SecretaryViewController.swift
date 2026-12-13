@@ -398,6 +398,7 @@ final class SecretaryViewController: UITableViewController, UIImagePickerControl
         guard tasks.indices.contains(indexPath.row) else { return }
         let task = tasks[indexPath.row]
         if task.isActiveLive {
+            SecretaryLiveCallCenter.shared.begin(task)
             let live = SecretaryLiveCallViewController(task: task)
             live.onCallEnded = { [weak self] in
                 guard let self else { return }
@@ -886,6 +887,7 @@ final class SecretaryTaskReviewViewController: UIViewController {
                     phoneNumber: draft.phoneNumber ?? number, instruction: draft.instruction,
                     confirmationToken: draft.confirmationToken, voiceProvider: draft.voiceProvider,
                     live: true, clientRequestId: draft.clientRequestId,
+                    translationLanguage: SessionStore.shared.secretaryTranslationLanguage,
                     secretaryNumberId: draft.secretaryNumberId,
                     secretaryBackendOrigin: draft.secretaryBackendOrigin)
                 guard task.mode?.lowercased() == "live" else {
@@ -901,6 +903,8 @@ final class SecretaryTaskReviewViewController: UIViewController {
                 await MainActor.run {
                     self.activity.stopAnimating()
                     SessionStore.shared.clearPendingSecretaryCall()
+                    // 038: open Katya's live screen immediately after «Call».
+                    SecretaryLiveCallCenter.shared.begin(task)
                     let monitor = SecretaryLiveCallViewController(task: task)
                     monitor.onCallEnded = { [weak self] in
                         guard let self else { return }

@@ -465,7 +465,7 @@
 "secretary.task.ready" = "Задание готово ✓";
 "secretary.task.not_ready.message" = "Подготовьте и подтвердите задание Секретарю, прежде чем нажать «Позвонить».";
 "secretary.live.unavailable" = "Сервер не подтвердил режим реального времени. Звонок с мониторингом не запущен.";
-"secretary.live.title" = "Звонок Секретаря";
+"secretary.live.title" = "Катя звонит";
 "secretary.live.resume" = "Возобновить мониторинг";
 "secretary.live.connecting" = "Подключение к аудио звонка…";
 "secretary.live.connected" = "Мониторинг звонка подключён";
@@ -898,3 +898,30 @@
 "hint_provider.error.test_budget" = "Тестовый бюджет подсказок исчерпан.";
 "hint_provider.error.voice_monthly" = "Месячный лимит голоса исчерпан";
 "hint_provider.error.requires_flux" = "Выбран несовместимый экспериментальный распознаватель речи.";
+
+/* 038: живой звонок Кати, «Вы и Катя», шёпот, полоска возврата */
+"secretary.live.minimize" = "Свернуть";
+"secretary.live.role.secretary" = "Катя";
+"secretary.live.role.guest" = "Собеседник";
+"secretary.live.owner.title" = "Вы и Катя";
+"secretary.live.owner.waiting" = "ждёт ответа · %d с";
+"secretary.live.owner.skip" = "Уточню позже";
+"secretary.live.owner.empty" = "Шепните Кате подсказку — собеседник вас не услышит.";
+"secretary.live.owner.you" = "Вы: %@";
+"secretary.live.owner.katya" = "Катя: %@";
+"secretary.live.owner.queued" = "скажет в паузе";
+"secretary.live.owner.skipped" = "Вы: уточню позже";
+"secretary.live.owner.timeout" = "Без ответа — Катя продолжит сама";
+"secretary.live.whisper.mic" = "Шепнуть Кате";
+"secretary.live.whisper.mic_hint" = "Держите и говорите. Слышит только Катя, собеседник — никогда.";
+"secretary.live.whisper.placeholder" = "Шепнуть Кате…";
+"secretary.live.whisper.send" = "Отпр.";
+"secretary.live.whisper.recording" = "Говорите… отпустите, чтобы отправить";
+"secretary.live.whisper.blocked" = "Пароли, PIN, одноразовые коды и CVV Катя не произносит";
+"secretary.live.whisper.failed" = "Не удалось передать Кате. Попробуйте ещё раз.";
+"secretary.live.whisper.mic_denied" = "Нет доступа к микрофону. Разрешите его в Настройках или напишите текстом.";
+"secretary.live.takeover" = "Перехватить";
+"secretary.live.takeover.unavailable" = "Перехват звонка пока недоступен. Катя остаётся на линии: можно шепнуть ей подсказку или завершить звонок.";
+"secretary.live.banner.title" = "Катя говорит · %@";
+"secretary.live.banner.awaiting" = "ждёт вашего ответа";
+"secretary.live.banner.open" = "Открыть";

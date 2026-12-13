@@ -107,6 +107,14 @@ extension SecretaryAlertManager: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        let payload = notification.request.content.userInfo
+        if payload["type"] as? String == "secretary_owner_question",
+           let taskId = payload["taskId"] as? String, !taskId.isEmpty {
+            // 038: the return strip says «ждёт вашего ответа» until the screen opens.
+            Task { @MainActor in
+                SecretaryLiveCallCenter.shared.setAwaitingOwnerReply(true, taskID: taskId)
+            }
+        }
         completionHandler([.banner, .list, .sound])
     }
 
@@ -124,6 +132,14 @@ extension SecretaryAlertManager: UNUserNotificationCenterDelegate {
            !taskId.isEmpty {
             Task { @MainActor in
                 SecretaryNotificationRouter.open(taskID: taskId)
+            }
+        }
+        if payload["type"] as? String == "secretary_owner_question",
+           let taskId = payload["taskId"] as? String,
+           !taskId.isEmpty {
+            // 038: Katya asks the owner — open her live call screen at once.
+            Task { @MainActor in
+                SecretaryNotificationRouter.openLive(taskID: taskId)
             }
         }
         completionHandler()
@@ -148,9 +164,24 @@ enum SecretaryNotificationRouter {
         _ = openPendingIfPossible()
     }
 
+    /// 038: `secretary_owner_question` — Katya's live screen for this task.
+    private static var pendingLiveTaskID: String?
+
+    @MainActor
+    static func openLive(taskID: String) {
+        pendingLiveTaskID = taskID
+        _ = openPendingIfPossible()
+    }
+
     @MainActor
     @discardableResult
     static func openPendingIfPossible() -> Bool {
+        if let liveTaskID = pendingLiveTaskID {
+            guard SecretaryLiveCallRouter.rootProvider() != nil else { return false }
+            pendingLiveTaskID = nil
+            SecretaryLiveCallRouter.open(taskID: liveTaskID)
+            return true
+        }
         if incomingPending {
             for scene in UIApplication.shared.connectedScenes {
                 guard let scene = scene as? UIWindowScene,

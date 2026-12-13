@@ -19,6 +19,11 @@ final class SecretaryAudioPlayer {
     private(set) var lastFailure: String?
     var onPlayed: (() -> Void)?
     var channelCount: Int { players.count }
+    /// 038: silenced locally while the owner records a whisper, so the call's
+    /// audio is not captured into the clip. Playback keeps running underneath.
+    var isMuted = false {
+        didSet { engine.mainMixerNode.outputVolume = isMuted ? 0 : 1 }
+    }
 
     init() {
         for (index, player) in players.values.enumerated() {
