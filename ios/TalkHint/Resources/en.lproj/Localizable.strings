@@ -722,6 +722,12 @@
 "translator.status.connecting" = "Connecting translator…";
 "translator.status.listening" = "Listening — Russian ↔ English";
 "translator.status.stopped" = "Translation stopped";
+"translator.guest.dialing" = "Calling…";
+"translator.guest.ringing" = "Ringing…";
+"translator.guest.answered" = "Connected";
+"translator.guest.no_answer" = "No answer";
+"translator.guest.busy" = "Busy";
+"translator.guest.ended" = "Call ended";
 "translator.error.microphone" = "Microphone access is required for live translation.";
 "translator.error.sign_in" = "Please sign in to use Translator.";
 "translator.error.connection" = "Translator connection was lost. Tap Start to try again.";

@@ -722,6 +722,12 @@
 "translator.status.connecting" = "Conectando el traductor…";
 "translator.status.listening" = "Escuchando — ruso ↔ inglés";
 "translator.status.stopped" = "Traducción detenida";
+"translator.guest.dialing" = "Llamando…";
+"translator.guest.ringing" = "Sonando…";
+"translator.guest.answered" = "Conectado";
+"translator.guest.no_answer" = "Sin respuesta";
+"translator.guest.busy" = "Ocupado";
+"translator.guest.ended" = "Llamada finalizada";
 "translator.error.microphone" = "Se necesita acceso al micrófono para la traducción en vivo.";
 "translator.error.sign_in" = "Inicie sesión para usar el Traductor.";
 "translator.error.connection" = "Se perdió la conexión del traductor. Pulse Iniciar para reintentar.";

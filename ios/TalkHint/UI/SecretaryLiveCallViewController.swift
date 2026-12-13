@@ -10,10 +10,16 @@ final class SecretaryLiveCallViewController: UIViewController {
     private let statusLabel = UILabel()
     private let sourceStatusLabel = UILabel()
     private let audioDiagnosticLabel = UILabel()
-    private let routeButton = UIButton(type: .system)
+    /// 037: shared audio-output picker (iPhone / Speaker / headphones / Bluetooth).
+    private let routeControl = CallAudioRouteControl(
+        accessibilityIdentifier: "button-secretary-live-speaker",
+        style: CallAudioRouteControl.Style(
+            diameter: 54, captionFont: .systemFont(ofSize: 11), captionColor: .secondaryLabel,
+            background: .secondarySystemBackground, tint: Theme.green,
+            activeBackground: Theme.green.withAlphaComponent(0.12), activeTint: Theme.green,
+            borderWidth: 0, spacing: 4))
     private let endButton = UIButton(type: .system)
     private let retryButton = UIButton(type: .system)
-    private let routeCaption = UILabel()
     private var monitorState = SecretaryMonitorState()
     private var monitorError: String?
     private var audioRecovery = SecretaryMonitorRecovery()
@@ -33,7 +39,10 @@ final class SecretaryLiveCallViewController: UIViewController {
     private var audioRecoveryWork: DispatchWorkItem?
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var stream: SecretaryLiveCallStream?
+    /// Screen default is the loudspeaker, but only when no headphones/Bluetooth
+    /// are connected (037). `userChoseSpeaker` records an explicit menu choice.
     private var isSpeaker = true
+    private var userChoseSpeaker = false
     private var didEnd = false
     private var audioSessionActive = false
     private var isMonitorVisible = false
@@ -166,25 +175,25 @@ final class SecretaryLiveCallViewController: UIViewController {
         scrollView.accessibilityIdentifier = "scroll-secretary-live-transcript"
         scrollView.addSubview(feed)
 
-        configureCircle(routeButton, symbol: "speaker.wave.2.fill", color: Theme.green)
-        routeButton.accessibilityIdentifier = "button-secretary-live-speaker"
-        routeButton.addTarget(self, action: #selector(toggleSpeaker), for: .touchUpInside)
+        routeControl.presenter = self
+        routeControl.canChangeRoute = { [weak self] in self?.canChangeAudioRoute ?? false }
+        routeControl.onRouteSelected = { [weak self] choice in self?.routeSelected(choice) }
+        routeControl.onRouteFailure = { [weak self] _, error in
+            self?.reportAudioFailure("output_route:\(SecretaryAudioPlayer.safeErrorCode(error as NSError))")
+        }
         configureCircle(endButton, symbol: "phone.down.fill", color: .systemRed)
         endButton.tintColor = .white
         endButton.accessibilityIdentifier = "button-secretary-live-end"
         endButton.accessibilityLabel = NSLocalizedString("secretary.live.end", comment: "")
         endButton.addTarget(self, action: #selector(endCallTapped), for: .touchUpInside)
 
-        routeCaption.font = .systemFont(ofSize: 11)
-        routeCaption.textColor = .secondaryLabel
-        routeCaption.textAlignment = .center
         let endCaption = UILabel()
         endCaption.text = NSLocalizedString("secretary.live.end", comment: "")
         endCaption.font = .systemFont(ofSize: 11)
         endCaption.textColor = .secondaryLabel
         endCaption.textAlignment = .center
         let controls = UIStackView(arrangedSubviews: [
-            verticalControl(button: routeButton, caption: routeCaption),
+            routeControl,
             verticalControl(button: endButton, caption: endCaption),
         ])
         controls.axis = .horizontal
@@ -263,7 +272,9 @@ final class SecretaryLiveCallViewController: UIViewController {
             try session.setActive(true)
             audioSessionActive = true
             stage = "output_route"
-            try session.overrideOutputAudioPort(isSpeaker ? .speaker : .none)
+            // 037: connected headphones/Bluetooth win over the speaker default.
+            try session.overrideOutputAudioPort(CallAudioRoutePolicy.startOverride(
+                defaultSpeaker: isSpeaker, userChoseSpeaker: userChoseSpeaker, session: session))
             guard SecretaryAudioPlayer.shared.start() else {
                 let code = SecretaryAudioPlayer.shared.lastFailure ?? "engine_start"
                 stopPlayback()
@@ -859,26 +870,27 @@ final class SecretaryLiveCallViewController: UIViewController {
         return NSLocalizedString(key, comment: "")
     }
 
-    @objc private func toggleSpeaker() {
-        guard isMonitorVisible, !didEnd, !isAudioInterrupted,
-              !manualAudioResumeRequired,
-              !CallManager.shared.hasPhoneAudioSession else { return }
-        isSpeaker.toggle()
-        do {
-            try AVAudioSession.sharedInstance().overrideOutputAudioPort(isSpeaker ? .speaker : .none)
-            updateRouteControl()
-        } catch {
-            isSpeaker.toggle()
-            reportAudioFailure("output_route:\(SecretaryAudioPlayer.safeErrorCode(error as NSError))")
+    private var canChangeAudioRoute: Bool {
+        isMonitorVisible && !didEnd && !isAudioInterrupted && !manualAudioResumeRequired
+            && !CallManager.shared.hasPhoneAudioSession
+    }
+
+    /// Remembers the picker choice so a playback restart keeps it.
+    private func routeSelected(_ choice: CallAudioRouteControl.Choice) {
+        switch choice {
+        case .speaker:
+            isSpeaker = true
+            userChoseSpeaker = true
+        case .receiver:
+            isSpeaker = false
+            userChoseSpeaker = false
+        case .external:
+            userChoseSpeaker = false
         }
     }
 
     private func updateRouteControl() {
-        let key = isSpeaker ? "secretary.live.speaker" : "secretary.live.iphone"
-        routeButton.setImage(UIImage(systemName: isSpeaker ? "speaker.wave.2.fill" : "iphone"), for: .normal)
-        routeButton.accessibilityLabel = NSLocalizedString(key, comment: "")
-        routeCaption.text = NSLocalizedString(key, comment: "")
-        routeButton.backgroundColor = isSpeaker ? Theme.green.withAlphaComponent(0.12) : .secondarySystemBackground
+        routeControl.refresh()
     }
 
     @objc private func endCallTapped() {

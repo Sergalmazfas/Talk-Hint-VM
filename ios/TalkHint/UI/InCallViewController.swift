@@ -58,9 +58,9 @@ final class InCallViewController: UIViewController {
     private let questionField = UITextField()
     private var inputBottomConstraint: NSLayoutConstraint?
 
-    private let routeButton = UIButton(type: .system)
+    /// 037: shared audio-output picker (iPhone / Speaker / headphones / Bluetooth).
+    private let routeControl = CallAudioRouteControl(accessibilityIdentifier: "button-audio-route")
     private let muteButton = UIButton(type: .system)
-    private let routeCaption = UILabel()
     private let muteCaption = UILabel()
     private let dtmfSender: ((String) -> Bool)?
     private let usesPreparedGoal: Bool
@@ -251,7 +251,6 @@ final class InCallViewController: UIViewController {
         ])
 
         observeKeyboard()
-        observeAudioRoute()
         // Tap anywhere (not just the transcript scroll view — with the keyboard
         // up on small screens the scroll view can be fully covered, leaving the
         // user with NO way to dismiss the keyboard) to end editing. Buttons and
@@ -510,19 +509,12 @@ final class InCallViewController: UIViewController {
         endCaption.textColor = Theme.sub
         endCaption.textAlignment = .center
 
-        configureCircleButton(routeButton, diameter: 44)
-        routeButton.addTarget(self, action: #selector(routeButtonTapped), for: .touchUpInside)
-        routeButton.accessibilityIdentifier = "button-audio-route"
-        routeCaption.font = .systemFont(ofSize: 10)
-        routeCaption.textColor = Theme.sub
-        routeCaption.textAlignment = .center
-        routeCaption.adjustsFontSizeToFitWidth = true
-        routeCaption.minimumScaleFactor = 0.7
-        updateRouteButton()
+        routeControl.presenter = self
+        routeControl.refresh()
 
         let mute = circleControl(button: muteButton, caption: muteCaption)
         let end = circleControl(button: endButton, caption: endCaption)
-        let route = circleControl(button: routeButton, caption: routeCaption)
+        let route: UIView = routeControl
 
         var controls = [mute, end, route]
         if dtmfSender != nil {
@@ -571,147 +563,6 @@ final class InCallViewController: UIViewController {
         stack.spacing = 3
         stack.alignment = .center
         return stack
-    }
-
-    /// True when the session's current output route is the built-in speaker.
-    private var isSpeakerRouteActive: Bool {
-        AVAudioSession.sharedInstance().currentRoute.outputs
-            .contains { $0.portType == .builtInSpeaker }
-    }
-
-    /// Caption + SF Symbol describing the current audio output route, used to
-    /// label the route control so it always reflects the live route.
-    private func currentRouteDescription() -> (caption: String, icon: String) {
-        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        guard let port = outputs.first else { return (NSLocalizedString("incall.route.audio", comment: ""), "speaker.wave.2") }
-        switch port.portType {
-        case .builtInSpeaker:
-            return (NSLocalizedString("incall.route.speaker", comment: ""), "speaker.wave.2.fill")
-        case .builtInReceiver:
-            return (NSLocalizedString("incall.route.iphone", comment: ""), "iphone")
-        case .headphones, .headsetMic:
-            return (NSLocalizedString("incall.route.headphones", comment: ""), "headphones")
-        case .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .usbAudio:
-            return (port.portName, "headphones")
-        case .carAudio:
-            return (port.portName, "car.fill")
-        default:
-            return (port.portName, "speaker.wave.2")
-        }
-    }
-
-    private func updateRouteButton() {
-        let route = currentRouteDescription()
-        routeButton.setImage(UIImage(systemName: route.icon), for: .normal)
-        routeCaption.text = route.caption
-        // Active speaker reads as "selected": green surface + green icon.
-        routeButton.backgroundColor = isSpeakerRouteActive ? Theme.greenBg : Theme.fill
-        routeButton.tintColor = isSpeakerRouteActive ? Theme.greenDark : Theme.ink
-    }
-
-    /// External (non-built-in) input ports the user can explicitly select as a
-    /// call output — Bluetooth headsets, wired headsets, USB, and car audio.
-    private static func isSelectableExternal(_ type: AVAudioSession.Port) -> Bool {
-        switch type {
-        case .bluetoothHFP, .bluetoothLE, .headsetMic, .headphones, .usbAudio, .carAudio:
-            return true
-        default:
-            return false
-        }
-    }
-
-    @objc private func routeButtonTapped() {
-        let session = AVAudioSession.sharedInstance()
-        let currentType = session.currentRoute.outputs.first?.portType
-        let sheet = UIAlertController(title: NSLocalizedString("incall.route.title", comment: ""), message: nil,
-                                      preferredStyle: .actionSheet)
-
-        sheet.addAction(routeAction(title: NSLocalizedString("incall.route.iphone", comment: ""),
-                                    selected: currentType == .builtInReceiver) { [weak self] in
-            self?.routeToBuiltInReceiver()
-        })
-        sheet.addAction(routeAction(title: NSLocalizedString("incall.route.speaker", comment: ""),
-                                    selected: currentType == .builtInSpeaker) { [weak self] in
-            self?.routeToSpeaker()
-        })
-
-        for input in session.availableInputs ?? []
-        where Self.isSelectableExternal(input.portType) {
-            let selected = session.currentRoute.outputs
-                .contains { $0.portType == input.portType }
-            sheet.addAction(routeAction(title: input.portName, selected: selected) { [weak self] in
-                self?.routeToInput(input)
-            })
-        }
-
-        sheet.addAction(UIAlertAction(title: NSLocalizedString("common.cancel", comment: ""), style: .cancel))
-
-        // Required for iPad — anchor the action sheet to the route button.
-        if let popover = sheet.popoverPresentationController {
-            popover.sourceView = routeButton
-            popover.sourceRect = routeButton.bounds
-        }
-        present(sheet, animated: true)
-    }
-
-    private func routeAction(title: String,
-                             selected: Bool,
-                             handler: @escaping () -> Void) -> UIAlertAction {
-        let action = UIAlertAction(title: selected ? String(format: NSLocalizedString("incall.route.selected", comment: ""), title) : title,
-                                   style: .default) { _ in handler() }
-        action.accessibilityIdentifier = "action-route-\(title)"
-        return action
-    }
-
-    private func routeToSpeaker() {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.overrideOutputAudioPort(.speaker)
-        } catch {
-            print("[InCall] route to speaker failed: \(error.localizedDescription)")
-        }
-        updateRouteButton()
-    }
-
-    private func routeToBuiltInReceiver() {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.overrideOutputAudioPort(.none)
-            if let builtIn = session.availableInputs?
-                .first(where: { $0.portType == .builtInMic }) {
-                try session.setPreferredInput(builtIn)
-            }
-        } catch {
-            print("[InCall] route to iPhone failed: \(error.localizedDescription)")
-        }
-        updateRouteButton()
-    }
-
-    private func routeToInput(_ input: AVAudioSessionPortDescription) {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            // Clear any speaker override, then steer both directions at the
-            // chosen external device by setting it as the preferred input.
-            try session.overrideOutputAudioPort(.none)
-            try session.setPreferredInput(input)
-        } catch {
-            print("[InCall] route to \(input.portName) failed: \(error.localizedDescription)")
-        }
-        updateRouteButton()
-    }
-
-    private func observeAudioRoute() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(audioRouteChanged(_:)),
-            name: AVAudioSession.routeChangeNotification,
-            object: nil)
-    }
-
-    @objc private func audioRouteChanged(_ note: Notification) {
-        DispatchQueue.main.async { [weak self] in
-            self?.updateRouteButton()
-        }
     }
 
     private func updateMuteButton() {

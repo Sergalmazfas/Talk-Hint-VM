@@ -722,6 +722,12 @@
 "translator.status.connecting" = "Подключаем переводчик…";
 "translator.status.listening" = "Слушаю — русский ↔ английский";
 "translator.status.stopped" = "Перевод остановлен";
+"translator.guest.dialing" = "Звоню…";
+"translator.guest.ringing" = "Гудки";
+"translator.guest.answered" = "Соединено";
+"translator.guest.no_answer" = "Не ответили";
+"translator.guest.busy" = "Занято";
+"translator.guest.ended" = "Завершён";
 "translator.error.microphone" = "Для живого перевода нужен доступ к микрофону.";
 "translator.error.sign_in" = "Войдите в аккаунт, чтобы пользоваться переводчиком.";
 "translator.error.connection" = "Связь с переводчиком потеряна. Нажмите «Начать», чтобы повторить.";

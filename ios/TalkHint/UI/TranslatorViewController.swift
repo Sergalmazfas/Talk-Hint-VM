@@ -10,7 +10,10 @@ final class TranslatorViewController: UIViewController {
     private let scrollView = UIScrollView()
     private let feedStack = UIStackView()
     private let muteButton = UIButton(type: .system)
-    private let routeButton = UIButton(type: .system)
+    /// 037: shared audio-output picker with the current device caption.
+    private let routeControl = CallAudioRouteControl(accessibilityIdentifier: "button-translator-audio-route")
+    /// 037: the guest leg's last server status; "Listening" waits for `answered`.
+    private(set) var guestStatus: String?
     private let keypadButton = UIButton(type: .system)
     /// 036: the call is bridged by the server, so DTMF goes through
     /// `POST /api/translator/dtmf` rather than `call.sendDigits`.
@@ -164,8 +167,7 @@ final class TranslatorViewController: UIViewController {
         end.backgroundColor = .systemRed
         end.layer.borderWidth = 0
         end.addTarget(self, action: #selector(endTapped), for: .touchUpInside)
-        configure(routeButton, image: "speaker.wave.2.fill", id: "button-translator-audio-route", diameter: 44)
-        routeButton.addTarget(self, action: #selector(routeTapped), for: .touchUpInside)
+        routeControl.presenter = self
         configure(keypadButton, image: "circle.grid.3x3.fill", id: "button-translator-keypad", diameter: 44)
         keypadButton.accessibilityLabel = NSLocalizedString("incall.keypad.title", comment: "")
         keypadButton.addTarget(self, action: #selector(keypadTapped), for: .touchUpInside)
@@ -173,7 +175,7 @@ final class TranslatorViewController: UIViewController {
             control(muteButton, NSLocalizedString("incall.mute", comment: "")),
             control(keypadButton, NSLocalizedString("incall.keypad.title", comment: "")),
             control(end, NSLocalizedString("incall.end", comment: "")),
-            control(routeButton, NSLocalizedString("incall.route.speaker", comment: "")),
+            routeControl,
         ])
         row.axis = .horizontal
         row.distribution = .fillEqually
@@ -215,12 +217,23 @@ final class TranslatorViewController: UIViewController {
             self?.sendKeypadDigits(digits) ?? false
         }), animated: true)
     }
-    @objc private func routeTapped() {
-        let useSpeaker = routeButton.accessibilityValue != "speaker"
-        CallManager.shared.setSpeakerEnabled(useSpeaker)
-        routeButton.accessibilityValue = useSpeaker ? "speaker" : "receiver"
-        routeButton.setImage(UIImage(systemName: useSpeaker ? "speaker.wave.2.fill" : "iphone"), for: .normal)
+
+    /// Localized status line for a server `guest_status`; nil for unknown values.
+    static func guestStatusText(_ status: String) -> String? {
+        let key: String
+        switch status {
+        case "dialing": key = "translator.guest.dialing"
+        case "ringing": key = "translator.guest.ringing"
+        case "answered": key = "translator.guest.answered"
+        case "no_answer": key = "translator.guest.no_answer"
+        case "busy": key = "translator.guest.busy"
+        case "ended": key = "translator.guest.ended"
+        default: return nil
+        }
+        return NSLocalizedString(key, comment: "")
     }
+
+    var statusText: String? { statusLabel.text }
 
     private func upsert(_ card: inout Card?, title: String, original: String, translation: String?, final: Bool, color: UIColor) {
         if card == nil {
@@ -259,7 +272,11 @@ final class TranslatorViewController: UIViewController {
 
 extension TranslatorViewController: TranslatorPhoneFeedStreamDelegate {
     func translatorPhoneFeedDidConnect(_ stream: TranslatorPhoneFeedStream) {
-        statusLabel.text = NSLocalizedString("translator.status.listening", comment: "")
+        // 037: an open socket is not a connected guest. Keep "Connecting…"
+        // (or the last guest_status) until the server reports `answered`.
+        if guestStatus == "answered" {
+            statusLabel.text = NSLocalizedString("translator.status.listening", comment: "")
+        }
     }
     func translatorPhoneFeed(_ stream: TranslatorPhoneFeedStream, didReceive event: TranslatorPhoneFeedEvent) {
         switch event {
@@ -277,6 +294,10 @@ extension TranslatorViewController: TranslatorPhoneFeedStreamDelegate {
             if leg != "guest", let card = currentOwner { card.translation.text = text; card.translation.isHidden = false }
         case let .turnCompleted(leg):
             if leg == "guest" { currentGuest = nil } else { currentOwner = nil }
+        case let .guestStatus(status, _):
+            guard let text = Self.guestStatusText(status) else { return }
+            guestStatus = status
+            statusLabel.text = text
         case let .error(message, fatal):
             statusLabel.text = message
             if fatal { stream.stop() }

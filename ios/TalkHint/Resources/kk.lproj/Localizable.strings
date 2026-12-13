@@ -722,6 +722,12 @@
 "translator.status.connecting" = "Аудармашы қосылуда…";
 "translator.status.listening" = "Тыңдап тұрмын — орысша ↔ ағылшынша";
 "translator.status.stopped" = "Аударма тоқтатылды";
+"translator.guest.dialing" = "Қоңырау шалып жатырмын…";
+"translator.guest.ringing" = "Қоңырау соғылуда…";
+"translator.guest.answered" = "Қосылды";
+"translator.guest.no_answer" = "Жауап бермеді";
+"translator.guest.busy" = "Бос емес";
+"translator.guest.ended" = "Қоңырау аяқталды";
 "translator.error.microphone" = "Тікелей аударма үшін микрофонға рұқсат қажет.";
 "translator.error.sign_in" = "Аудармашыны пайдалану үшін кіріңіз.";
 "translator.error.connection" = "Аудармашымен байланыс үзілді. Қайталау үшін «Бастау» түймесін басыңыз.";

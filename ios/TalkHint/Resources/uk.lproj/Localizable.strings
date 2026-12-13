@@ -722,6 +722,12 @@
 "translator.status.connecting" = "Підключаємо перекладач…";
 "translator.status.listening" = "Слухаю — російська ↔ англійська";
 "translator.status.stopped" = "Переклад зупинено";
+"translator.guest.dialing" = "Дзвоню…";
+"translator.guest.ringing" = "Гудки";
+"translator.guest.answered" = "З'єднано";
+"translator.guest.no_answer" = "Не відповіли";
+"translator.guest.busy" = "Зайнято";
+"translator.guest.ended" = "Завершено";
 "translator.error.microphone" = "Для живого перекладу потрібен доступ до мікрофона.";
 "translator.error.sign_in" = "Увійдіть, щоб користуватися Перекладачем.";
 "translator.error.connection" = "Зв’язок із перекладачем втрачено. Натисніть «Почати», щоб повторити.";
