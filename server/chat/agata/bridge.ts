@@ -111,6 +111,11 @@ export class AgataBridge {
       try { await this.chat.cancelVoice(this.row.user_id, this.row.conversation_id, this.reply, true); }
       catch { /* Never retry generation or execute a tool after cancellation. */ }
     }
+    try {
+      await this.chat.assistants?.store?.cancelQueuedForSession?.(
+        this.row.user_id, this.row.conversation_id, this.row.id,
+      );
+    } catch { /* Non-fatal: already running tasks finish quietly. */ }
   }
   async event(event: any) {
     if (this.stopped) return;

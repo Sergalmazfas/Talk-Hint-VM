@@ -1,6 +1,6 @@
 import { RetellApi } from "../../secretaryLab/retellApi";
 import { ChatError } from "../contracts";
-import { agataConfiguration, digest, sameAgent } from "./policy";
+import { AGATA_RESPONSIVENESS, agataConfiguration, agataRecognitionLanguages, digest, sameAgent } from "./policy";
 import type { AgataStore } from "./store";
 
 /** Separate agent per origin. Never updates any existing agent or Katya configuration. */
@@ -32,17 +32,26 @@ export class AgataProvider {
     // A previous Publish may have pinned the same agent before analysis was disabled.
     // Accept ONLY that known prior shape, and still verify every current setting below.
     const { post_call_analysis_model: _model, post_call_analysis_data: _data, ...previous } = wanted;
-    if (![digest(JSON.stringify(wanted)), digest(JSON.stringify(previous))].includes(row.config_hash))
+    const legacyHearing = { ...wanted, language: ["ru-RU", "es-ES", "en-US"], responsiveness: 1 };
+    const { post_call_analysis_model: _m2, post_call_analysis_data: _d2, ...legacyHearingPrev } = legacyHearing;
+    const acceptedHashes = [wanted, previous, legacyHearing, legacyHearingPrev].map(x => digest(JSON.stringify(x)));
+    if (!acceptedHashes.includes(row.config_hash))
       throw new ChatError("AGATA_AGENT_NOT_CONFIGURED", 503);
     const actual = await this.api.request(`/get-agent/${encodeURIComponent(row.agent_id)}`);
     if (!sameAgent(actual, wanted)) throw new ChatError("AGATA_AGENT_CONFIG_MISMATCH", 409);
     return row.agent_id as string;
   }
-  async create(agent: string, session: { id: string; ticket: string; seconds: number }) {
+  async create(agent: string, session: { id: string; ticket: string; seconds: number; language?: string }) {
     return this.api.request("/v3/create-web-call", { agent_id: agent,
       retell_llm_dynamic_variables: { agata_ticket: session.ticket },
       metadata: { talkhint_agata_session: session.id },
-      agent_override: { agent: { max_call_duration_ms: session.seconds * 1000 } } });
+      agent_override: {
+        agent: {
+          max_call_duration_ms: session.seconds * 1000,
+          language: agataRecognitionLanguages(session.language),
+          responsiveness: AGATA_RESPONSIVENESS,
+        },
+      } });
   }
   get(call: string) { return this.api.request(`/v2/get-call/${encodeURIComponent(call)}`); }
   stop(call: string) { return this.api.request(`/v2/stop-call/${encodeURIComponent(call)}`, {}, "POST"); }

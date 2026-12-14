@@ -1,3 +1,7 @@
+# 14.12.2026 — Агата: синхронный поиск мест (`find_place`), слух Retell и чистка `notice.ts`
+
+Реализован этап 1 (вариант 1): синхронный `find_place` во фронте Агаты + `propose_call_plan` с найденным `+1` номером, `phone`/`hours` в `maps.ts`, `ru-RU + en-US` и `responsiveness: 0.55` в Retell, дедуп и отмена `accepted` задач при перебивании, убран голосовой префикс в `notice.ts`, обновлён `tech-passport.md`. Dev, без правок БД и Publish.
+
 # 13.12.2026 — Переводчик: письмо/Дежурный (а), Mac 040 (б), `semantic_vad` (в)
 
 Исправлен рендер и изоляция `translatorNotice` от Hint/Дежурного (`processReport.ts`, `watchdog.ts`, `service.ts`), создано задание Mac `tasks/ios/040.md`, включён `semantic_vad` (`eagerness: "high"`) с `TRANSLATOR_TURN_DETECTION=semantic|server` и метрикой «конец речи → конец фразы», обновлён `tech-passport.md`. Dev, без правок БД и Publish.

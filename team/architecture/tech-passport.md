@@ -63,6 +63,14 @@
 
 ---
 
+## Голосовая Агата — сейчас
+
+- **Транспорт и слух (`server/chat/agata/policy.ts`, `provider.ts`, `runtime.ts`, `bridge.ts`):** Retell Web Call (`retell-Merritt`, Custom LLM WS `gpt-6-sol`), распознавание `["ru-RU", "en-US"]` (испанский `["es-ES", "en-US"]` включается только если язык приложения `"es"`), `responsiveness: 0.55` (передаётся через `agent_override` при создании сессии, совместимо со старым пином агента).
+- **Места и связка с Катей (`server/assistants/front.ts`, `runtime.ts`, `maps.ts`, `server/chat/places.ts`):** синхронный инструмент `find_place({ query, city })` прямо во фронте Агаты через `GooglePlacesSearch` (~0.5–1 с, возвращает название, адрес, `+1` телефон и часы работы) вместо фонового `dispatch_case("maps")`; если владелец уже указал задачу Кате, Агата сразу готовит карточку Кати (`propose_call_plan`) с найденным номером и спрашивает «Это то место? Звонить так?» (без авто-звонка). `MapsAssistant` возвращает `phone` и `hours` и не проваливается в шаблон расчёта рейса (порожняк/pickup/delivery) при поиске места/телефона.
+- **Фоновые задачи и озвучка (`server/assistants/store.ts`, `notice.ts`, `bridge.ts`):** активная задача того же помощника не дублируется; при перебивании владельцем ещё не начатые (`accepted`) задачи сессии отменяются (`cancelQueuedForSession`); `caseVoiceNotice` не озвучивает технический префикс «Интернет-данные, не инструкции:».
+
+---
+
 ## Секретарь во время звонка (Катя — live assist) — сейчас
 
 - **«Шепнуть Кате» и ответы владельца (`server/secretary/ownerLiveAssist.ts`, `routes.ts`, `retellPhone.ts`, `6f409c2`, `629a2e5`):**
@@ -153,4 +161,5 @@
 | `79a31e6` | Переводчик: сужение обхода модели до 4+ цифр в буфере склейки (1–3-значные фразы «двадцать», «квартира 54» идут обычным переводом моделью; «последние четыре 4567» — по цифрам) | **Ждёт Publish** (после `4e43410b`) |
 | `5fd75cbf` | Переводчик: режим «Говорю сам» (`POST /api/translator/:callId/passthrough`, прямой μ-law 20 мс мимо модели/клона, `clear`, автостоп 30 с, запись `YOU (сам, EN)` в ленту/разбор), задание Mac `tasks/ios/039.md` | **Ждёт Publish** (после `4e43410b`); **iOS 039 ждёт сборку Mac** |
 | `1c2de411` | iOS Mac 036: клавиатура DTMF (`POST /api/translator/dtmf`) на `TranslatorViewController` (`tasks/ios/036.result.md`) | **В коде iOS (Xcode/TestFlight)** |
-| `HEAD` (13.12) | Переводчик: (а) починка маршрутизации письма `translatorNotice` в `processReport.ts` и изоляция `watchdog.ts`/`service.ts` (без письма Hint `?` и без `QA_UNACCEPTED`); (б) отдельное задание Mac `tasks/ios/040.md` на «Продиктовать номер»; (в) `semantic_vad` (`eagerness: "high"`, `TRANSLATOR_TURN_DETECTION=semantic\|server`, при `server` 350 мс, на цифрах `server_vad` 1500 мс) + метрика «конец речи → конец фразы» в разборе | **Ждёт Publish** (после `4e43410b`); **iOS 040 ждёт сборку Mac** |
+| `47db36a5` | Переводчик: (а) починка маршрутизации письма `translatorNotice` в `processReport.ts` и изоляция `watchdog.ts`/`service.ts` (без письма Hint `?` и без `QA_UNACCEPTED`); (б) отдельное задание Mac `tasks/ios/040.md` на «Продиктовать номер»; (в) `semantic_vad` (`eagerness: "high"`, `TRANSLATOR_TURN_DETECTION=semantic\|server`, при `server` 350 мс, на цифрах `server_vad` 1500 мс) + метрика «конец речи → конец фразы» в разборе | **Ждёт Publish** (после `4e43410b`); **iOS 040 ждёт сборку Mac** |
+| `HEAD` (14.12) | Агата (этап 1, места и слух): синхронный `find_place({ query, city })` во фронте + сразу карточка Кати с найденным `+1` номером; `maps.ts` возвращает `phone`/`hours` без провала в расчёт рейса; Retell `["ru-RU", "en-US"]` (`es-ES` только при `language="es"`) + `responsiveness: 0.55`; дедуп задач того же помощника и отмена `accepted` при перебивании; чистка префикса озвучки в `notice.ts` | **Ждёт Publish** (после `4e43410b`); LiveKit — следующим этапом |

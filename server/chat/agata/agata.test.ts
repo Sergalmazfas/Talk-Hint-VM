@@ -49,11 +49,12 @@ describe("Agata isolated Retell configuration and paid admission", () => {
     row.evidence = {};
     expect((await runtime.status("owner", "session")).replyId).toBeNull();
   });
-  it("has a distinct agent and callback, Merritt, RU/ES/EN, no numbers, 30s silence and no Retell memory", () => {
+  it("has a distinct agent and callback, Merritt, RU/EN (ES only when app=es), responsiveness 0.55, no numbers, 30s silence and no Retell memory", () => {
     const c = agataConfiguration("https://example.replit.dev");
     expect(c.agent_name).toContain("Агата");
     expect(c.voice_id).toBe("retell-Merritt");
-    expect(c.language).toEqual(["ru-RU","es-ES","en-US"]);
+    expect(c.language).toEqual(["ru-RU","en-US"]);
+    expect(c.responsiveness).toBe(0.55);
     expect(c.response_engine.llm_websocket_url).toContain("/chat-agata-engine/{{agata_ticket}}");
     expect(c.end_call_after_silence_ms).toBe(30000);
     expect(c.contact_memory_config).toEqual({ enable_read: false, enable_update: false });
@@ -91,7 +92,7 @@ describe("Agata isolated Retell configuration and paid admission", () => {
     expect(api.request).toHaveBeenCalledWith("/v3/create-web-call", expect.objectContaining({
       agent_id: "agent_agata", metadata: { talkhint_agata_session: "session" },
       retell_llm_dynamic_variables: { agata_ticket: "private" },
-      agent_override: { agent: { max_call_duration_ms: 60000 } },
+      agent_override: { agent: { max_call_duration_ms: 60000, language: ["ru-RU", "en-US"], responsiveness: 0.55 } },
     }));
     expect(JSON.stringify(api.request.mock.calls)).not.toMatch(/register-phone|from_number|to_number/);
   });

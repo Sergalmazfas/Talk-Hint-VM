@@ -13,6 +13,8 @@ import { TablePython } from "./tablePython";
 import { ConversationDocuments } from "./documents";
 import { ChatService } from "../chat/service";
 import { MapsAssistant } from "./maps";
+import { GooglePlacesSearch } from "../chat/places";
+import { voicePhoneContexts } from "./phoneContext";
 import { MemoryAssistant } from "./memory";
 import { UserMemory } from "../chat/memory/store";
 import { WebAssistant } from "./web";
@@ -249,6 +251,16 @@ export class AssistantsRuntime {
     const latest = history.at(-1);
     const sourceAttachmentIds = latest?.role === "user" && latest.attachmentIds?.length ? latest.attachmentIds : undefined;
     return {
+      findPlace: async (input, signal) => {
+        if (!await this.store.authorized(user, conversation, session)) throw Error("ASSISTANTS_OWNER_ONLY");
+        const phone = voicePhoneContexts.get(user, conversation, session);
+        const context = input.city ? undefined : phone;
+        return new GooglePlacesSearch().search(
+          { query: input.query, ...(input.city ? { city: input.city } : {}), highwayOnly: false },
+          context,
+          signal,
+        );
+      },
       dispatch: async (assistant?: "tables" | "documents" | "maps" | "memory" | "web") => ({
         caseId: await this.dispatch(user, conversation, session, request, {
           context: () => frontConversation(history), thinking: () => {},

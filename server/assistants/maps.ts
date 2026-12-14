@@ -87,8 +87,17 @@ For trip math query=null. Unknown values null.`,
       if (!input.city && !context?.location) return { text: "В каком городе искать? Без разрешённого местоположения город не угадываю.", question: true };
       const places: any = await new GooglePlacesSearch(metered).search({ query: input.query,
         ...(input.city ? { city: input.city } : {}), highwayOnly: false }, context, signal);
-      const lines = places.places.map((p: any) => `${p.name ?? "Без имени"} — ${p.address ?? "Адрес не установлен"}; рейтинг ${p.rating ?? "неизвестен"}; ${p.mapsUrl ?? "ссылка не предоставлена"}`);
+      const lines = places.places.map((p: any) => {
+        const phonePart = p.phone ? `; тел. ${p.phone}` : "; тел. не указан";
+        const hoursPart = Array.isArray(p.hours) && p.hours.length ? `; часы: ${p.hours.join("; ")}` : "";
+        return `${p.name ?? "Без имени"} — ${p.address ?? "Адрес не установлен"}${phonePart}${hoursPart}; рейтинг ${p.rating ?? "неизвестен"}; ${p.mapsUrl ?? "ссылка не предоставлена"}`;
+      });
       return { text: `Поиск мест, источник Google Maps, ${places.searchedAt}:\n${lines.join("\n") || "Мест не найдено."}\nЦены/наличие/заезд трака не подтверждены.`, question: !lines.length };
+    }
+    // Never fall into the freight deadhead/pickup/delivery template when the owner asked for a place or phone number.
+    const looksLikeFreightMath = /(?:порожняк|deadhead|pickup|delivery|ставк[аиу]|rate\b|\$|usd|мил[ьия]|за\s+милю)/i.test(source);
+    if (!looksLikeFreightMath) {
+      return { text: "Уточни название места или компании и город, в котором искать.", question: true };
     }
     if ((!input.origin && (!input.usePhone || !context?.location)) || !input.pickup || !input.delivery || !input.rateText)
       return { text: `Для расчёта нужны: ${[

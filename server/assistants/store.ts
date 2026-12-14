@@ -44,6 +44,15 @@ export class AssistantStore {
     [user, conversation, session])).rows[0];
     return !!row && isChatVoiceOwner(row.email);
   }
+  async cancelQueuedForSession(user: string, conversation: string, session: string): Promise<number> {
+    const r = await this.pool.query(`UPDATE chat_messages SET lease_until=NULL,updated_at=now(),
+      usage=jsonb_set(usage,'{assistantCase,state}','"cancelled"')
+      WHERE user_id=$1 AND conversation_id=$2
+      AND usage->'assistantCase'->>'session'=$3
+      AND usage->'assistantCase'->>'state'='accepted' RETURNING id`,
+    [user, conversation, session]);
+    return r.rowCount ?? 0;
+  }
   async assign(task: CaseRecord, assistant: NonNullable<CaseRecord["assistant"]>) {
     const r = await this.pool.query(`UPDATE chat_messages SET
       usage=jsonb_set(usage,'{assistantCase,assistant}',to_jsonb($4::text))
@@ -112,6 +121,16 @@ export class AssistantStore {
       [user, conversation, `assistant-case:${request}`, request])).rows[0];
       if (old) {
         return decode(old);
+      }
+      // Deduplicate: while a background task for the same assistant is already active
+      // in this conversation, reuse it instead of spawning duplicate parallel cases.
+      if (directAssistant) {
+        const sameAssistantActive = (await db.query(`SELECT * FROM chat_messages WHERE user_id=$1 AND conversation_id=$2
+          AND usage->'assistantCase'->>'state' IN ('accepted','running','waiting_jobs')
+          AND usage->'assistantCase'->>'assistant'=$3
+          ORDER BY sequence DESC LIMIT 1`,
+        [user, conversation, directAssistant])).rows[0];
+        if (sameAssistantActive) return decode(sameAssistantActive);
       }
       // One attachment -> one active case (prevent duplicate parallel cases for the same file).
       if (attIds.length) {

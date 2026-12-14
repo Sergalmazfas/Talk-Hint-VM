@@ -6,6 +6,10 @@ export const AGATA_RATE_MICRO_PER_MINUTE = 100_000; // reserve, NOT an invoice; 
 export const AGATA_MAX_SECONDS = 300;
 export const AGATA_MODEL_HEADROOM_MICRO = 400_000;
 export const AGATA_CALL_FEE_RESERVE_MICRO = 30_000;
+export const AGATA_RESPONSIVENESS = 0.55;
+export function agataRecognitionLanguages(appLanguage?: string): string[] {
+  return appLanguage === "es" ? ["es-ES", "en-US"] : ["ru-RU", "en-US"];
+}
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 export const sessionInput = z.object({ clientRequestId: z.string().uuid(), language: z.enum(["ru", "es", "en"]),
   context: z.unknown().optional(), cardConfirmationVersion: z.literal(1).optional() }).strict();
@@ -18,8 +22,8 @@ export function agataConfiguration(origin: string) {
   if (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin)) throw Error("AGATA_ORIGIN_INVALID");
   return { agent_name: `Агата · TalkHint · ${digest(origin).slice(0, 10)}`,
     response_engine: { type: "custom-llm", llm_websocket_url: origin.replace(/^https:/, "wss:") + "/chat-agata-engine/{{agata_ticket}}" },
-    voice_id: "retell-Merritt", language: ["ru-RU", "es-ES", "en-US"],
-    responsiveness: 1, interruption_sensitivity: 0.85, enable_backchannel: false,
+    voice_id: "retell-Merritt", language: ["ru-RU", "en-US"],
+    responsiveness: AGATA_RESPONSIVENESS, interruption_sensitivity: 0.85, enable_backchannel: false,
     post_call_analysis_model: null, post_call_analysis_data: [],
     end_call_after_silence_ms: 30_000, max_call_duration_ms: AGATA_MAX_SECONDS * 1000,
     data_storage_setting: "basic_attributes_only", webhook_events: [], fallback_voice_ids: [],
@@ -28,10 +32,14 @@ export function agataConfiguration(origin: string) {
 export function sameAgent(agent: any, wanted: ReturnType<typeof agataConfiguration>) {
   const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) :
     value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
-  return Object.entries(wanted).every(([k, v]) => JSON.stringify(canonical(
-    k === "post_call_analysis_model" ? agent?.[k] ?? null :
-      k === "post_call_analysis_data" ? agent?.[k] ?? [] : agent?.[k]
-  )) === JSON.stringify(canonical(v))) &&
+  const legacyLanguages = JSON.stringify(["ru-RU", "es-ES", "en-US"]);
+  return Object.entries(wanted).every(([k, v]) => {
+    const actual = k === "post_call_analysis_model" ? agent?.[k] ?? null :
+      k === "post_call_analysis_data" ? agent?.[k] ?? [] : agent?.[k];
+    if (k === "language" && JSON.stringify(canonical(actual)) === legacyLanguages) return true;
+    if (k === "responsiveness" && actual === 1) return true;
+    return JSON.stringify(canonical(actual)) === JSON.stringify(canonical(v));
+  }) &&
     (agent.pre_session_tools?.length ?? 0) === 0 && (agent.post_session_tools?.length ?? 0) === 0;
 }
 const normalize = (text: string) => text.toLowerCase().replace(/[^\w\u00C0-\u024F\u0400-\u04FF]+/g, " ").trim();

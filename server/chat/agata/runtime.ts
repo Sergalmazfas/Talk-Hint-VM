@@ -39,7 +39,7 @@ export class AgataRuntime {
     if (input.context) await this.store.evidence(session.id, { context: input.context });
     try {
       await this.store.evidence(session.id, { providerAttempted: true });
-      const call = await this.provider.create(agent, session);
+      const call = await this.provider.create(agent, { ...session, language: input.language });
       if (!/^call_[A-Za-z0-9_-]+$/.test(call.call_id ?? "") || typeof call.access_token !== "string" ||
         !Array.isArray(call.ice_servers) || (call.agent_id && call.agent_id !== agent))
         throw new ChatError("AGATA_PROVIDER_RESPONSE_INVALID", 502);
