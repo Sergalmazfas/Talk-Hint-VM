@@ -187,6 +187,19 @@ REQUIRED_TESTS = {
         "testGuestStatusStringsAreExactInRussianAndEnglish",
         "testAllFiveLocalesHaveIdenticalKeys",
     ),
+    # 039: «Говорю сам» push-to-talk → POST /api/translator/<callSid>/passthrough.
+    "TranslatorSpeakSelfTests": (
+        "testSpeakSelfButtonExistsWithIdleTitle",
+        "testPressHighlightsAndReleaseClearsWithOnThenOffRequests",
+        "testTouchUpOutsideAndCancelAlsoRelease",
+        "testServerAutoStopClearsHighlightWithoutRequest",
+        "testServerErrorClearsHighlightWithoutEndingCall",
+        "testTeardownWhileActiveSendsOff",
+        "testMissingCallSidOrSenderDisablesButton",
+        "testPassthroughRequestPostsOnFlagToCallPathWithBearer",
+        "testPassthroughRequestNon2xxThrows",
+        "testSpeakSelfStringsInAllFiveLocales",
+    ),
     # 038: Katya live call — immediate screen, return strip, «Вы и Катя», whispers.
     "SecretaryKatyaLiveCallTests": (
         "testCallOpensKatyaLiveScreenImmediately",

@@ -23,6 +23,17 @@ final class TranslatorViewController: UIViewController {
     private let dtmfSend: DtmfSend?
     /// Serialises key presses so tones reach the guest in the tapped order.
     private var dtmfChain: Task<Void, Never>?
+    /// 039: «Говорю сам» — `POST /api/translator/<callSid>/passthrough`.
+    typealias PassthroughSend = (_ on: Bool, _ callSid: String) async throws -> Void
+    private let passthroughSend: PassthroughSend?
+    private let speakSelfButton = UIButton(type: .custom)
+    private let speakSelfDot = UIView()
+    /// True while the owner holds «Говорю сам» and live voice goes to the guest.
+    private(set) var isSpeakingSelf = false
+    /// Serialises on/off requests so `off` never overtakes its `on`.
+    private var passthroughChain: Task<Void, Never>?
+    /// Bumped on every press so a late `on` failure can't clear a newer press.
+    private var speakSelfGeneration = 0
     private var currentGuest: Card?
     private var currentOwner: Card?
 
@@ -38,11 +49,13 @@ final class TranslatorViewController: UIViewController {
     }
 
     init(callerName: String, callSid: String? = nil,
-         isCallConnected: @escaping () -> Bool = { false }, dtmfSend: DtmfSend? = nil) {
+         isCallConnected: @escaping () -> Bool = { false }, dtmfSend: DtmfSend? = nil,
+         passthroughSend: PassthroughSend? = nil) {
         self.callerName = callerName
         self.callSid = callSid
         self.isCallConnected = isCallConnected
         self.dtmfSend = dtmfSend
+        self.passthroughSend = passthroughSend
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -66,6 +79,20 @@ final class TranslatorViewController: UIViewController {
         stream.stop()
         dtmfChain?.cancel()
         dtmfChain = nil
+        if isSpeakingSelf {
+            // Fire-and-forget: the screen is going away, the server must not
+            // keep forwarding live voice until its 30 s auto-stop.
+            setSpeakSelfActive(false)
+            speakSelfGeneration += 1
+            if let callSid, !callSid.isEmpty, let send = passthroughSend {
+                let previous = passthroughChain
+                Task { @MainActor in
+                    await previous?.value
+                    try? await send(false, callSid)
+                }
+            }
+        }
+        passthroughChain = nil
         if let presenter = presentingViewController {
             // Dismiss the whole call stack, including an open keypad sheet.
             presenter.dismiss(animated: true)
@@ -103,6 +130,106 @@ final class TranslatorViewController: UIViewController {
         }
     }
 
+    // MARK: - 039 «Говорю сам»
+
+    /// `.touchDown`: start live voice. Returns false when the call can't do it.
+    @discardableResult
+    func beginSpeakSelf() -> Bool {
+        guard !isSpeakingSelf, let callSid, !callSid.isEmpty, let send = passthroughSend else { return false }
+        speakSelfGeneration += 1
+        let generation = speakSelfGeneration
+        setSpeakSelfActive(true)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        enqueuePassthrough { [weak self] in
+            do {
+                try await send(true, callSid)
+            } catch {
+                print("[Translator] passthrough on failed: \(error.localizedDescription)")
+                guard let self, self.speakSelfGeneration == generation, self.isSpeakingSelf else { return }
+                self.setSpeakSelfActive(false)
+            }
+        }
+        return true
+    }
+
+    /// `.touchUpInside` / `.touchUpOutside` / `.touchCancel`: back to translation.
+    func endSpeakSelf() {
+        guard isSpeakingSelf else { return }
+        speakSelfGeneration += 1
+        setSpeakSelfActive(false)
+        guard let callSid, !callSid.isEmpty, let send = passthroughSend else { return }
+        enqueuePassthrough {
+            do {
+                try await send(false, callSid)
+            } catch {
+                print("[Translator] passthrough off failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func enqueuePassthrough(_ work: @escaping @MainActor () async -> Void) {
+        let previous = passthroughChain
+        passthroughChain = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+    }
+
+    private func setSpeakSelfActive(_ active: Bool) {
+        isSpeakingSelf = active
+        let key = active ? "translator.speak_self_active" : "translator.speak_self"
+        speakSelfButton.setTitle(NSLocalizedString(key, comment: ""), for: .normal)
+        speakSelfButton.accessibilityValue = active ? NSLocalizedString("translator.speak_self_active", comment: "") : nil
+        speakSelfButton.backgroundColor = active ? .systemRed : Theme.fill
+        speakSelfButton.tintColor = active ? .white : Theme.ink
+        speakSelfButton.setTitleColor(active ? .white : Theme.ink, for: .normal)
+        speakSelfButton.layer.borderWidth = active ? 0 : 1
+        speakSelfDot.isHidden = !active
+        speakSelfDot.layer.removeAllAnimations()
+        if active {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.25
+            pulse.duration = 0.6
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            speakSelfDot.layer.add(pulse, forKey: "pulse")
+        }
+    }
+
+    private func speakSelfControl() -> UIView {
+        speakSelfButton.accessibilityIdentifier = "button-translator-speak-self"
+        speakSelfButton.setImage(UIImage(systemName: "mic.fill"), for: .normal)
+        speakSelfButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        speakSelfButton.layer.cornerRadius = 26
+        speakSelfButton.layer.borderColor = Theme.line.cgColor
+        speakSelfButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -6, bottom: 0, right: 6)
+        speakSelfButton.translatesAutoresizingMaskIntoConstraints = false
+        speakSelfButton.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        speakSelfButton.addTarget(self, action: #selector(speakSelfDown), for: .touchDown)
+        speakSelfButton.addTarget(self, action: #selector(speakSelfUp),
+                                  for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        speakSelfDot.backgroundColor = .white
+        speakSelfDot.layer.cornerRadius = 5
+        speakSelfDot.isUserInteractionEnabled = false
+        speakSelfDot.translatesAutoresizingMaskIntoConstraints = false
+        speakSelfDot.accessibilityIdentifier = "indicator-translator-speak-self-live"
+        speakSelfButton.addSubview(speakSelfDot)
+        NSLayoutConstraint.activate([
+            speakSelfDot.widthAnchor.constraint(equalToConstant: 10),
+            speakSelfDot.heightAnchor.constraint(equalToConstant: 10),
+            speakSelfDot.centerYAnchor.constraint(equalTo: speakSelfButton.centerYAnchor),
+            speakSelfDot.leadingAnchor.constraint(equalTo: speakSelfButton.leadingAnchor, constant: 20),
+        ])
+        setSpeakSelfActive(false)
+        speakSelfButton.isEnabled = passthroughSend != nil && !(callSid ?? "").isEmpty
+        speakSelfButton.alpha = speakSelfButton.isEnabled ? 1 : 0.5
+        return speakSelfButton
+    }
+
+    @objc private func speakSelfDown() { beginSpeakSelf() }
+    @objc private func speakSelfUp() { endSpeakSelf() }
+
     func refreshMuteButton() {
         let muted = CallManager.shared.isMuted
         muteButton.setImage(UIImage(systemName: muted ? "mic.slash.fill" : "mic.fill"), for: .normal)
@@ -135,7 +262,11 @@ final class TranslatorViewController: UIViewController {
         scrollView.alwaysBounceVertical = true
         scrollView.accessibilityIdentifier = "scroll-translator-feed"
 
-        let controls = controlsRow()
+        // 039: «Говорю сам» pill sits right above the call controls, in thumb reach.
+        let controls = UIStackView(arrangedSubviews: [speakSelfControl(), controlsRow()])
+        controls.axis = .vertical
+        controls.spacing = 12
+        controls.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(header)
         view.addSubview(scrollView)
         view.addSubview(controls)
@@ -298,6 +429,13 @@ extension TranslatorViewController: TranslatorPhoneFeedStreamDelegate {
             guard let text = Self.guestStatusText(status) else { return }
             guestStatus = status
             statusLabel.text = text
+        case let .passthroughState(on, _):
+            // 039: the server's 30 s auto-stop (or any server-side off) ends
+            // live voice; the UI must not stay "on air". No request is sent.
+            if !on, isSpeakingSelf {
+                speakSelfGeneration += 1
+                setSpeakSelfActive(false)
+            }
         case let .error(message, fatal):
             statusLabel.text = message
             if fatal { stream.stop() }

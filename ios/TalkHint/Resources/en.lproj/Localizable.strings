@@ -732,6 +732,8 @@
 "translator.error.sign_in" = "Please sign in to use Translator.";
 "translator.error.connection" = "Translator connection was lost. Tap Start to try again.";
 "translator.turn" = "Russian ↔ English";
+"translator.speak_self" = "Speak Myself";
+"translator.speak_self_active" = "Live Voice";
 "mode.universal" = "Universal Assistant";
 "mode.massage" = "Massage Salon Assistant";
 "mode.dispatcher" = "Dispatcher Assistant";

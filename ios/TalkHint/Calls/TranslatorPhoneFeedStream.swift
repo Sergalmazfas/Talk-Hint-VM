@@ -10,6 +10,8 @@ enum TranslatorPhoneFeedEvent: Equatable {
     /// 037: guest-leg call progress (`dialing`, `ringing`, `answered`, `busy`,
     /// `no_answer`, `ended`) plus the raw Twilio status when provided.
     case guestStatus(status: String, rawStatus: String?)
+    /// 039: «Говорю сам» live-voice state; `autoStopped` after the 30 s server cap.
+    case passthroughState(on: Bool, autoStopped: Bool)
     case error(String, fatal: Bool)
 }
 
@@ -83,6 +85,9 @@ final class TranslatorPhoneFeedStream: NSObject, URLSessionWebSocketDelegate {
             guard let status = object["status"] as? String, !status.isEmpty else { return nil }
             let raw = (object["rawStatus"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return .guestStatus(status: status, rawStatus: raw)
+        case "passthrough_state":
+            guard let on = object["on"] as? Bool else { return nil }
+            return .passthroughState(on: on, autoStopped: (object["autoStopped"] as? Bool) ?? false)
         case "translator_error", "error":
             return .error((object["message"] as? String) ?? NSLocalizedString("translator.error.connection", comment: ""),
                           fatal: (object["fatal"] as? Bool) ?? true)

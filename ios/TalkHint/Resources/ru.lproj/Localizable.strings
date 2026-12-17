@@ -732,6 +732,8 @@
 "translator.error.sign_in" = "Войдите в аккаунт, чтобы пользоваться переводчиком.";
 "translator.error.connection" = "Связь с переводчиком потеряна. Нажмите «Начать», чтобы повторить.";
 "translator.turn" = "Русский ↔ английский";
+"translator.speak_self" = "Говорю сам";
+"translator.speak_self_active" = "Живой голос";
 "mode.universal" = "Универсальный ассистент";
 "mode.massage" = "Ассистент массажного салона";
 "mode.dispatcher" = "Ассистент-диспетчер";

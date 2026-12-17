@@ -732,6 +732,8 @@
 "translator.error.sign_in" = "Inicie sesión para usar el Traductor.";
 "translator.error.connection" = "Se perdió la conexión del traductor. Pulse Iniciar para reintentar.";
 "translator.turn" = "Ruso ↔ inglés";
+"translator.speak_self" = "Hablar yo";
+"translator.speak_self_active" = "Voz en vivo";
 "mode.universal" = "Asistente universal";
 "mode.massage" = "Asistente de salón de masajes";
 "mode.dispatcher" = "Asistente de recepción";

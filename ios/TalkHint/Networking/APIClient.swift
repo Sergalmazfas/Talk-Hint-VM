@@ -302,6 +302,15 @@ final class APIClient {
                               timeout: 10)
     }
 
+    /// 039: «Говорю сам» push-to-talk. While `on` is true the server forwards the
+    /// owner's live voice straight to the guest (no model, no clone); `false`
+    /// returns the call to normal translation. Non-2xx throws `APIError.http`.
+    func setTranslatorPassthrough(on: Bool, callSid: String) async throws {
+        guard !callSid.isEmpty, !callSid.contains("/") else { throw APIError.decoding }
+        _ = try await request("/api/translator/\(callSid)/passthrough", method: "POST", json: ["on": on],
+                              authenticated: true, timeout: 10)
+    }
+
     /// Fetches a Twilio Voice access token (identity user-{userId},
     /// outgoingApplicationSid = TWILIO_TWIML_APP_SID) used for the outbound
     /// connect() into the conference.

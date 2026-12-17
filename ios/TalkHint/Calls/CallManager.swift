@@ -376,6 +376,9 @@ final class CallManager: NSObject {
                 },
                 dtmfSend: { digits, callSid in
                     try await APIClient.shared.sendTranslatorDtmf(digits: digits, callSid: callSid)
+                },
+                passthroughSend: { on, callSid in
+                    try await APIClient.shared.setTranslatorPassthrough(on: on, callSid: callSid)
                 })
             translatorScreen = screen
             top.present(screen, animated: true)

@@ -732,6 +732,8 @@
 "translator.error.sign_in" = "Аудармашыны пайдалану үшін кіріңіз.";
 "translator.error.connection" = "Аудармашымен байланыс үзілді. Қайталау үшін «Бастау» түймесін басыңыз.";
 "translator.turn" = "Орысша ↔ ағылшынша";
+"translator.speak_self" = "Өзім айтамын";
+"translator.speak_self_active" = "Тірі дауыс";
 "mode.universal" = "Әмбебап ассистент";
 "mode.massage" = "Массаж салонының ассистенті";
 "mode.dispatcher" = "Диспетчер ассистенті";

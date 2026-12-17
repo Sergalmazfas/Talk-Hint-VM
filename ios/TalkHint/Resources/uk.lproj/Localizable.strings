@@ -732,6 +732,8 @@
 "translator.error.sign_in" = "Увійдіть, щоб користуватися Перекладачем.";
 "translator.error.connection" = "Зв’язок із перекладачем втрачено. Натисніть «Почати», щоб повторити.";
 "translator.turn" = "Російська ↔ англійська";
+"translator.speak_self" = "Говорю сам";
+"translator.speak_self_active" = "Живий голос";
 "mode.universal" = "Універсальний асистент";
 "mode.massage" = "Асистент масажного салону";
 "mode.dispatcher" = "Асистент-диспетчер";
