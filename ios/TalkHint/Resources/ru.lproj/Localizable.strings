@@ -734,6 +734,11 @@
 "translator.turn" = "Русский ↔ английский";
 "translator.speak_self" = "Говорю сам";
 "translator.speak_self_active" = "Живой голос";
+"translator.speak_digits" = "Продиктовать номер";
+"translator.speak_digits.tones" = "Отправлять тонами";
+"translator.speak_digits.delete" = "Удалить цифру";
+"translator.speak_digits.error" = "Не удалось продиктовать номер. Попробуйте ещё раз.";
+"translator.speak_digits.no_clone" = "Клон голоса не настроен. Номер не продиктован.";
 "mode.universal" = "Универсальный ассистент";
 "mode.massage" = "Ассистент массажного салона";
 "mode.dispatcher" = "Ассистент-диспетчер";

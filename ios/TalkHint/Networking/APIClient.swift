@@ -311,6 +311,17 @@ final class APIClient {
                               authenticated: true, timeout: 10)
     }
 
+    /// 040: «Продиктовать номер» — the server speaks `digits` to the guest with
+    /// the owner's voice clone, digit by digit in groups. The reply then shows
+    /// up in the call feed over the existing WS. Non-2xx throws `APIError.http`
+    /// (400 `invalid_digits`, 404 `call_not_found`, 409 `guest_not_connected` /
+    /// `clone_not_configured`).
+    func speakTranslatorDigits(digits: String, callSid: String) async throws {
+        guard !callSid.isEmpty, !callSid.contains("/") else { throw APIError.decoding }
+        _ = try await request("/api/translator/\(callSid)/speak-digits", method: "POST", json: ["digits": digits],
+                              authenticated: true, timeout: 20)
+    }
+
     /// Fetches a Twilio Voice access token (identity user-{userId},
     /// outgoingApplicationSid = TWILIO_TWIML_APP_SID) used for the outbound
     /// connect() into the conference.

@@ -34,6 +34,9 @@ final class TranslatorViewController: UIViewController {
     private var passthroughChain: Task<Void, Never>?
     /// Bumped on every press so a late `on` failure can't clear a newer press.
     private var speakSelfGeneration = 0
+    /// 040: «Продиктовать номер» — `POST /api/translator/<callSid>/speak-digits`.
+    typealias SpeakDigitsSend = (_ digits: String, _ callSid: String) async throws -> Void
+    private let speakDigitsSend: SpeakDigitsSend?
     private var currentGuest: Card?
     private var currentOwner: Card?
 
@@ -50,12 +53,13 @@ final class TranslatorViewController: UIViewController {
 
     init(callerName: String, callSid: String? = nil,
          isCallConnected: @escaping () -> Bool = { false }, dtmfSend: DtmfSend? = nil,
-         passthroughSend: PassthroughSend? = nil) {
+         passthroughSend: PassthroughSend? = nil, speakDigitsSend: SpeakDigitsSend? = nil) {
         self.callerName = callerName
         self.callSid = callSid
         self.isCallConnected = isCallConnected
         self.dtmfSend = dtmfSend
         self.passthroughSend = passthroughSend
+        self.speakDigitsSend = speakDigitsSend
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .fullScreen
     }
@@ -128,6 +132,41 @@ final class TranslatorViewController: UIViewController {
         } else {
             statusLabel.text = text
         }
+    }
+
+    // MARK: - 040 «Продиктовать номер»
+
+    /// 1–20 characters of `[0-9*#]` (the server contract).
+    static func isValidSpokenDigits(_ digits: String) -> Bool {
+        (1...InCallKeypadViewController.maxSpeakDigits).contains(digits.count) &&
+            digits.allSatisfy { "0123456789*#".contains($0) }
+    }
+
+    /// Keypad «Speak Number»: nil on 2xx, otherwise the localized error text.
+    /// Errors never close the keypad or the call.
+    func speakDigits(_ digits: String) async -> String? {
+        guard let callSid, !callSid.isEmpty, let speakDigitsSend, isCallConnected(),
+              Self.isValidSpokenDigits(digits) else {
+            return NSLocalizedString("incall.keypad.unavailable", comment: "")
+        }
+        do {
+            try await speakDigitsSend(digits, callSid)
+            return nil
+        } catch {
+            print("[Translator] speak-digits failed: \(error.localizedDescription)")
+            return Self.speakDigitsErrorText(error)
+        }
+    }
+
+    static func speakDigitsErrorText(_ error: Error) -> String {
+        if case APIError.http(409, let code) = error, code == "clone_not_configured" {
+            return NSLocalizedString("translator.speak_digits.no_clone", comment: "")
+        }
+        if case APIError.http(let status, let code) = error,
+           status == 404 || (status == 409 && code == "guest_not_connected") {
+            return NSLocalizedString("incall.keypad.unavailable", comment: "")
+        }
+        return NSLocalizedString("translator.speak_digits.error", comment: "")
     }
 
     // MARK: - 039 «Говорю сам»
@@ -344,9 +383,13 @@ final class TranslatorViewController: UIViewController {
     @objc private func endTapped() { CallManager.shared.endCall() }
     @objc private func keypadTapped() {
         guard presentedViewController == nil else { return }
+        let speak: InCallKeypadViewController.SpeakDigits? = speakDigitsSend == nil ? nil : { [weak self] digits in
+            guard let self else { return NSLocalizedString("incall.keypad.unavailable", comment: "") }
+            return await self.speakDigits(digits)
+        }
         present(InCallKeypadViewController(sendDigits: { [weak self] digits in
             self?.sendKeypadDigits(digits) ?? false
-        }), animated: true)
+        }, speakDigits: speak), animated: true)
     }
 
     /// Localized status line for a server `guest_status`; nil for unknown values.

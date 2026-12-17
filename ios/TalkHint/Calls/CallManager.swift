@@ -379,6 +379,9 @@ final class CallManager: NSObject {
                 },
                 passthroughSend: { on, callSid in
                     try await APIClient.shared.setTranslatorPassthrough(on: on, callSid: callSid)
+                },
+                speakDigitsSend: { digits, callSid in
+                    try await APIClient.shared.speakTranslatorDigits(digits: digits, callSid: callSid)
                 })
             translatorScreen = screen
             top.present(screen, animated: true)

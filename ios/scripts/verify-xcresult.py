@@ -200,6 +200,18 @@ REQUIRED_TESTS = {
         "testPassthroughRequestNon2xxThrows",
         "testSpeakSelfStringsInAllFiveLocales",
     ),
+    # 040: «Продиктовать номер» → POST /api/translator/<callSid>/speak-digits.
+    "TranslatorSpeakDigitsTests": (
+        "testKeypadFromTranslatorHasSpeakDigitsButton",
+        "testKeypadWithoutSpeakSenderHasNoSpeakButton",
+        "testTypedDigitsAreSpokenWithoutDtmfAndFieldClearsOn200",
+        "testDictationIsCappedAtTwentyDigits",
+        "testServerErrorIsShownKeepsDigitsAndKeypad",
+        "testUnavailableCallOrInvalidDigitsAreNotSent",
+        "testSpeakDigitsRequestPostsDigitsToCallPathWithBearer",
+        "testSpeakDigitsRequestNon2xxThrows",
+        "testSpeakDigitsStringsInAllFiveLocales",
+    ),
     # 038: Katya live call — immediate screen, return strip, «Вы и Катя», whispers.
     "SecretaryKatyaLiveCallTests": (
         "testCallOpensKatyaLiveScreenImmediately",

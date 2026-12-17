@@ -734,6 +734,11 @@
 "translator.turn" = "Орысша ↔ ағылшынша";
 "translator.speak_self" = "Өзім айтамын";
 "translator.speak_self_active" = "Тірі дауыс";
+"translator.speak_digits" = "Нөмірді дауыстап айту";
+"translator.speak_digits.tones" = "Тонмен жіберу";
+"translator.speak_digits.delete" = "Цифрды өшіру";
+"translator.speak_digits.error" = "Нөмірді айту мүмкін болмады. Қайталап көріңіз.";
+"translator.speak_digits.no_clone" = "Дауыс клоны бапталмаған. Нөмір айтылмады.";
 "mode.universal" = "Әмбебап ассистент";
 "mode.massage" = "Массаж салонының ассистенті";
 "mode.dispatcher" = "Диспетчер ассистенті";

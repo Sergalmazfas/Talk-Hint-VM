@@ -734,6 +734,11 @@
 "translator.turn" = "Russian ↔ English";
 "translator.speak_self" = "Speak Myself";
 "translator.speak_self_active" = "Live Voice";
+"translator.speak_digits" = "Speak Number";
+"translator.speak_digits.tones" = "Send as tones";
+"translator.speak_digits.delete" = "Delete digit";
+"translator.speak_digits.error" = "Couldn't speak the number. Try again.";
+"translator.speak_digits.no_clone" = "Voice clone isn't set up. The number was not spoken.";
 "mode.universal" = "Universal Assistant";
 "mode.massage" = "Massage Salon Assistant";
 "mode.dispatcher" = "Dispatcher Assistant";
