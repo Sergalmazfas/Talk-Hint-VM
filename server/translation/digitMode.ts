@@ -99,15 +99,39 @@ function isNumberToken(tok: string): boolean {
   );
 }
 
+export const MAX_SPOKEN_DIGITS_FOR_BYPASS = 20;
+
+const PROMPT_HALLUCINATION_SEQUENCES = [
+  /ноль[\s,]+один[\s,]+два[\s,]+три[\s,]+четыре/i,
+  /один[\s,]+два[\s,]+три[\s,]+четыре[\s,]+пять/i,
+  /десять[\s,]+двадцать[\s,]+тридцать[\s,]+сорок/i,
+  /сто[\s,]+двести[\s,]+триста[\s,]+четыреста/i,
+  /часто\s+диктуют\s+номера\s+телефонов/i,
+];
+
+/**
+ * Detects classic Whisper / gpt-4o-transcribe prompt-echo hallucinations
+ * (e.g. "Ноль, один, два, три, четыре, пять... девятьсот") or absurdly long
+ * digit strings (>20 digits) that cannot be a real phone/account dictation.
+ */
+export function isLikelyTranscriptionPromptHallucination(text: string): boolean {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  if (PROMPT_HALLUCINATION_SEQUENCES.some((re) => re.test(raw))) return true;
+  return false;
+}
+
 /**
  * Returns true if the utterance is predominantly numbers / phone-number dictation
  * (either Arabic digits or Russian/English spoken numerals).
- * Explicitly ignores money amounts ("Двести долларов", "$200"), times ("в 5:30"), and dates.
+ * Explicitly ignores money amounts ("Двести долларов", "$200"), times ("в 5:30"),
+ * dates, prompt-echo counting hallucinations, and absurdly long digit sequences (>20 digits).
  */
 export function isNumericUtterance(text: string): boolean {
   const raw = String(text || "").trim();
   if (!raw) return false;
   if (MONEY_OR_TIME_WORDS_RE.test(raw) || looksLikeTimeOrDate(raw)) return false;
+  if (isLikelyTranscriptionPromptHallucination(raw)) return false;
 
   const tokens = tokenize(raw);
   if (!tokens.length) return false;
@@ -122,7 +146,11 @@ export function isNumericUtterance(text: string): boolean {
   }
   if (numTokens === 0) return false;
   // Purely numeric or number + at most 1 ASR slip (e.g. "Дверь 54" -> 1 slip + 1 number)
-  return nonFillerOther === 0 || (numTokens >= 1 && nonFillerOther <= 1 && tokens.length <= 3 && /\d{2,}/.test(raw));
+  const looksNumeric = nonFillerOther === 0 || (numTokens >= 1 && nonFillerOther <= 1 && tokens.length <= 3 && /\d{2,}/.test(raw));
+  if (!looksNumeric) return false;
+  const extracted = extractDigitsFromSpokenText(raw);
+  if (!extracted || extracted.length > MAX_SPOKEN_DIGITS_FOR_BYPASS) return false;
+  return true;
 }
 
 /**

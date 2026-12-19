@@ -44,10 +44,12 @@ export interface RealtimeTranslationConfig {
   manualTurn?: boolean;
   /** Turn detection strategy for normal (non-digit) speech. */
   turnDetectionMode?: "semantic" | "server";
-  /** Eagerness for semantic_vad (defaults to "high"). */
+  /** Eagerness for semantic_vad (defaults to "medium"). */
   semanticEagerness?: "low" | "medium" | "high" | "auto";
   /** Silence duration (ms) when turnDetectionMode is "server". */
   serverVadSilenceMs?: number;
+  /** OpenAI Realtime input audio noise reduction profile ("near_field", "far_field", or "none"). */
+  noiseReduction?: "near_field" | "far_field" | "none";
   /** Opt-in provider-side output bound, used by meeting spend reservations. */
   maxOutputTokens?: number;
   /** Optional model for isolated benchmark sessions; normal sessions use the provider default. */
@@ -156,7 +158,7 @@ export type TranslationEvent =
       ts: number;
       itemId?: string;
       responseId?: string;
-      reason: "audio_too_short" | "transcript_empty";
+      reason: "audio_too_short" | "transcript_empty" | "silence_only";
       audioMs?: number;
     }
   | { type: "error"; message: string; fatal: boolean }

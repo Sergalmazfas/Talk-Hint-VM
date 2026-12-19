@@ -875,3 +875,7 @@ Render-hook реализован, полного замера телефона �
 карточки и предложения запрещены, правило записано в replit.md.
 Это изменение реестра: фактическая панель пока содержит39 открытых,
 архивирование/закрытие произвольных карточек доступными действиями не выполнено.
+
+### 2026-12-18 — Переводчик: срочный фикс галлюцинаций цифр и речи на тишине
+
+По production-звонкам `3dff064f` и `f8d3490e` подтверждены две причины: (1) `gpt-4o-transcribe` сгаллюцинировал собственный `RU_PHONE_TRANSCRIPTION_PROMPT` («Ноль, один, два… девятьсот»), после чего `digit-direct` зачитал гостю 52 цифры; (2) без `noise_reduction` и energy-gate `gpt-realtime` на тишине/шуме линии (0 чанков с RMS ≥ 300) сгенерировал «Одну минуту, я просто найду нужные документы». Убран `RU_PHONE_TRANSCRIPTION_PROMPT` из `twilioBridge.ts`, добавлена защита `isLikelyTranscriptionPromptHallucination` + лимит 20 цифр, включены `noise_reduction` (`near_field`/`far_field`), `server_vad.threshold=0.6`, `semanticEagerness="medium"` и отмена `silence_only` (`response.cancel`). Ждёт Publish владельца.

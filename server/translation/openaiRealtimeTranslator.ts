@@ -216,7 +216,10 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   private currentVadSilenceMs = DEFAULT_VAD_SILENCE_MS;
   private digitModeActive = false;
   private lastActiveSpeechTs?: number;
+  private lastAnyActiveSpeechTs?: number;
+  private turnAudioChunksReceived = 0;
   private speechEndToTurnEndMs?: number;
+  private itemHadSpeech = new Map<string, boolean>();
   private responsesForHeadItem = 0;
   private finishedResponseIds = new Set<string>();
   private outputAfterDoneFlagged = new Set<string>();
@@ -320,27 +323,31 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       : this.digitModeActive
         ? {
             type: "server_vad",
-            threshold: 0.5,
+            threshold: 0.6,
             prefix_padding_ms: 300,
             silence_duration_ms: DIGIT_MODE_VAD_SILENCE_MS,
           }
         : this.config.turnDetectionMode === "semantic"
           ? {
               type: "semantic_vad",
-              eagerness: this.config.semanticEagerness ?? "high",
+              eagerness: this.config.semanticEagerness ?? "medium",
               create_response: true,
               interrupt_response: true,
             }
           : {
               type: "server_vad",
-              threshold: 0.5,
+              threshold: 0.6,
               prefix_padding_ms: 300,
               silence_duration_ms: this.currentVadSilenceMs,
             };
+    const noiseReduction = this.config.noiseReduction === "none"
+      ? undefined
+      : { type: this.config.noiseReduction ?? "near_field" };
     const audio: any = {
       input: {
         format: { type: "audio/pcm", rate: this.config.inputFormat.sampleRateHz },
         transcription,
+        ...(noiseReduction ? { noise_reduction: noiseReduction } : {}),
         turn_detection: turnDetection,
       },
     };
@@ -371,8 +378,16 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   sendAudio(chunk: Buffer): void {
     if (!this.connected) return;
     this.totalInBytes += chunk.length;
-    if (this.speechStartTs !== undefined && this.speechEndTs === undefined && pcm16ChunkHasSpeech(chunk)) {
-      this.lastActiveSpeechTs = Date.now();
+    const hasSpeech = pcm16ChunkHasSpeech(chunk);
+    const now = Date.now();
+    if (hasSpeech) {
+      this.lastAnyActiveSpeechTs = now;
+    }
+    if (this.speechStartTs !== undefined && this.speechEndTs === undefined) {
+      this.turnAudioChunksReceived += 1;
+      if (hasSpeech) {
+        this.lastActiveSpeechTs = now;
+      }
     }
     this.sendJson({ type: "input_audio_buffer.append", audio: chunk.toString("base64") });
   }
@@ -429,7 +444,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
     ts: number;
     itemId: string | undefined;
     responseId: string | undefined;
-    reason: "audio_too_short" | "transcript_empty";
+    reason: "audio_too_short" | "transcript_empty" | "silence_only";
     audioMs: number | undefined;
   }): void {
     // Idempotency guard: if this response was already suppressed (e.g. both
@@ -471,6 +486,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         this.speechStartTs = ts;
         this.speechEndTs = undefined;
         this.lastActiveSpeechTs = undefined;
+        this.turnAudioChunksReceived = 0;
         this.speechEndToTurnEndMs = undefined;
         this.firstAudioTs = undefined;
         this.firstTextTs = undefined;
@@ -506,6 +522,16 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
             ? this.bytesToMs(this.turnInBytes, this.config.inputFormat.sampleRateHz)
             : 0;
           this.itemAudioMs.set(msg.item_id, commitAudioMs);
+          // Silence-only energy gate: if real audio frames arrived during this turn
+          // and NONE reached ACTIVE_SPEECH_RMS_THRESHOLD (including the 400ms VAD
+          // prefix window), flag the turn so response.created cancels hallucinations.
+          const hadSpeech = this.turnAudioChunksReceived === 0
+            ? true
+            : this.lastActiveSpeechTs !== undefined ||
+              (this.lastAnyActiveSpeechTs !== undefined &&
+                this.speechStartTs !== undefined &&
+                this.lastAnyActiveSpeechTs >= this.speechStartTs - 400);
+          this.itemHadSpeech.set(msg.item_id, hadSpeech);
           this.emit({ type: "input_committed", ts: Date.now(), itemId: msg.item_id });
         }
         break;
@@ -548,6 +574,14 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
               itemId: head,
               responseId: rid,
               reason: "audio_too_short",
+              audioMs: headAudioMs,
+            });
+          } else if (this.itemHadSpeech.get(head) === false) {
+            this.suppressMicroturnResponse({
+              ts,
+              itemId: head,
+              responseId: rid,
+              reason: "silence_only",
               audioMs: headAudioMs,
             });
           }
@@ -748,6 +782,10 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           responseId,
         };
         // Reset per-turn accumulators.
+        if (sourceItemId) {
+          this.itemAudioMs.delete(sourceItemId);
+          this.itemHadSpeech.delete(sourceItemId);
+        }
         this.sourceTranscript = "";
         this.translatedTranscript = "";
         this.audioOutBytes = 0;

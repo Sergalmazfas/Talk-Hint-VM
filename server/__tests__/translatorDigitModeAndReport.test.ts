@@ -392,4 +392,58 @@ describe("Translator post-call deterministic report email (modeNotice)", () => {
     expect(notice.letter.body).toContain("Паузы >40 мс: 6 (макс 433 мс)");
     expect(notice.letter.body).toContain("«двести восемнадцать» → [ПРОПАЛА: turn_detected]");
   });
+
+  it("blocks Whisper/gpt-4o-transcribe digit-prompt echo hallucinations and >20-digit bursts", () => {
+    const prodHallucination =
+      "Ноль, один, два, три, четыре, пять, шесть, семь, восемь, девять, десять, двадцать, тридцать, сорок, пятьдесят, шестьдесят, семьдесят, восемьдесят, девяносто, сто, двести, триста, четыреста, пятьсот, шестьсот, семьсот, восемьсот, девятьсот.";
+    expect(isNumericUtterance(prodHallucination)).toBe(false);
+    expect(isNumericUtterance("Ноль, один, два, три, четыре, пять")).toBe(false);
+    expect(isNumericUtterance("1".repeat(21))).toBe(false);
+    // Real 10-digit phone numbers still pass
+    expect(isNumericUtterance("девять пять четыре, пять пять пять, семь четыре восемь пять")).toBe(true);
+  });
+
+  it("cancels silence-only turns via response.cancel before audio reaches the caller, and enables noise_reduction", () => {
+    const sent: any[] = [];
+    const events: any[] = [];
+    const session = new OpenAIRealtimeTranslationSession({
+      languages: ["ru", "en"],
+      sourceLangHint: "en",
+      outputLanguage: "ru",
+      outputMode: "audio",
+      noiseReduction: "far_field",
+      inputFormat: { encoding: "pcm16", sampleRateHz: 24_000 },
+      outputFormat: { encoding: "pcm16", sampleRateHz: 24_000 },
+    });
+    (session as any).ws = { readyState: 1, OPEN: 1, send: (s: string) => sent.push(JSON.parse(s)) };
+    (session as any).connected = true;
+    session.onEvent((ev) => events.push(ev));
+    (session as any).sendSessionUpdate();
+
+    expect(sent[0].session.audio.input.noise_reduction).toEqual({ type: "far_field" });
+    expect(sent[0].session.audio.input.turn_detection.threshold).toBe(0.6);
+
+    // Silent turn (1000ms of zero/background-noise PCM16 with RMS < 300)
+    (session as any).handleMessage({ type: "input_audio_buffer.speech_started" });
+    session.sendAudio(Buffer.alloc(24_000 * 2, 0)); // 1000 ms silence
+    (session as any).handleMessage({ type: "input_audio_buffer.speech_stopped" });
+    (session as any).handleMessage({ type: "input_audio_buffer.committed", item_id: "item_silent" });
+    (session as any).handleMessage({ type: "response.created", response: { id: "resp_silent" } });
+
+    expect(sent.some((m) => m.type === "response.cancel")).toBe(true);
+    expect(events.some((e) => e.type === "suppressed_microturn" && e.reason === "silence_only" && e.itemId === "item_silent")).toBe(true);
+    (session as any).handleMessage({ type: "response.done", response: { id: "resp_silent", status: "cancelled", status_details: { reason: "client_cancelled" } } });
+
+    // Real speech turn (RMS >= 300) is NOT cancelled
+    sent.length = 0;
+    const loud = Buffer.alloc(24_000 * 2);
+    for (let i = 0; i < 24_000; i++) loud.writeInt16LE(i % 2 === 0 ? 3500 : -3500, i * 2);
+    (session as any).handleMessage({ type: "input_audio_buffer.speech_started" });
+    session.sendAudio(loud);
+    (session as any).handleMessage({ type: "input_audio_buffer.speech_stopped" });
+    (session as any).handleMessage({ type: "input_audio_buffer.committed", item_id: "item_real" });
+    (session as any).handleMessage({ type: "response.created", response: { id: "resp_real" } });
+
+    expect(sent.some((m) => m.type === "response.cancel")).toBe(false);
+  });
 });

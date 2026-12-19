@@ -27,10 +27,11 @@ import {
 import { generateDtmfMulawFrames, isValidDtmfDigits } from "./dtmfTone";
 import { createRingbackPlayer, type RingbackPlayer } from "./ringbackTone";
 import {
-  RU_PHONE_TRANSCRIPTION_PROMPT,
+  MAX_SPOKEN_DIGITS_FOR_BYPASS,
   expandPhoneNumbersToEnglishWords,
   extractDigitsFromSpokenText,
   formatDigitsSpokenEnglish,
+  isLikelyTranscriptionPromptHallucination,
   isNumericUtterance,
   normalizeSpeakDigitsInput,
 } from "./digitMode";
@@ -1417,10 +1418,12 @@ function queueDigitDictationFallback(
   sourceText?: string,
   sourceItemId?: string,
 ) {
-  if (!digits || state.finalized || state.failed) return;
+  if (!digits || digits.length > MAX_SPOKEN_DIGITS_FOR_BYPASS || state.finalized || state.failed) return;
+  if (sourceText && isLikelyTranscriptionPromptHallucination(sourceText)) return;
   if (!state.digitDictation) {
     state.digitDictation = { digits: "", sources: [], itemIds: [], heldModelTurns: [], timer: null };
   }
+  if (state.digitDictation.digits.length + digits.length > MAX_SPOKEN_DIGITS_FOR_BYPASS) return;
   if (!state.digitDictation.speechStartTs) {
     state.digitDictation.speechStartTs = Date.now();
   }
@@ -1590,10 +1593,10 @@ export function handleTranslatorTwilioStream(
         session = await provider.startSession({
           languages: ["ru", "en"],
           sourceLangHint: leg === "owner" ? "ru" : "en",
+          noiseReduction: leg === "owner" ? "near_field" : "far_field",
           ...(leg === "owner" ? {
-            transcriptionPrompt: RU_PHONE_TRANSCRIPTION_PROMPT,
             turnDetectionMode: resolveTranslatorTurnDetectionMode(),
-            semanticEagerness: "high",
+            semanticEagerness: "medium",
             serverVadSilenceMs: DEFAULT_SERVER_VAD_SILENCE_MS,
           } : {}),
           outputLanguage: leg === "owner" ? "en" : "ru",
@@ -1743,9 +1746,9 @@ export function handleTranslatorTwilioStream(
             // Bypass model translation ONLY when the merged numeric buffer reaches 4+ digits.
             // For 1-3 digit utterances ("двадцать", "квартира 54"), queueDigitDictationFallback holds
             // the turn briefly (1.5s) and releases the model's normal translation if no more digits follow.
-            if (leg === "owner" && call.cloneVoiceId && state && isNumericUtterance(ev.text)) {
+            if (leg === "owner" && call.cloneVoiceId && state && !isLikelyTranscriptionPromptHallucination(ev.text) && isNumericUtterance(ev.text)) {
               const digits = extractDigitsFromSpokenText(ev.text);
-              if (digits) {
+              if (digits && digits.length <= MAX_SPOKEN_DIGITS_FOR_BYPASS) {
                 queueDigitDictationFallback(call, state, digits, ev.text, ev.itemId);
                 return;
               }
