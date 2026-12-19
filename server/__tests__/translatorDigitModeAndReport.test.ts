@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import {
+  DIGIT_GROUP_PAUSE_MS,
+  DIGIT_GROUP_PAUSE_ULAW_BYTES,
+  RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
   RU_PHONE_TRANSCRIPTION_PROMPT,
   expandPhoneNumbersToEnglishWords,
   extractDigitsFromSpokenText,
   formatDigitsSpokenEnglish,
+  formatDigitsSpokenEnglishGroups,
+  isLikelyTranscriptionPromptHallucination,
   isNumericUtterance,
   normalizeSpeakDigitsInput,
 } from "../translation/digitMode";
@@ -445,5 +450,61 @@ describe("Translator post-call deterministic report email (modeNotice)", () => {
     (session as any).handleMessage({ type: "response.created", response: { id: "resp_real" } });
 
     expect(sent.some((m) => m.type === "response.cancel")).toBe(false);
+  });
+
+  it("formats 3-3-4 digit groups with 400ms pause, keeps owner noise_reduction off (threshold 0.5), and suppresses short prompt echo", () => {
+    // 1) 10-digit Russian spoken number -> 3-3-4 articulated English groups + 400ms μ-law pause
+    const spokenRu = "девять пять четыре, пять пять пять, семь четыре восемь пять";
+    expect(isNumericUtterance(spokenRu)).toBe(true);
+    const digits = extractDigitsFromSpokenText(spokenRu);
+    expect(digits).toBe("9545557485");
+    expect(formatDigitsSpokenEnglishGroups(digits)).toEqual([
+      "nine, five, four.",
+      "five, five, five.",
+      "seven, four, eight, five.",
+    ]);
+    expect(DIGIT_GROUP_PAUSE_MS).toBe(400);
+    expect(DIGIT_GROUP_PAUSE_ULAW_BYTES).toBe(3200);
+
+    // 2) Short prompt echo -> 0 audio (cancelled via prompt_echo)
+    expect(isLikelyTranscriptionPromptHallucination(RU_PHONE_SHORT_TRANSCRIPTION_PROMPT)).toBe(true);
+    expect(isNumericUtterance(RU_PHONE_SHORT_TRANSCRIPTION_PROMPT)).toBe(false);
+
+    const sent: any[] = [];
+    const events: any[] = [];
+    const ownerSession = new OpenAIRealtimeTranslationSession({
+      languages: ["ru", "en"],
+      sourceLangHint: "ru",
+      transcriptionPrompt: RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
+      noiseReduction: "none",
+      serverVadThreshold: 0.5,
+      outputLanguage: "en",
+      outputMode: "text",
+      inputFormat: { encoding: "pcm16", sampleRateHz: 24_000 },
+      outputFormat: { encoding: "pcm16", sampleRateHz: 24_000 },
+    });
+    (ownerSession as any).ws = { readyState: 1, OPEN: 1, send: (s: string) => sent.push(JSON.parse(s)) };
+    (ownerSession as any).connected = true;
+    ownerSession.onEvent((ev) => events.push(ev));
+    (ownerSession as any).sendSessionUpdate();
+
+    expect(sent[0].session.audio.input.noise_reduction).toBeUndefined();
+    expect(sent[0].session.audio.input.turn_detection.threshold).toBe(0.5);
+    expect(sent[0].session.audio.input.transcription.prompt).toBe(RU_PHONE_SHORT_TRANSCRIPTION_PROMPT);
+
+    const loud = Buffer.alloc(24_000 * 2);
+    for (let i = 0; i < 24_000; i++) loud.writeInt16LE(i % 2 === 0 ? 3500 : -3500, i * 2);
+    (ownerSession as any).handleMessage({ type: "input_audio_buffer.speech_started" });
+    ownerSession.sendAudio(loud);
+    (ownerSession as any).handleMessage({ type: "input_audio_buffer.speech_stopped" });
+    (ownerSession as any).handleMessage({ type: "input_audio_buffer.committed", item_id: "item_echo" });
+    (ownerSession as any).handleMessage({ type: "response.created", response: { id: "resp_echo" } });
+    (ownerSession as any).handleMessage({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "item_echo",
+      transcript: RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
+    });
+    expect(sent.some((m) => m.type === "response.cancel")).toBe(true);
+    expect(events.some((e) => e.type === "suppressed_microturn" && e.reason === "prompt_echo" && e.itemId === "item_echo")).toBe(true);
   });
 });

@@ -100,6 +100,8 @@ function isNumberToken(tok: string): boolean {
 }
 
 export const MAX_SPOKEN_DIGITS_FOR_BYPASS = 20;
+export const DIGIT_GROUP_PAUSE_MS = 400;
+export const DIGIT_GROUP_PAUSE_ULAW_BYTES = Math.round((DIGIT_GROUP_PAUSE_MS / 1000) * 8000);
 
 const PROMPT_HALLUCINATION_SEQUENCES = [
   /ноль[\s,]+один[\s,]+два[\s,]+три[\s,]+четыре/i,
@@ -107,6 +109,7 @@ const PROMPT_HALLUCINATION_SEQUENCES = [
   /десять[\s,]+двадцать[\s,]+тридцать[\s,]+сорок/i,
   /сто[\s,]+двести[\s,]+триста[\s,]+четыреста/i,
   /часто\s+диктуют\s+номера\s+телефонов/i,
+  /владелец\s+может\s+диктовать\s+номер\s+телефона/i,
 ];
 
 /**
@@ -302,6 +305,70 @@ export function formatDigitsSpokenEnglish(rawDigits: string): string {
 }
 
 /**
+ * Formats a digit sequence into separate paced groups for TTS clone playback
+ * (3-3-4 for 10-digit US phones, 1-3-3-4 for 11-digit starting with 1, 3-4 for 7-digit)
+ * with commas between individual digits so each digit is articulated slowly and clearly,
+ * allowing ~400ms silence to be inserted between groups.
+ */
+export function formatDigitsSpokenEnglishGroups(rawDigits: string): string[] {
+  const cleaned = String(rawDigits || "").replace(/[^0-9*#]/g, "");
+  if (!cleaned) return [];
+  const articulate = (s: string) =>
+    s.split("").map((d) => DIGIT_WORDS_EN[Number(d)]).join(", ") + ".";
+
+  if (!/[*#]/.test(cleaned)) {
+    if (cleaned.length === 10) {
+      return [
+        articulate(cleaned.slice(0, 3)),
+        articulate(cleaned.slice(3, 6)),
+        articulate(cleaned.slice(6)),
+      ];
+    }
+    if (cleaned.length === 11 && cleaned.startsWith("1")) {
+      return [
+        "one.",
+        articulate(cleaned.slice(1, 4)),
+        articulate(cleaned.slice(4, 7)),
+        articulate(cleaned.slice(7)),
+      ];
+    }
+    if (cleaned.length === 7) {
+      return [articulate(cleaned.slice(0, 3)), articulate(cleaned.slice(3))];
+    }
+    if (cleaned.length <= 4) {
+      return [articulate(cleaned)];
+    }
+    const groups: string[] = [];
+    for (let i = 0; i < cleaned.length; i += 3) {
+      const remaining = cleaned.length - i;
+      if (remaining === 4) {
+        groups.push(articulate(cleaned.slice(i)));
+        break;
+      }
+      groups.push(articulate(cleaned.slice(i, i + 3)));
+    }
+    return groups;
+  }
+
+  // With * / #: split into digit groups and symbol tokens
+  const out: string[] = [];
+  let buf = "";
+  const flushBuf = () => {
+    if (buf) {
+      out.push(...formatDigitsSpokenEnglishGroups(buf));
+      buf = "";
+    }
+  };
+  for (const ch of cleaned) {
+    if (ch === "*") { flushBuf(); out.push("star."); }
+    else if (ch === "#") { flushBuf(); out.push("pound."); }
+    else { buf += ch; }
+  }
+  flushBuf();
+  return out;
+}
+
+/**
  * Validates digits for POST /api/translator/:callId/speak-digits (1-20 chars from 0-9, *, #).
  */
 export function normalizeSpeakDigitsInput(raw: unknown): string | null {
@@ -352,3 +419,10 @@ export function expandPhoneNumbersToEnglishWords(text: string): string {
 
 export const RU_PHONE_TRANSCRIPTION_PROMPT =
   "Телефонный разговор. Часто диктуют номера телефонов и счета по цифрам: ноль, один, два, три, четыре, пять, шесть, семь, восемь, девять, десять, двадцать, тридцать, сорок, пятьдесят, шестьдесят, семьдесят, восемьдесят, девяносто, сто, двести, триста, четыреста, пятьсот, шестьсот, семьсот, восемьсот, девятьсот.";
+
+/**
+ * Short, list-free STT hint for owner phone dictation.
+ * Contains no enumerated numerals so Whisper/gpt-4o-transcribe cannot echo a 52-digit burst.
+ */
+export const RU_PHONE_SHORT_TRANSCRIPTION_PROMPT =
+  "Владелец может диктовать номер телефона по цифрам.";

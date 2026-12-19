@@ -48,6 +48,8 @@ export interface RealtimeTranslationConfig {
   semanticEagerness?: "low" | "medium" | "high" | "auto";
   /** Silence duration (ms) when turnDetectionMode is "server". */
   serverVadSilenceMs?: number;
+  /** Activation threshold for server_vad (0..1; default 0.6). */
+  serverVadThreshold?: number;
   /** OpenAI Realtime input audio noise reduction profile ("near_field", "far_field", or "none"). */
   noiseReduction?: "near_field" | "far_field" | "none";
   /** Opt-in provider-side output bound, used by meeting spend reservations. */
@@ -158,7 +160,7 @@ export type TranslationEvent =
       ts: number;
       itemId?: string;
       responseId?: string;
-      reason: "audio_too_short" | "transcript_empty" | "silence_only";
+      reason: "audio_too_short" | "transcript_empty" | "silence_only" | "prompt_echo";
       audioMs?: number;
     }
   | { type: "error"; message: string; fatal: boolean }

@@ -27,10 +27,13 @@ import {
 import { generateDtmfMulawFrames, isValidDtmfDigits } from "./dtmfTone";
 import { createRingbackPlayer, type RingbackPlayer } from "./ringbackTone";
 import {
+  DIGIT_GROUP_PAUSE_ULAW_BYTES,
   MAX_SPOKEN_DIGITS_FOR_BYPASS,
+  RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
   expandPhoneNumbersToEnglishWords,
   extractDigitsFromSpokenText,
   formatDigitsSpokenEnglish,
+  formatDigitsSpokenEnglishGroups,
   isLikelyTranscriptionPromptHallucination,
   isNumericUtterance,
   normalizeSpeakDigitsInput,
@@ -588,7 +591,15 @@ export function speakTranslatorDigits(
     translatedTranscript: spokenText,
     itemId: responseId,
   });
-  enqueueDirectCloneSpeech(matchedCall, matchedState, spokenText, digits, responseId, Date.now());
+  enqueueDirectCloneSpeech(
+    matchedCall,
+    matchedState,
+    spokenText,
+    digits,
+    responseId,
+    Date.now(),
+    formatDigitsSpokenEnglishGroups(digits),
+  );
   return { ok: true, digits, spokenText, responseId };
 }
 
@@ -1223,6 +1234,7 @@ function enqueueDirectCloneSpeech(
   sourceText: string,
   syntheticId: string,
   speechStartTs?: number,
+  spokenGroups?: string[],
 ) {
   if (!spokenText || state.finalized || state.failed) return;
   const now = Date.now();
@@ -1276,27 +1288,75 @@ function enqueueDirectCloneSpeech(
     };
     state.cartesiaTurnsByResponse.set(syntheticId, turn);
     state.cartesiaPlaybackQueue.push(turn);
-    state.cartesiaClient.openContext(syntheticId, call.cloneVoiceId, {
-      onChunk: (ulaw, receivedAtMs) => {
-        if (turn.cancelled || state.finalized || state.failed) return;
-        if (turn.firstByteAtMs === null) turn.firstByteAtMs = receivedAtMs;
-        turn.totalAudioBytes += ulaw.length;
-        turn.audioChunks.push(ulaw);
-        turn.notify?.();
-        void drainCartesiaPlaybackQueue(call, state);
-      },
-      onDone: () => {
-        turn.audioDone = true;
-        turn.notify?.();
-        void drainCartesiaPlaybackQueue(call, state);
-      },
-      onError: () => {
-        turn.audioDone = true;
-        turn.notify?.();
-      },
-    });
-    finishCartesiaTurnText(turn, state.cartesiaClient);
-    void drainCartesiaPlaybackQueue(call, state);
+    const groups = spokenGroups && spokenGroups.length > 1 ? spokenGroups : null;
+    if (groups) {
+      // Synthesize 3-3-4 digit groups sequentially into one continuous turn,
+      // inserting ~400 ms of μ-law silence (0xff) between groups so IVR bots
+      // (e.g. Mint FoxBot) clearly separate and recognize every digit group.
+      const runGroup = (idx: number) => {
+        if (turn.cancelled || state.finalized || state.failed || !state.cartesiaClient || !call.cloneVoiceId) {
+          turn.audioDone = true;
+          turn.notify?.();
+          return;
+        }
+        const ctxId = `${syntheticId}_g${idx}`;
+        const groupText = groups[idx];
+        const advance = () => {
+          if (idx + 1 < groups.length && !turn.cancelled && !state.finalized && !state.failed) {
+            const pauseBuf = Buffer.alloc(DIGIT_GROUP_PAUSE_ULAW_BYTES, 0xff);
+            turn.totalAudioBytes += pauseBuf.length;
+            turn.audioChunks.push(pauseBuf);
+            turn.notify?.();
+            void drainCartesiaPlaybackQueue(call, state);
+            runGroup(idx + 1);
+          } else {
+            turn.audioDone = true;
+            turn.notify?.();
+            void drainCartesiaPlaybackQueue(call, state);
+          }
+        };
+        state.cartesiaClient.openContext(ctxId, call.cloneVoiceId, {
+          onChunk: (ulaw, receivedAtMs) => {
+            if (turn.cancelled || state.finalized || state.failed) return;
+            if (turn.firstByteAtMs === null) turn.firstByteAtMs = receivedAtMs;
+            turn.totalAudioBytes += ulaw.length;
+            turn.audioChunks.push(ulaw);
+            turn.notify?.();
+            void drainCartesiaPlaybackQueue(call, state);
+          },
+          onDone: advance,
+          onError: advance,
+        });
+        state.cartesiaClient.sendDelta(ctxId, groupText, false);
+      };
+      turn.pendingWord = "";
+      turn.sentAnyText = true;
+      turn.textDone = true;
+      runGroup(0);
+      void drainCartesiaPlaybackQueue(call, state);
+    } else {
+      state.cartesiaClient.openContext(syntheticId, call.cloneVoiceId, {
+        onChunk: (ulaw, receivedAtMs) => {
+          if (turn.cancelled || state.finalized || state.failed) return;
+          if (turn.firstByteAtMs === null) turn.firstByteAtMs = receivedAtMs;
+          turn.totalAudioBytes += ulaw.length;
+          turn.audioChunks.push(ulaw);
+          turn.notify?.();
+          void drainCartesiaPlaybackQueue(call, state);
+        },
+        onDone: () => {
+          turn.audioDone = true;
+          turn.notify?.();
+          void drainCartesiaPlaybackQueue(call, state);
+        },
+        onError: () => {
+          turn.audioDone = true;
+          turn.notify?.();
+        },
+      });
+      finishCartesiaTurnText(turn, state.cartesiaClient);
+      void drainCartesiaPlaybackQueue(call, state);
+    }
   } else if (call.cloneVoiceId) {
     if (state.cloneQueue.length < 3) {
       state.cloneQueue.push({
@@ -1408,7 +1468,15 @@ function flushDigitDictationFallback(call: RegisteredTranslatorCall, state: Brid
   const spokenText = formatDigitsSpokenEnglish(accumulated);
   if (!spokenText) return;
   const syntheticId = `digit-direct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  enqueueDirectCloneSpeech(call, state, spokenText, sourceText, syntheticId, speechStartTs);
+  enqueueDirectCloneSpeech(
+    call,
+    state,
+    spokenText,
+    sourceText,
+    syntheticId,
+    speechStartTs,
+    formatDigitsSpokenEnglishGroups(accumulated),
+  );
 }
 
 function queueDigitDictationFallback(
@@ -1593,8 +1661,10 @@ export function handleTranslatorTwilioStream(
         session = await provider.startSession({
           languages: ["ru", "en"],
           sourceLangHint: leg === "owner" ? "ru" : "en",
-          noiseReduction: leg === "owner" ? "near_field" : "far_field",
+          noiseReduction: leg === "owner" ? "none" : "far_field",
+          serverVadThreshold: leg === "owner" ? 0.5 : 0.6,
           ...(leg === "owner" ? {
+            transcriptionPrompt: RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
             turnDetectionMode: resolveTranslatorTurnDetectionMode(),
             semanticEagerness: "medium",
             serverVadSilenceMs: DEFAULT_SERVER_VAD_SILENCE_MS,

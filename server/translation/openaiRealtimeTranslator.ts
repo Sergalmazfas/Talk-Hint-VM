@@ -8,7 +8,7 @@
 
 import WebSocket from "ws";
 import { tlog as log } from "./logger";
-import { isNumericUtterance } from "./digitMode";
+import { isLikelyTranscriptionPromptHallucination, isNumericUtterance } from "./digitMode";
 import type {
   RealtimeTranslationConfig,
   RealtimeTranslationProvider,
@@ -318,12 +318,13 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       ...(fixedLanguage ? { language: fixedLanguage } : {}),
       ...(this.config.transcriptionPrompt ? { prompt: this.config.transcriptionPrompt } : {}),
     };
+    const vadThreshold = this.config.serverVadThreshold ?? 0.6;
     const turnDetection = this.config.manualTurn
       ? null
       : this.digitModeActive
         ? {
             type: "server_vad",
-            threshold: 0.6,
+            threshold: vadThreshold,
             prefix_padding_ms: 300,
             silence_duration_ms: DIGIT_MODE_VAD_SILENCE_MS,
           }
@@ -336,7 +337,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
             }
           : {
               type: "server_vad",
-              threshold: 0.6,
+              threshold: vadThreshold,
               prefix_padding_ms: 300,
               silence_duration_ms: this.currentVadSilenceMs,
             };
@@ -444,7 +445,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
     ts: number;
     itemId: string | undefined;
     responseId: string | undefined;
-    reason: "audio_too_short" | "transcript_empty" | "silence_only";
+    reason: "audio_too_short" | "transcript_empty" | "silence_only" | "prompt_echo";
     audioMs: number | undefined;
   }): void {
     // Idempotency guard: if this response was already suppressed (e.g. both
@@ -590,6 +591,16 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       }
       case "conversation.item.input_audio_transcription.completed": {
         const transcript = msg.transcript as string | undefined;
+        if (transcript && isLikelyTranscriptionPromptHallucination(transcript)) {
+          this.suppressMicroturnResponse({
+            ts: Date.now(),
+            itemId: msg.item_id,
+            responseId: this.currentResponseId,
+            reason: "prompt_echo",
+            audioMs: msg.item_id ? this.itemAudioMs.get(msg.item_id) : undefined,
+          });
+          break;
+        }
         if (transcript) {
           this.sourceTranscript = transcript;
           if (msg.item_id) this.transcriptsByItem.set(msg.item_id, transcript);

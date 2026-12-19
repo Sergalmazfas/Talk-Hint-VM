@@ -876,6 +876,8 @@ Render-hook реализован, полного замера телефона �
 Это изменение реестра: фактическая панель пока содержит39 открытых,
 архивирование/закрытие произвольных карточек доступными действиями не выполнено.
 
-### 2026-12-18 — Переводчик: срочный фикс галлюцинаций цифр и речи на тишине
+### 2026-12-19 — Переводчик: фикс регрессии диктовки номера в Mint (`ee29bce5` vs `ea5fb898`)
+
+По сравнению удачного звонка `ea5fb898` (13.12, `47db36a5`) и сегодняшнего `ee29bce5` (19.12, `68f23ca1`) подтверждено: `noise_reduction: "near_field"` на 8 кГц плече `owner` + удаление подсказки привели к тому, что `gpt-realtime` дважды услышал `554` вместо `954`, а `gpt-4o-transcribe` во 2-й попытке — `944`, плюс `digit-direct` шёл слитно без 400 мс пауз. На `owner` отключён `noise_reduction` (`"none"`, на `guest` оставлен `"far_field"`), `server_vad.threshold=0.5`, возвращена короткая подсказка без списка числительных + `prompt_echo`, и добавлена погрупповая озвучка 3-3-4 с паузой 400 мс (3200 байт μ-law `0xff`). Ждёт Publish владельца.
 
 По production-звонкам `3dff064f` и `f8d3490e` подтверждены две причины: (1) `gpt-4o-transcribe` сгаллюцинировал собственный `RU_PHONE_TRANSCRIPTION_PROMPT` («Ноль, один, два… девятьсот»), после чего `digit-direct` зачитал гостю 52 цифры; (2) без `noise_reduction` и energy-gate `gpt-realtime` на тишине/шуме линии (0 чанков с RMS ≥ 300) сгенерировал «Одну минуту, я просто найду нужные документы». Убран `RU_PHONE_TRANSCRIPTION_PROMPT` из `twilioBridge.ts`, добавлена защита `isLikelyTranscriptionPromptHallucination` + лимит 20 цифр, включены `noise_reduction` (`near_field`/`far_field`), `server_vad.threshold=0.6`, `semanticEagerness="medium"` и отмена `silence_only` (`response.cancel`). Ждёт Publish владельца.
