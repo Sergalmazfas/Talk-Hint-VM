@@ -102,6 +102,118 @@ function isNumberToken(tok: string): boolean {
 export const MAX_SPOKEN_DIGITS_FOR_BYPASS = 20;
 export const DIGIT_GROUP_PAUSE_MS = 400;
 export const DIGIT_GROUP_PAUSE_ULAW_BYTES = Math.round((DIGIT_GROUP_PAUSE_MS / 1000) * 8000);
+export const DIGIT_STT_HOLD_MS = 1_500;
+
+const EN_NUMERAL_WORD_RE = /\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/i;
+
+/**
+ * Fast streaming check: returns true if a buffered English delta/word already
+ * contains a digit or spoken English digit word (so we hold streaming to TTS
+ * until we know whether the utterance contains 4+ digits and STT arrives).
+ * Ordinary speech without digits returns false -> 0 ms added latency.
+ */
+export function textContainsPotentialDigits(text: string): boolean {
+  if (!text) return false;
+  if (/\d/.test(text)) return true;
+  return EN_NUMERAL_WORD_RE.test(text);
+}
+
+/**
+ * Returns true if the text contains a contiguous sequence of 4+ digits
+ * or spoken English digit words (excluding currency amounts, times, and calendar dates).
+ */
+export function hasFourOrMoreDigitsOrNumerals(text: string): boolean {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  // Strip currency amounts, times (5:30), and calendar dates before checking
+  const scrubbed = raw
+    .replace(/[$€£₽]\s*\d[\d,.]*/g, " ")
+    .replace(/\b\d[\d,.]*\s*(?:dollars?|usd|bucks?|cents?|euros?)\b/gi, " ")
+    .replace(/\b\d{1,2}:\d{2}\b/g, " ")
+    .replace(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, " ")
+    .replace(/\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b/g, " ");
+  // 1) Arabic digit sequence (possibly grouped with spaces, hyphens, dots, commas, parens)
+  const digitGroupRe = /(?:\+?1[\s.,-]+)?(?:\(\d{1,4}\)|\d{1,4})(?:[\s,.-]+(?:\(\d{1,4}\)|\d{1,4}))*/g;
+  for (const m of scrubbed.match(digitGroupRe) || []) {
+    const d = m.replace(/\D/g, "");
+    if (d.length >= 4) return true;
+  }
+  // 2) 4+ consecutive English spoken digit words (allowing commas/spaces/hyphens between them)
+  const enWordRunRe = /\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[\s,-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){3,}\b/i;
+  if (enWordRunRe.test(scrubbed)) return true;
+  return false;
+}
+
+/**
+ * Extracts a 4..20 digit phone/account sequence from a mixed-language or Russian STT
+ * sentence (e.g. "Мой номер 555-218-7485. Не работает интернет." or
+ * "Мой номер пять пять пять, два один восемь, семь четыре восемь пять, не работает связь"),
+ * while ignoring money amounts, dates, and times. Returns "" if none found.
+ */
+export function extractPhoneDigitsFromMixedStt(sttText: string): string {
+  const raw = String(sttText || "").trim();
+  if (!raw || isLikelyTranscriptionPromptHallucination(raw)) return "";
+  const scrubbed = raw
+    .replace(/[$€£₽]\s*\d[\d,.]*/g, " ")
+    .replace(/\b\d[\d,.]*\s*(?:dollars?|usd|bucks?|cents?|euros?|доллар\S*|рубл\S*|евро)\b/gi, " ")
+    .replace(/\b\d{1,2}:\d{2}\b/g, " ")
+    .replace(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, " ")
+    .replace(/\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b/g, " ");
+  // Find the longest contiguous run of number tokens (digits or RU/EN number words)
+  const tokens = tokenize(scrubbed);
+  let best = "";
+  let runTokens: string[] = [];
+  const flushRun = () => {
+    if (runTokens.length > 0) {
+      const d = extractDigitsFromSpokenText(runTokens.join(" "));
+      if (d.length >= 4 && d.length <= MAX_SPOKEN_DIGITS_FOR_BYPASS && d.length > best.length) {
+        best = d;
+      }
+      runTokens = [];
+    }
+  };
+  for (const tok of tokens) {
+    if (isNumberToken(tok)) {
+      runTokens.push(tok);
+    } else if (runTokens.length > 0 && (tok === "тире" || tok === "дефис" || tok === "плюс" || tok === "и")) {
+      // Allow separators inside a spoken number run
+      continue;
+    } else {
+      flushRun();
+    }
+  }
+  flushRun();
+  return best;
+}
+
+/**
+ * Merges a mixed-utterance English model translation with the verified phone/account
+ * digits from STT: replaces the model's 4+ digit/numeral span with the STT digits
+ * spelled out digit-by-digit ("nine five four, two one eight, seven four eight five"),
+ * keeping the model's surrounding English words intact in a single utterance.
+ * If STT has no 4+ digit sequence, falls back to expandPhoneNumbersToEnglishWords(modelText).
+ */
+export function mergeModelTextWithSttDigits(modelText: string, sttText?: string): string {
+  const base = String(modelText || "").trim();
+  if (!base) return base;
+  const sttDigits = sttText ? extractPhoneDigitsFromMixedStt(sttText) : "";
+  if (!sttDigits) {
+    return expandPhoneNumbersToEnglishWords(base);
+  }
+  const spokenStt = formatDigitsSpokenEnglish(sttDigits);
+  // Replace the first 4+ Arabic digit sequence (grouped by spaces/hyphens/dots/commas/parens)
+  const arabicSpanRe = /(?<![$€£₽:\d])(?:\+?1[\s.,-]+)?(?:\(\d{1,4}\)|\d{1,4})(?:[\s,.-]+(?:\(\d{1,4}\)|\d{1,4}))*(?![:\d])/;
+  const arabicMatch = base.match(arabicSpanRe);
+  if (arabicMatch && arabicMatch[0].replace(/\D/g, "").length >= 4 && !isCalendarDateMatch(arabicMatch[0])) {
+    return base.replace(arabicSpanRe, spokenStt);
+  }
+  // Or replace a 4+ spoken English digit word sequence
+  const enWordRunRe = /\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)(?:[\s,-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){3,}\b/i;
+  if (enWordRunRe.test(base)) {
+    return base.replace(enWordRunRe, spokenStt);
+  }
+  return expandPhoneNumbersToEnglishWords(base);
+}
 
 const PROMPT_HALLUCINATION_SEQUENCES = [
   /ноль[\s,]+один[\s,]+два[\s,]+три[\s,]+четыре/i,

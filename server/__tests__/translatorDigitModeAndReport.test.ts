@@ -3,14 +3,17 @@ import { EventEmitter } from "node:events";
 import {
   DIGIT_GROUP_PAUSE_MS,
   DIGIT_GROUP_PAUSE_ULAW_BYTES,
+  DIGIT_STT_HOLD_MS,
   RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
   RU_PHONE_TRANSCRIPTION_PROMPT,
   expandPhoneNumbersToEnglishWords,
   extractDigitsFromSpokenText,
   formatDigitsSpokenEnglish,
   formatDigitsSpokenEnglishGroups,
+  hasFourOrMoreDigitsOrNumerals,
   isLikelyTranscriptionPromptHallucination,
   isNumericUtterance,
+  mergeModelTextWithSttDigits,
   normalizeSpeakDigitsInput,
 } from "../translation/digitMode";
 import {
@@ -21,6 +24,7 @@ import {
 import {
   configureTranslatorCloneSynthesizer,
   configureTranslatorDialer,
+  configureTranslatorElevenLabsStreamFactory,
   expireTranslatorCall,
   handleTranslatorTwilioStream,
   registerTranslatorCall,
@@ -506,5 +510,281 @@ describe("Translator post-call deterministic report email (modeNotice)", () => {
     });
     expect(sent.some((m) => m.type === "response.cancel")).toBe(true);
     expect(events.some((e) => e.type === "suppressed_microturn" && e.reason === "prompt_echo" && e.itemId === "item_echo")).toBe(true);
+  });
+
+  it("holds 4+ digit model translation until STT arrives: cancels model on numeric STT, merges mixed phrases, expands on 1.5s timeout, and adds 0ms delay for non-digit speech", async () => {
+    vi.useFakeTimers();
+    try {
+      // Unit checks for mixed-phrase merging and 4+ digit detection
+      expect(hasFourOrMoreDigitsOrNumerals("554-555-7485.")).toBe(true);
+      expect(hasFourOrMoreDigitsOrNumerals("nine five four, five five five")).toBe(true);
+      expect(hasFourOrMoreDigitsOrNumerals("Hello, how are you?")).toBe(false);
+      expect(hasFourOrMoreDigitsOrNumerals("Apartment 54.")).toBe(false);
+      expect(hasFourOrMoreDigitsOrNumerals("It costs $2000 at 5:30 on 12/12/2026.")).toBe(false);
+
+      expect(
+        mergeModelTextWithSttDigits(
+          "My number is 554-555-7485, the mobile network isn't working.",
+          "Мой номер 954-555-7485. Не работает мобильная связь.",
+        ),
+      ).toBe("My number is nine five four, five five five, seven four eight five, the mobile network isn't working.");
+
+      // Streaming clone integration test (ElevenLabs WS stream mock)
+      const spokenDeltas: Array<{ contextId: string; text: string }> = [];
+      const cancelledContexts: string[] = [];
+      configureTranslatorElevenLabsStreamFactory(() => ({
+        openContext: (_id, _voiceId, handlers) => {
+          // Immediately complete audio upon sendDelta(..., false)
+          (handlers as any)._open = true;
+          openHandlers.set(_id, handlers);
+        },
+        sendDelta: (contextId, text, continueStream) => {
+          spokenDeltas.push({ contextId, text });
+          if (!continueStream) {
+            const h = openHandlers.get(contextId);
+            h?.onChunk(Buffer.alloc(320, 0x7f), Date.now());
+            h?.onDone();
+          }
+        },
+        cancelContext: (contextId) => {
+          cancelledContexts.push(contextId);
+        },
+        close: () => {},
+      }));
+      const openHandlers = new Map<string, any>();
+      configureTranslatorDialer({
+        createGuestLeg: async () => ({ sid: "CA_guest_hold" }),
+        hangup: async () => {},
+      });
+
+      const handlers = new Map<string, (ev: TranslationEvent) => void>();
+      const provider: RealtimeTranslationProvider = {
+        name: "fake-hold-stt",
+        async startSession(cfg) {
+          const legKey = cfg.sourceLangHint === "ru" ? "owner" : "guest";
+          const session: RealtimeTranslationSession = {
+            provider: "fake",
+            model: "gpt-realtime",
+            sendAudio() {},
+            onEvent(cb) { handlers.set(legKey, cb); },
+            async stop() {},
+            cancel() {},
+          };
+          return session;
+        },
+      };
+
+      const callId = `hold-stt-${Date.now()}`;
+      registerTranslatorCall({
+        id: callId,
+        ownerId: "owner-hold",
+        ownerCallSid: "CA_owner_hold",
+        guestNumber: "+18005550199",
+        callerId: "+15550001111",
+        baseUrl: "https://example.test",
+        cloneVoiceId: "voice_owner_hold",
+        cloneProvider: "elevenlabs",
+        playbackPreference: "clone",
+      });
+
+      const ownerWs = new FakeWs();
+      const guestWs = new FakeWs();
+      const origGuestSend = guestWs.send.bind(guestWs);
+      guestWs.send = (data: string) => {
+        origGuestSend(data);
+        const msg = JSON.parse(data);
+        if (msg.event === "mark" && msg.mark?.name) {
+          queueMicrotask(() => {
+            guestWs.emit("message", Buffer.from(JSON.stringify({ event: "mark", mark: { name: msg.mark.name } })));
+          });
+        }
+      };
+      handleTranslatorTwilioStream(ownerWs as any, provider);
+      handleTranslatorTwilioStream(guestWs as any, provider);
+      ownerWs.emit("message", Buffer.from(JSON.stringify({
+        event: "start",
+        start: { streamSid: "MZ_owner_h", callSid: "CA_owner_hold", customParameters: { translatorCallId: callId, translatorLeg: "owner" } },
+      })));
+      await vi.advanceTimersByTimeAsync(20);
+      guestWs.emit("message", Buffer.from(JSON.stringify({
+        event: "start",
+        start: { streamSid: "MZ_guest_h", callSid: "CA_guest_hold", customParameters: { translatorCallId: callId, translatorLeg: "guest" } },
+      })));
+      await vi.advanceTimersByTimeAsync(20);
+
+      const ownerEmit = handlers.get("owner")!;
+      expect(ownerEmit).toBeDefined();
+
+      // Scenario A: Non-digit speech -> streams immediately with 0 ms delay
+      ownerEmit({ type: "response_created", ts: Date.now(), responseId: "resp_nodigit", sourceItemId: "item_nodigit" });
+      ownerEmit({ type: "translated_transcript_delta", text: "Hello, ", responseId: "resp_nodigit" });
+      expect(spokenDeltas.some(d => d.contextId === "resp_nodigit" && d.text === "Hello, ")).toBe(true);
+      ownerEmit({ type: "translated_transcript_done", text: "Hello, how are you?", responseId: "resp_nodigit" });
+      ownerEmit({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 0,
+          responseId: "resp_nodigit", sourceItemId: "item_nodigit",
+          responseStatus: "completed", translatedTranscript: "Hello, how are you?",
+        },
+      });
+
+      // Scenario B: Model outputs wrong digits "554-555-7485." BEFORE STT arrives -> held, then cancelled on numeric STT -> ONLY 3-3-4 STT digits voiced once!
+      spokenDeltas.length = 0;
+      cancelledContexts.length = 0;
+      ownerEmit({ type: "response_created", ts: Date.now(), responseId: "resp_bad_digits", sourceItemId: "item_digits_1" });
+      ownerEmit({ type: "translated_transcript_delta", text: "554-555-7485.", responseId: "resp_bad_digits" });
+      ownerEmit({ type: "translated_transcript_done", text: "554-555-7485.", responseId: "resp_bad_digits" });
+      ownerEmit({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 1,
+          responseId: "resp_bad_digits", sourceItemId: "item_digits_1",
+          responseStatus: "completed", translatedTranscript: "554-555-7485.",
+        },
+      });
+      // Nothing sent to clone yet while waiting for STT!
+      expect(spokenDeltas).toHaveLength(0);
+
+      // STT arrives 300ms later with the verified Russian spoken digits
+      await vi.advanceTimersByTimeAsync(300);
+      ownerEmit({
+        type: "source_transcript",
+        itemId: "item_digits_1",
+        text: "девять пять четыре, пять пять пять, семь четыре восемь пять",
+      });
+      // Flush digit-direct debounce window (1.5s)
+      await vi.advanceTimersByTimeAsync(1600);
+
+      expect(cancelledContexts).toContain("resp_bad_digits");
+      expect(spokenDeltas.some(d => d.text.includes("554"))).toBe(false);
+      const digitDirectTexts = spokenDeltas.filter(d => d.contextId.startsWith("digit-direct-")).map(d => d.text);
+      expect(digitDirectTexts).toEqual([
+        "nine, five, four.",
+        "five, five, five.",
+        "seven, four, eight, five.",
+      ]);
+
+      // Scenario C: Mixed phrase -> model words + STT digits merged in ONE voicing
+      spokenDeltas.length = 0;
+      ownerEmit({ type: "response_created", ts: Date.now(), responseId: "resp_mixed", sourceItemId: "item_mixed" });
+      ownerEmit({ type: "translated_transcript_delta", text: "My number is ", responseId: "resp_mixed" });
+      ownerEmit({ type: "translated_transcript_delta", text: "554-555-7485, the internet isn't working.", responseId: "resp_mixed" });
+      ownerEmit({ type: "translated_transcript_done", text: "My number is 554-555-7485, the internet isn't working.", responseId: "resp_mixed" });
+      ownerEmit({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 2,
+          responseId: "resp_mixed", sourceItemId: "item_mixed",
+          responseStatus: "completed", translatedTranscript: "My number is 554-555-7485, the internet isn't working.",
+        },
+      });
+      // Only the prefix "My number is " streamed before digits; the digit tail is held!
+      expect(spokenDeltas.map(d => d.text)).toEqual(["My number is "]);
+      ownerEmit({
+        type: "source_transcript",
+        itemId: "item_mixed",
+        text: "Мой номер 954-555-7485. Не работает интернет.",
+      });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(spokenDeltas.map(d => d.text)).toEqual([
+        "My number is ",
+        "nine five four, five five five, seven four eight five, the internet isn't working.",
+      ]);
+
+      expireTranslatorCall(callId);
+      configureTranslatorElevenLabsStreamFactory(null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("voices model answer with expanded digits after 1.5s when STT never arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      const spokenDeltas: Array<{ contextId: string; text: string }> = [];
+      const openHandlers = new Map<string, any>();
+      configureTranslatorElevenLabsStreamFactory(() => ({
+        openContext: (_id, _voiceId, handlers) => { openHandlers.set(_id, handlers); },
+        sendDelta: (contextId, text, continueStream) => {
+          spokenDeltas.push({ contextId, text });
+          if (!continueStream) {
+            const h = openHandlers.get(contextId);
+            h?.onChunk(Buffer.alloc(320, 0x7f), Date.now());
+            h?.onDone();
+          }
+        },
+        cancelContext: () => {},
+        close: () => {},
+      }));
+      configureTranslatorDialer({
+        createGuestLeg: async () => ({ sid: "CA_guest_to" }),
+        hangup: async () => {},
+      });
+      const handlers = new Map<string, (ev: TranslationEvent) => void>();
+      const provider: RealtimeTranslationProvider = {
+        name: "fake-hold-timeout",
+        async startSession(cfg) {
+          const legKey = cfg.sourceLangHint === "ru" ? "owner" : "guest";
+          return {
+            provider: "fake",
+            model: "gpt-realtime",
+            sendAudio() {},
+            onEvent(cb) { handlers.set(legKey, cb); },
+            async stop() {},
+            cancel() {},
+          };
+        },
+      };
+      const callId = `hold-timeout-${Date.now()}`;
+      registerTranslatorCall({
+        id: callId,
+        ownerId: "owner-to",
+        ownerCallSid: "CA_owner_to",
+        guestNumber: "+18005550199",
+        callerId: "+15550001111",
+        baseUrl: "https://example.test",
+        cloneVoiceId: "voice_owner_to",
+        cloneProvider: "elevenlabs",
+        playbackPreference: "clone",
+      });
+      const ownerWs = new FakeWs();
+      const guestWs = new FakeWs();
+      handleTranslatorTwilioStream(ownerWs as any, provider);
+      handleTranslatorTwilioStream(guestWs as any, provider);
+      ownerWs.emit("message", Buffer.from(JSON.stringify({
+        event: "start",
+        start: { streamSid: "MZ_owner_to", callSid: "CA_owner_to", customParameters: { translatorCallId: callId, translatorLeg: "owner" } },
+      })));
+      await vi.advanceTimersByTimeAsync(20);
+      guestWs.emit("message", Buffer.from(JSON.stringify({
+        event: "start",
+        start: { streamSid: "MZ_guest_to", callSid: "CA_guest_to", customParameters: { translatorCallId: callId, translatorLeg: "guest" } },
+      })));
+      await vi.advanceTimersByTimeAsync(20);
+
+      const ownerEmit = handlers.get("owner")!;
+      ownerEmit({ type: "response_created", ts: Date.now(), responseId: "resp_timeout", sourceItemId: "item_timeout" });
+      ownerEmit({ type: "translated_transcript_delta", text: "554-555-7485.", responseId: "resp_timeout" });
+      ownerEmit({ type: "translated_transcript_done", text: "554-555-7485.", responseId: "resp_timeout" });
+      ownerEmit({
+        type: "turn_completed",
+        metrics: {
+          provider: "openai-realtime", model: "gpt-realtime", turnIndex: 0,
+          responseId: "resp_timeout", sourceItemId: "item_timeout",
+          responseStatus: "completed", translatedTranscript: "554-555-7485.",
+        },
+      });
+      expect(spokenDeltas).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(DIGIT_STT_HOLD_MS + 50);
+      expect(spokenDeltas.map(d => d.text)).toEqual([
+        "five five four, five five five, seven four eight five.",
+      ]);
+
+      expireTranslatorCall(callId);
+      configureTranslatorElevenLabsStreamFactory(null);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

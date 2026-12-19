@@ -28,15 +28,19 @@ import { generateDtmfMulawFrames, isValidDtmfDigits } from "./dtmfTone";
 import { createRingbackPlayer, type RingbackPlayer } from "./ringbackTone";
 import {
   DIGIT_GROUP_PAUSE_ULAW_BYTES,
+  DIGIT_STT_HOLD_MS,
   MAX_SPOKEN_DIGITS_FOR_BYPASS,
   RU_PHONE_SHORT_TRANSCRIPTION_PROMPT,
   expandPhoneNumbersToEnglishWords,
   extractDigitsFromSpokenText,
   formatDigitsSpokenEnglish,
   formatDigitsSpokenEnglishGroups,
+  hasFourOrMoreDigitsOrNumerals,
   isLikelyTranscriptionPromptHallucination,
   isNumericUtterance,
+  mergeModelTextWithSttDigits,
   normalizeSpeakDigitsInput,
+  textContainsPotentialDigits,
 } from "./digitMode";
 
 const RATE = 24_000;
@@ -150,6 +154,9 @@ type CartesiaStreamTurn = {
   cancelled: boolean;
   playbackStarted: boolean;
   playbackToken?: string;
+  /** True while holding a 4+ digit translation until STT arrives (max 1.5s) to prevent double voicing. */
+  holdingForStt?: boolean;
+  sttHoldTimer?: ReturnType<typeof setTimeout> | null;
   audioChunks: Buffer[];
   totalAudioBytes: number;
   error?: Error;
@@ -490,6 +497,8 @@ export function setTranslatorPassthrough(
   matchedState.cloneTextByResponse.clear();
   matchedState.cloneSourceByResponse.clear();
   for (const [respId, turn] of Array.from(matchedState.cartesiaTurnsByResponse.entries())) {
+    clearSttHoldTimer(turn);
+    turn.holdingForStt = false;
     turn.cancelled = true;
     turn.notify?.();
     matchedState.cartesiaClient?.cancelContext(respId);
@@ -947,6 +956,59 @@ function flushCartesiaWordBoundary(turn: CartesiaStreamTurn, client: CartesiaStr
   }
 }
 
+function clearSttHoldTimer(turn: CartesiaStreamTurn) {
+  if (turn.sttHoldTimer) {
+    clearTimeout(turn.sttHoldTimer);
+    turn.sttHoldTimer = null;
+  }
+}
+
+/**
+ * Resolves a streaming clone turn that was held waiting for STT because its model
+ * translation contained 4+ digits/numerals:
+ * - Numeric STT (4+ digits) + nothing sent to TTS yet -> cancel model turn completely
+ *   (digit-direct voices the verified STT digits once in 3-3-4 groups with 400ms pauses).
+ * - Mixed STT with 4+ digits -> merge STT digits into model's English sentence in one voicing.
+ * - Non-numeric STT or 1.5s timeout -> expand model's digits to English words and voice once.
+ */
+function resolveHeldStreamingNumericTurn(
+  call: RegisteredTranslatorCall,
+  state: BridgeState,
+  turn: CartesiaStreamTurn,
+  sttText: string | undefined,
+): boolean {
+  clearSttHoldTimer(turn);
+  turn.holdingForStt = false;
+  if (turn.cancelled || turn.textDone || state.finalized || state.failed || !state.cartesiaClient) {
+    return false;
+  }
+  const hasNumericStt = Boolean(
+    sttText &&
+    !isLikelyTranscriptionPromptHallucination(sttText) &&
+    isNumericUtterance(sttText) &&
+    extractDigitsFromSpokenText(sttText).length >= MIN_DIGITS_FOR_BYPASS &&
+    extractDigitsFromSpokenText(sttText).length <= MAX_SPOKEN_DIGITS_FOR_BYPASS,
+  );
+  if (hasNumericStt && !turn.sentAnyText) {
+    turn.cancelled = true;
+    turn.notify?.();
+    state.digitBypassResponses.add(turn.responseId);
+    state.digitBypassItems.add(turn.sourceItemId);
+    state.cartesiaClient.cancelContext(turn.responseId);
+    state.cartesiaTurnsByResponse.delete(turn.responseId);
+    state.cartesiaPlaybackQueue = state.cartesiaPlaybackQueue.filter(t => t.responseId !== turn.responseId);
+    return true;
+  }
+  // Mixed phrase (words from model + verified digits from STT) or non-numeric/timeout fallback
+  const merged = mergeModelTextWithSttDigits(turn.pendingWord, sttText);
+  turn.pendingWord = merged;
+  if (turn.sentAnyText || turn.pendingWord.trim().length > 0) {
+    finishCartesiaTurnText(turn, state.cartesiaClient);
+    void drainCartesiaPlaybackQueue(call, state);
+  }
+  return false;
+}
+
 function finishCartesiaTurnText(turn: CartesiaStreamTurn, client: CartesiaStreamClient) {
   if (turn.textDone || turn.cancelled) return;
   turn.textDone = true;
@@ -1204,6 +1266,8 @@ function cancelModelResponsesForItems(state: BridgeState, itemIds: Iterable<stri
     state.cloneTextByResponse.delete(respId);
     const turn = state.cartesiaTurnsByResponse.get(respId);
     if (turn && !turn.playbackStarted) {
+      clearSttHoldTimer(turn);
+      turn.holdingForStt = false;
       turn.cancelled = true;
       turn.notify?.();
       state.cartesiaClient?.cancelContext(respId);
@@ -1587,6 +1651,12 @@ export function handleTranslatorTwilioStream(
     state.cartesiaPlaybackAbortController?.abort();
     state.cartesiaClient?.close();
     state.cartesiaClient = undefined;
+    for (const turn of Array.from(state.cartesiaTurnsByResponse.values())) {
+      clearSttHoldTimer(turn);
+      turn.holdingForStt = false;
+      turn.cancelled = true;
+      turn.notify?.();
+    }
     state.cartesiaPlaybackQueue = [];
     state.cartesiaTurnsByResponse.clear();
     if (failed && reason) {
@@ -1813,6 +1883,14 @@ export function handleTranslatorTwilioStream(
               type: "source_transcript", callSid: call.ownerCallSid, leg, text: ev.text,
               translatedTranscript: completed?.translatedTranscript, itemId: ev.itemId,
             });
+            // Release any streaming model turn that was held waiting for this item's STT.
+            if (leg === "owner" && state && ev.itemId) {
+              for (const heldTurn of Array.from(state.cartesiaTurnsByResponse.values())) {
+                if (heldTurn.sourceItemId === ev.itemId && heldTurn.holdingForStt) {
+                  resolveHeldStreamingNumericTurn(call, state, heldTurn, ev.text);
+                }
+              }
+            }
             // Bypass model translation ONLY when the merged numeric buffer reaches 4+ digits.
             // For 1-3 digit utterances ("двадцать", "квартира 54"), queueDigitDictationFallback holds
             // the turn briefly (1.5s) and releases the model's normal translation if no more digits follow.
@@ -1854,7 +1932,15 @@ export function handleTranslatorTwilioStream(
                       turn.firstDeltaAtMs = Date.now();
                     }
                     turn.pendingWord += ev.text;
-                    flushCartesiaWordBoundary(turn, state.cartesiaClient);
+                    // If the model starts outputting digits/numerals, hold flushing to TTS until
+                    // translated_transcript_done so we can check for 4+ digits and wait for STT.
+                    // Ordinary speech without digits flushes immediately with 0 ms added latency.
+                    if (!turn.holdingForStt && textContainsPotentialDigits(turn.pendingWord)) {
+                      turn.holdingForStt = true;
+                    }
+                    if (!turn.holdingForStt) {
+                      flushCartesiaWordBoundary(turn, state.cartesiaClient);
+                    }
                   }
                 } else {
                   // translated_transcript_done: flush any remaining tail (or full text if no deltas arrived).
@@ -1868,8 +1954,26 @@ export function handleTranslatorTwilioStream(
                     if (turn.firstDeltaAtMs === null) turn.firstDeltaAtMs = Date.now();
                     turn.pendingWord = ev.text;
                   }
-                  if (turn.sentAnyText || turn.pendingWord.trim().length > 0) {
-                    finishCartesiaTurnText(turn, state.cartesiaClient);
+                  const bufferedText = turn.pendingWord;
+                  if (hasFourOrMoreDigitsOrNumerals(bufferedText)) {
+                    const existingStt = state.transcriptsByItem.get(turn.sourceItemId);
+                    if (existingStt !== undefined) {
+                      resolveHeldStreamingNumericTurn(call, state, turn, existingStt);
+                    } else {
+                      const activeCall = call;
+                      turn.holdingForStt = true;
+                      clearSttHoldTimer(turn);
+                      turn.sttHoldTimer = setTimeout(() => {
+                        resolveHeldStreamingNumericTurn(activeCall, state, turn, undefined);
+                      }, DIGIT_STT_HOLD_MS);
+                      turn.sttHoldTimer.unref?.();
+                    }
+                  } else {
+                    turn.holdingForStt = false;
+                    clearSttHoldTimer(turn);
+                    if (turn.sentAnyText || turn.pendingWord.trim().length > 0) {
+                      finishCartesiaTurnText(turn, state.cartesiaClient);
+                    }
                   }
                 }
               }
@@ -1977,6 +2081,10 @@ export function handleTranslatorTwilioStream(
                 finishBridge(true, "Owner cloned voice received an incomplete or non-English translation");
                 return;
               }
+              if (turn.holdingForStt) {
+                // Waiting up to 1.5s for STT before voicing 4+ digit utterance.
+                return;
+              }
               if (!turn.textDone && state.cartesiaClient) {
                 finishCartesiaTurnText(turn, state.cartesiaClient);
               }
@@ -2002,7 +2110,7 @@ export function handleTranslatorTwilioStream(
                 state.cloneTextByResponse.delete(responseId);
                 state.cloneSourceByResponse.delete(responseId);
               }
-              let text = expandPhoneNumbersToEnglishWords((responseText || "").trim());
+              let text = mergeModelTextWithSttDigits((responseText || "").trim(), metrics.sourceTranscript);
               if (!text && isNumericUtterance(metrics.sourceTranscript || "")) {
                 const digits = extractDigitsFromSpokenText(metrics.sourceTranscript || "");
                 if (digits) {
