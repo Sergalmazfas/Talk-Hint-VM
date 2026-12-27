@@ -32,6 +32,8 @@ export const DEFAULT_VAD_SILENCE_MS = 500;
 export const DEFAULT_SERVER_VAD_SILENCE_MS = 350;
 export const DIGIT_MODE_VAD_SILENCE_MS = 1_500;
 export const ACTIVE_SPEECH_RMS_THRESHOLD = 300;
+/** A requested translation with no response.done/error by then is given up. */
+export const TRANSLATE_TIMEOUT_MS = 10_000;
 
 export type TranslatorTurnDetectionMode = "semantic" | "server";
 
@@ -232,6 +234,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   // requestEventId is set; everything behind it waits its turn.
   private requestEventId?: string;
   private requestSequence = 0;
+  private requestTimer?: ReturnType<typeof setTimeout>;
+  // Responses given up by the watchdog: their late events are ignored.
+  private timedOutResponseIds = new Set<string>();
   private speechStartMsByItem = new Map<string, number>();
   private speechEndMsByItem = new Map<string, number>();
   private itemTiming = new Map<string, { speechStartTs?: number; speechEndTs?: number; speechEndToTurnEndMs?: number }>();
@@ -262,6 +267,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
 
   private emit(ev: TranslationEvent) {
     if (ev.type === "closed") {
+      this.clearRequestTimer();
       if (this.closedEmitted) return;
       this.closedEmitted = true;
     }
@@ -528,13 +534,56 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       this.sendJson({
         type: "response.create",
         event_id: this.requestEventId,
-        // Later turns are already in the conversation: pin this response to its own.
-        ...(this.pendingUserItems.length > 1
-          ? { response: { input: [{ type: "item_reference", id: head }] } }
-          : {}),
+        response: {
+          // Echoed back on the response: tells a late answer from the current one.
+          metadata: { translate_request: this.requestEventId },
+          // Later turns are already in the conversation: pin this response to its own.
+          ...(this.pendingUserItems.length > 1 ? { input: [{ type: "item_reference", id: head }] } : {}),
+        },
       });
+      this.armRequestTimer();
       return;
     }
+  }
+
+  private clearRequestTimer() {
+    if (this.requestTimer) clearTimeout(this.requestTimer);
+    this.requestTimer = undefined;
+  }
+
+  private armRequestTimer() {
+    this.clearRequestTimer();
+    this.requestTimer = setTimeout(() => this.timeOutRequest(), TRANSLATE_TIMEOUT_MS);
+    this.requestTimer.unref?.();
+  }
+
+  /** The provider never finished the requested translation: give up and move on. */
+  private timeOutRequest() {
+    this.requestTimer = undefined;
+    if (!this.connected || !this.requestEventId) return;
+    const request = this.requestEventId;
+    const responseId = this.currentResponseId;
+    this.requestEventId = undefined;
+    this.currentResponseId = undefined;
+    this.cancelOnCreate = false;
+    this.responsesForHeadItem = 0;
+    const sourceItemId = this.pendingUserItems.shift();
+    if (responseId) this.abandonResponse(responseId);
+    if (sourceItemId) this.dropItem(sourceItemId);
+    this.translatedTranscript = "";
+    this.audioOutBytes = 0;
+    log(`[Translator] translate_timeout request=${request} item=${sourceItemId} responseId=${responseId ?? "none"}`, "translator");
+    if (responseId) {
+      this.emit({ type: "response_cancelled", ts: Date.now(), reason: "translate_timeout", sourceItemId, responseId });
+    }
+    this.pumpQueue();
+  }
+
+  private abandonResponse(responseId: string) {
+    this.timedOutResponseIds.add(responseId);
+    this.suppressedResponseIds.add(responseId);
+    this.discardedResponseIds.delete(responseId);
+    this.sendJson({ type: "response.cancel", response_id: responseId });
   }
 
   /** Drops an echo/empty turn whether it is queued, being requested or running. */
@@ -585,6 +634,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       this.discardedItems.add(current);
       this.sendJson({ type: "conversation.item.delete", item_id: current });
     }
+    // The cancelled request still has to finish, or the queue would stay blocked.
+    if (this.requestEventId) this.armRequestTimer();
+    else this.clearRequestTimer();
   }
 
   private handleMessage(msg: any) {
@@ -688,6 +740,11 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       case "response.created": {
         const ts = Date.now();
         const rid = msg.response?.id as string | undefined;
+        const request = msg.response?.metadata?.translate_request as string | undefined;
+        if (request && request !== this.requestEventId) {
+          if (rid) this.abandonResponse(rid);
+          break;
+        }
         this.currentResponseId = rid;
         if (this.config.queuedResponses) {
           this.firstAudioTs = undefined;
@@ -835,6 +892,13 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         const details = msg.response?.status_details || {};
         const cancelled = st === "cancelled";
         const responseId = (msg.response?.id as string | undefined) ?? this.currentResponseId;
+        // A given-up response must not consume the turn that replaced it.
+        if (responseId && this.timedOutResponseIds.delete(responseId)) {
+          this.finishedResponseIds.add(responseId);
+          this.suppressedResponseIds.delete(responseId);
+          break;
+        }
+        this.clearRequestTimer();
         if (responseId) {
           this.finishedResponseIds.add(responseId);
           // Bench sessions are short; cap defensively anyway.
@@ -968,6 +1032,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           break;
         }
         if (this.requestEventId && msg.error?.event_id === this.requestEventId) {
+          this.clearRequestTimer();
           this.requestEventId = undefined;
           this.cancelOnCreate = false;
           const failed = this.pendingUserItems.shift();
@@ -986,6 +1051,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   }
 
   async stop(): Promise<void> {
+    this.clearRequestTimer();
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.close(1000, "client stop");
     }

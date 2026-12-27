@@ -42,8 +42,12 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
 
   const ownerTurns = turns.filter((t) => t.leg === "owner");
   const guestTurns = turns.filter((t) => t.leg === "guest");
+  const overflowDropped = new Set<string>(
+    Array.isArray(metadata.translatorOverflowDropped) ? metadata.translatorOverflowDropped : [],
+  );
+  const isOverflow = (t: TranslatorTurn) => !!t.responseId && overflowDropped.has(t.responseId);
   const droppedOwnerTurns = ownerTurns.filter(
-    (t) => t.cancelled || t.responseStatus === "cancelled" || !String(t.translatedTranscript || "").trim(),
+    (t) => isOverflow(t) || t.cancelled || t.responseStatus === "cancelled" || !String(t.translatedTranscript || "").trim(),
   );
   const spokenOwnerTurns = ownerTurns.length - droppedOwnerTurns.length;
 
@@ -90,9 +94,9 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
     const src = String(t.sourceTranscript || "(пусто)").replace(/\s+/g, " ").trim();
     const tr = String(t.translatedTranscript || "").replace(/\s+/g, " ").trim();
     const timing = t.responseId ? timingByResponse.get(t.responseId) : undefined;
-    const isDropped = t.cancelled || t.responseStatus === "cancelled" || !tr;
+    const isDropped = isOverflow(t) || t.cancelled || t.responseStatus === "cancelled" || !tr;
     if (isDropped) {
-      const reason = t.cancelReason || t.responseStatus || "пустой перевод";
+      const reason = isOverflow(t) ? "переполнение очереди озвучки" : t.cancelReason || t.responseStatus || "пустой перевод";
       ownerLines.push(`${idx + 1}. [${gapSec}] «${src}» → [ПРОПАЛА: ${reason}]`);
     } else {
       const audioMs = timing?.speechToFirstPacketMs ?? timing?.firstTwilioPacketMs;
@@ -112,6 +116,7 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
     `Звонок в Translator: ${call?.to_number || "номер не указан"}${durationSec !== null ? `, ${durationSec}с` : ""}.`,
     ...(guestStatusLine ? [guestStatusLine] : []),
     `Фраз владельца: ${ownerTurns.length} (озвучено ${spokenOwnerTurns}, пропало ${droppedOwnerTurns.length}). Фраз собеседника: ${guestTurns.length}.`,
+    ...(overflowDropped.size ? [`Выброшено из переполненной очереди озвучки: ${overflowDropped.size}.`] : []),
     `Конец речи → конец фразы: среднее ${formatMs(avgSpeechEndToTurnEndMs)} (замеров ${turnEndSamples.length}).`,
     `Время до звука (клон): p50 ${formatMs(p50)}, p95 ${formatMs(p95)} (замеров ${firstPacketSamples.length}).`,
     `Паузы >40 мс: ${gapsOver40Total}${maxGapMs > 0 ? ` (макс ${formatMs(maxGapMs)})` : ""}.`,
@@ -141,6 +146,7 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
       ownerTurnsTotal: ownerTurns.length,
       ownerTurnsSpoken: spokenOwnerTurns,
       ownerTurnsDropped: droppedOwnerTurns.length,
+      queueOverflowDropped: overflowDropped.size,
       guestTurnsTotal: guestTurns.length,
       firstPacketP50Ms: p50,
       firstPacketP95Ms: p95,
@@ -150,7 +156,7 @@ export function buildTranslatorCallNotice(call: any, environment: string) {
       droppedPhrases: droppedOwnerTurns.map((t) => ({
         turnIndex: t.turnIndex ?? null,
         sourceTranscript: t.sourceTranscript ?? "",
-        reason: t.cancelReason || t.responseStatus || "empty_translation",
+        reason: isOverflow(t) ? "queue_overflow" : t.cancelReason || t.responseStatus || "empty_translation",
       })),
     },
     letter: {

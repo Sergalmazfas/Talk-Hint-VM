@@ -2,6 +2,8 @@
 // cancelled by any new sound, and "Speak myself" closed the provider connection.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
+import { buildTranslatorCallNotice } from "../callLab/translatorNotice";
+import { storage } from "../storage";
 import { OpenAIRealtimeTranslationSession } from "../translation/openaiRealtimeTranslator";
 import {
   configureTranslatorDialer,
@@ -128,8 +130,15 @@ async function startCall() {
   };
 }
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => {
+  vi.useFakeTimers();
+  // Calls here are synthetic: keep the bridge away from the database.
+  vi.spyOn(storage, "getCallByCallSid").mockResolvedValue(undefined);
+  vi.spyOn(storage, "mergeCallMetadataByCallSid").mockResolvedValue(undefined as any);
+  vi.spyOn(storage, "updateCallTranscriptByCallSid").mockResolvedValue(undefined as any);
+});
 afterEach(() => {
+  vi.restoreAllMocks();
   configureTranslatorElevenLabsStreamFactory(undefined);
   vi.useRealTimers();
 });
@@ -300,6 +309,103 @@ describe("Translator recovery (26.12 call)", () => {
     expect(error).toMatchObject({ fatal: false });
     expect(error.message).toContain("не восстановился");
     expect(getTranslatorBridgeSnapshot(call.id)!.legCount).toBe(2);
+    call.end();
+  });
+
+  it("gives up on an unanswered translation after 10 s and translates the next phrase", async () => {
+    const call = await startCall();
+    call.owner.speak("unanswered");
+    call.owner.speak("next");
+    await call.tick(9_800);
+    expect(call.owner.count("response.create")).toBe(1);
+    await call.tick(200);
+    expect(call.owner.count("response.create")).toBe(2);
+    expect(call.owner.sent).toContainEqual({ type: "conversation.item.delete", item_id: "unanswered" });
+    call.owner.answer("Next phrase.");
+    await call.tick(500);
+    expect(call.spoken()).toEqual(["Next phrase."]);
+    call.end();
+  });
+
+  it("a response that started and hung does not block the queue or disturb the next one", async () => {
+    const call = await startCall();
+    call.owner.speak("hung");
+    const stuck = call.owner.created();
+    call.owner.text(stuck, "Half a ");
+    call.owner.speak("next");
+    await call.tick(10_000);
+    expect(call.owner.sent).toContainEqual({ type: "response.cancel", response_id: stuck });
+    const r = call.owner.created();
+    call.owner.done(stuck, "Half a sentence.", "cancelled"); // late end of the old one
+    call.owner.text(r, "Next phrase.");
+    call.owner.done(r, "Next phrase.");
+    await call.tick(500);
+    expect(call.spoken()).toEqual(["Next phrase."]);
+    expect(getTranslatorBridgeSnapshot(call.id)!.errors).toEqual([]);
+    call.end();
+  });
+
+  it("ignores an answer to a timed-out request that only starts late", async () => {
+    const call = await startCall();
+    call.owner.speak("slow");
+    call.owner.speak("next");
+    const request = () => call.owner.sent.filter(m => m.type === "response.create").at(-1).response.metadata;
+    const old = request();
+    await call.tick(10_000);
+    call.owner.server({ type: "response.created", response: { id: "late", metadata: old } });
+    call.owner.done("late", "Too late.");
+    call.owner.server({ type: "response.created", response: { id: "current", metadata: request() } });
+    call.owner.text("current", "Next phrase.");
+    call.owner.done("current", "Next phrase.");
+    await call.tick(500);
+    expect(call.spoken()).toEqual(["Next phrase."]);
+    call.end();
+  });
+
+  it("keeps watching a request cancelled by 'Speak myself' whose end never arrives", async () => {
+    const call = await startCall();
+    call.owner.speak("running");
+    call.owner.created();
+    call.passthrough(true);
+    await call.tick(1_100);
+    call.passthrough(false);
+    call.ownerAudio();
+    call.owner.speak("next");
+    await call.tick(10_000);
+    call.owner.answer("Next phrase.");
+    await call.tick(500);
+    expect(call.spoken()).toEqual(["Next phrase."]);
+    call.end();
+  });
+
+  it("drops the oldest unvoiced phrase when a ninth arrives, and the call goes on", async () => {
+    const metadata: Record<string, any> = {};
+    vi.mocked(storage.mergeCallMetadataByCallSid).mockImplementation(async (_sid: string, patch: any) => {
+      Object.assign(metadata, patch);
+      return undefined as any;
+    });
+    const call = await startCall();
+    // Twilio has not finished playing the first phrase, so the others wait.
+    call.ownerWs.send = (data: string) => { call.ownerWs.sent.push(JSON.parse(data)); };
+    for (let i = 1; i <= 9; i++) {
+      call.owner.speak(`p${i}`);
+      call.owner.answer(`Phrase ${i}.`);
+      await call.tick(50);
+    }
+    expect(getTranslatorBridgeSnapshot(call.id)!.legCount).toBe(2);
+    expect(call.ownerWs.readyState).toBe(1);
+    const marks = () => call.ownerWs.sent.filter(m => m.event === "mark");
+    for (let i = 0; i < marks().length; i++) {
+      call.ownerWs.emit("message", Buffer.from(JSON.stringify(marks()[i])));
+      await call.tick(100);
+    }
+    expect(marks()).toHaveLength(8); // phrase 1 and 3..9
+    expect(metadata.translatorOverflowDropped).toHaveLength(1);
+    const notice = buildTranslatorCallNotice({ metadata }, "test");
+    expect(notice.analysis.queueOverflowDropped).toBe(1);
+    expect(notice.analysis.droppedPhrases).toEqual([
+      expect.objectContaining({ reason: "queue_overflow", sourceTranscript: "", turnIndex: 1 }),
+    ]);
     call.end();
   });
 });
