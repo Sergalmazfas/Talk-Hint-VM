@@ -27,6 +27,7 @@ describe("Translator live voice passthrough ('Говорю сам')", () => {
     try {
       const ownerSendAudio = vi.fn();
       const ownerCancel = vi.fn();
+      const ownerInterrupt = vi.fn();
       const handlers = new Map<string, (ev: TranslationEvent) => void>();
       const fakeProvider: RealtimeTranslationProvider = {
         name: "fake-provider",
@@ -36,6 +37,7 @@ describe("Translator live voice passthrough ('Говорю сам')", () => {
             sendAudio: isOwner ? ownerSendAudio : vi.fn(),
             stop: vi.fn(async () => {}),
             cancel: isOwner ? ownerCancel : vi.fn(),
+            interrupt: isOwner ? ownerInterrupt : vi.fn(),
             onEvent: (fn) => { handlers.set(isOwner ? "owner" : "guest", fn); },
           } as RealtimeTranslationSession;
         }),
@@ -92,7 +94,8 @@ describe("Translator live voice passthrough ('Говорю сам')", () => {
       // Enable passthrough ("Говорю сам" pressed)
       const onRes = setTranslatorPassthrough(ownerId, ownerCallSid, true);
       expect(onRes).toEqual({ ok: true, on: true });
-      expect(ownerCancel).toHaveBeenCalled();
+      expect(ownerInterrupt).toHaveBeenCalledTimes(1);
+      expect(ownerCancel).not.toHaveBeenCalled(); // connection stays open
       expect(ownerWs.sent.some((m) => m.event === "clear")).toBe(true);
       expect(guestWs.sent.some((m) => m.event === "clear")).toBe(true);
 
@@ -105,6 +108,7 @@ describe("Translator live voice passthrough ('Говорю сам')", () => {
       expect(guestDirect).toHaveLength(2);
       expect(guestDirect[0].streamSid).toBe("MZ_guest_pt");
 
+      await vi.advanceTimersByTimeAsync(1_000);
       // Release button -> stops passthrough, logs "YOU (сам, EN): живой голос", restores normal translation
       const offRes = setTranslatorPassthrough(ownerId, ownerCallSid, false);
       expect(offRes).toEqual({ ok: true, on: false, framesForwarded: 2 });
@@ -114,6 +118,7 @@ describe("Translator live voice passthrough ('Говорю сам')", () => {
       ownerWs.emit("message", Buffer.from(JSON.stringify({ event: "media", media: { payload: frame1 } })));
       expect(ownerSendAudio).toHaveBeenCalledTimes(2);
 
+      await vi.advanceTimersByTimeAsync(1_000);
       // Auto-stop after 30s if stop command never arrives
       expect(setTranslatorPassthrough(ownerId, ownerCallSid, true)).toEqual({ ok: true, on: true });
       await vi.advanceTimersByTimeAsync(PASSTHROUGH_AUTO_STOP_MS + 100);

@@ -7,7 +7,10 @@ import {
   openaiRealtimeTranslationProvider,
   resolveTranslatorTurnDetectionMode,
 } from "./openaiRealtimeTranslator";
-import type { RealtimeTranslationProvider, RealtimeTranslationSession, TranslationTurnMetrics } from "./provider";
+import type {
+  RealtimeTranslationConfig, RealtimeTranslationProvider, RealtimeTranslationSession, TranslationTurnMetrics,
+} from "./provider";
+import { tlog } from "./logger";
 import { storage } from "../storage";
 import {
   isSafeEnglishTranslation, synthesizeCloneSpeech, synthesizeCartesiaCloneSpeech,
@@ -211,6 +214,10 @@ type BridgeState = {
   digitHeldItems: Set<string>;
   digitBypassItems: Set<string>;
   digitBypassResponses: Set<string>;
+  passthroughToggle?: {
+    changedAtMs: number;
+    deferred?: ReturnType<typeof setTimeout>;
+  };
   passthrough?: {
     on: boolean;
     startedAtMs: number;
@@ -380,9 +387,13 @@ export type TranslatorDtmfResult =
   | { ok: false; code: "invalid_digits" | "call_not_found" | "guest_not_connected"; error: string };
 
 export const PASSTHROUGH_AUTO_STOP_MS = 30_000;
+/** "Speak myself" never switches twice within this window (double-tap guard). */
+export const PASSTHROUGH_MIN_TOGGLE_MS = 1_000;
+/** Translated phrases waiting for playback before the bridge gives up. */
+const CLONE_QUEUE_LIMIT = 8;
 
 export type TranslatorPassthroughResult =
-  | { ok: true; on: boolean; framesForwarded?: number }
+  | { ok: true; on: boolean; framesForwarded?: number; deferred?: boolean }
   | { ok: false; code: "invalid_body" | "call_not_found" | "guest_not_connected"; error: string };
 
 function stopTranslatorPassthrough(
@@ -397,6 +408,7 @@ function stopTranslatorPassthrough(
     pt.timer = null;
   }
   pt.on = false;
+  state.passthroughToggle = { ...state.passthroughToggle, changedAtMs: Date.now() };
   const framesForwarded = pt.framesForwarded;
   const now = Date.now();
   const label = "YOU (сам, EN): живой голос";
@@ -476,14 +488,38 @@ export function setTranslatorPassthrough(
   if (!matchedCall || !matchedState) {
     return { ok: false, code: "call_not_found", error: "No active Translator call found for this user" };
   }
+  const guest = matchedState.legs.get("guest");
+  if (rawOn && (!guest || guest.ws.readyState !== guest.ws.OPEN)) {
+    return { ok: false, code: "guest_not_connected", error: "Remote party is not connected yet" };
+  }
+  const active = !!matchedState.passthrough?.on;
+  const toggle = matchedState.passthroughToggle;
+  if (toggle?.deferred) {
+    clearTimeout(toggle.deferred);
+    toggle.deferred = undefined;
+  }
+  if (rawOn === active) {
+    return rawOn ? { ok: true, on: true } : { ok: true, on: false, framesForwarded: 0 };
+  }
+  // The button is push-to-talk: a release inside the window is delayed, never
+  // dropped, otherwise live voice would stay on air until the auto-stop.
+  const waitMs = toggle ? toggle.changedAtMs + PASSTHROUGH_MIN_TOGGLE_MS - Date.now() : 0;
+  if (toggle && waitMs > 0) {
+    const call = matchedCall, state = matchedState;
+    toggle.deferred = setTimeout(() => {
+      toggle.deferred = undefined;
+      if (activeCalls.get(call.id) === state && !state.finalized && !state.failed) {
+        setTranslatorPassthrough(ownerId, callId, rawOn);
+      }
+    }, waitMs);
+    (toggle.deferred as any).unref?.();
+    return { ok: true, on: rawOn, deferred: true };
+  }
   if (!rawOn) {
     const frames = stopTranslatorPassthrough(matchedCall, matchedState, false);
     return { ok: true, on: false, framesForwarded: frames };
   }
-  const guest = matchedState.legs.get("guest");
-  if (!guest || guest.ws.readyState !== guest.ws.OPEN) {
-    return { ok: false, code: "guest_not_connected", error: "Remote party is not connected yet" };
-  }
+  matchedState.passthroughToggle = { changedAtMs: Date.now() };
 
   // Stop any current clone playback & clear translation queues immediately
   for (const legEntry of Array.from(matchedState.legs.values())) {
@@ -511,7 +547,8 @@ export function setTranslatorPassthrough(
     matchedState.digitDictation = undefined;
   }
   matchedState.digitHeldItems.clear();
-  matchedState.legs.get("owner")?.session?.cancel();
+  // Keep the provider connection: translation resumes in the same session.
+  matchedState.legs.get("owner")?.session?.interrupt?.();
 
   if (matchedState.passthrough?.timer) {
     clearTimeout(matchedState.passthrough.timer);
@@ -1422,7 +1459,7 @@ function enqueueDirectCloneSpeech(
       void drainCartesiaPlaybackQueue(call, state);
     }
   } else if (call.cloneVoiceId) {
-    if (state.cloneQueue.length < 3) {
+    if (state.cloneQueue.length < CLONE_QUEUE_LIMIT) {
       state.cloneQueue.push({
         responseId: syntheticId,
         sourceItemId: syntheticId,
@@ -1472,7 +1509,7 @@ function flushDigitDictationFallback(call: RegisteredTranslatorCall, state: Brid
         metrics: held.metrics,
       });
       if (call.cloneVoiceId && !useStreamingClone(call)) {
-        if (state.cloneQueue.length < 3) {
+        if (state.cloneQueue.length < CLONE_QUEUE_LIMIT) {
           state.cloneQueue.push({
             responseId: held.responseId,
             sourceItemId: held.sourceItemId,
@@ -1589,6 +1626,40 @@ function queueDigitDictationFallback(
   (state.digitDictation.timer as any).unref?.();
 }
 
+/** Releases everything that waits for events a dead provider session will never send. */
+function abandonTurns(state: BridgeState, leg: TranslatorLeg) {
+  const owner = state.legs.get("owner");
+  const mark = (name?: string) => {
+    if (name && owner && owner.ws.readyState === owner.ws.OPEN) {
+      owner.ws.send(JSON.stringify({ event: "mark", streamSid: owner.streamSid, mark: { name } }));
+    }
+  };
+  mark(state.translationPlaybackTokenByLeg.get(leg));
+  state.translationPlaybackTokenByLeg.delete(leg);
+  if (leg === "guest") {
+    mark(state.guestOriginal.playbackToken);
+    state.guestOriginal = { speaking: false, preRoll: [] };
+    return;
+  }
+  for (const [respId, turn] of Array.from(state.cartesiaTurnsByResponse.entries())) {
+    if (turn.textDone) continue; // Fully translated: let it finish playing.
+    clearSttHoldTimer(turn);
+    turn.holdingForStt = false;
+    turn.cancelled = true;
+    turn.notify?.();
+    state.cartesiaClient?.cancelContext(respId);
+    state.cartesiaTurnsByResponse.delete(respId);
+    state.cartesiaPlaybackQueue = state.cartesiaPlaybackQueue.filter(t => t !== turn);
+    if (state.cartesiaActivePlaybackTurn === turn) {
+      if (turn.playbackToken) state.ownerPlaybackTokens.delete(turn.playbackToken);
+      state.cartesiaPlaybackAbortController?.abort();
+    }
+  }
+  state.cloneSourceByResponse.clear();
+  state.cloneTextByResponse.clear();
+  state.digitHeldItems.clear();
+}
+
 /** Pair two independently-streamed Twilio legs with explicit asymmetric routing. */
 export function handleTranslatorTwilioStream(
   ws: WebSocket,
@@ -1645,6 +1716,7 @@ export function handleTranslatorTwilioStream(
       state.passthrough.timer = null;
     }
     if (state.passthrough) state.passthrough.on = false;
+    if (state.passthroughToggle?.deferred) clearTimeout(state.passthroughToggle.deferred);
     if (reason) state.errors.push(reason);
     state.cloneAbortController?.abort();
     state.cloneQueue = [];
@@ -1728,7 +1800,8 @@ export function handleTranslatorTwilioStream(
       }
       state.startedLegs.add(leg);
       try {
-        session = await provider.startSession({
+        const sessionConfig: RealtimeTranslationConfig = {
+          queuedResponses: true,
           languages: ["ru", "en"],
           sourceLangHint: leg === "owner" ? "ru" : "en",
           noiseReduction: leg === "owner" ? "none" : "far_field",
@@ -1746,7 +1819,8 @@ export function handleTranslatorTwilioStream(
           voice: leg === "owner" && call.cloneVoiceId ? undefined : call.voices[leg],
           inputFormat: { encoding: "pcm16", sampleRateHz: RATE },
           outputFormat: { encoding: "pcm16", sampleRateHz: RATE },
-        });
+        };
+        session = await provider.startSession(sessionConfig);
         // The socket may have disappeared while provider startup was in
         // flight. Never resurrect a finalized bridge or originate a PSTN leg.
         if (socketClosed || ws.readyState !== ws.OPEN || activeCalls.get(call.id) !== state || state.finalized) {
@@ -1754,7 +1828,12 @@ export function handleTranslatorTwilioStream(
           session = null;
           return;
         }
-        session.onEvent(ev => {
+        const attachSession = (attached: RealtimeTranslationSession) => attached.onEvent(ev => {
+          if (session !== attached) return;
+          if (ev.type === "closed") {
+            void recoverSession(attached);
+            return;
+          }
           const state = call ? activeCalls.get(call.id) : undefined;
           if (!state || state.failed || state.finalized) return;
           if (ev.type === "translated_audio" && call && leg) {
@@ -1823,7 +1902,7 @@ export function handleTranslatorTwilioStream(
               state.cloneSourceByResponse.set(ev.responseId, ev.sourceItemId);
               if (useStreamingClone(call)) {
                 const activeCount = state.cartesiaPlaybackQueue.length + (state.cartesiaActivePlaybackTurn ? 1 : 0);
-                if (activeCount >= 3) {
+                if (activeCount >= CLONE_QUEUE_LIMIT) {
                   finishBridge(true, "Owner cloned voice translation queue is full");
                   return;
                 }
@@ -2135,7 +2214,7 @@ export function handleTranslatorTwilioStream(
                 finishBridge(true, "Owner cloned voice received an incomplete or non-English translation");
                 return;
               }
-              if (state.cloneQueue.length >= 3) {
+              if (state.cloneQueue.length >= CLONE_QUEUE_LIMIT) {
                 finishBridge(true, "Owner cloned voice translation queue is full");
                 return;
               }
@@ -2214,6 +2293,43 @@ export function handleTranslatorTwilioStream(
             else { state?.errors.push(ev.message); persist(); sendFeed(call.ownerId, { type: "error", callSid: call.ownerCallSid, message: ev.message, fatal: false }); }
           }
         });
+        // The provider connection died mid-call: reconnect once, then tell the owner.
+        let reconnected = false;
+        const recoverSession = async (lost: RealtimeTranslationSession) => {
+          const current = call && leg ? activeCalls.get(call.id) : undefined;
+          if (!call || !leg || !current || current.failed || current.finalized || socketClosed || session !== lost) return;
+          const tag = `leg=${leg} callSid=${call.ownerCallSid}`;
+          const giveUp = (why: string) => {
+            tlog(`[Translator] reconnect failed ${tag}: ${why}`, "translator");
+            const message = leg === "owner"
+              ? "Перевод вашей речи отключился и не восстановился. Положите трубку и позвоните снова."
+              : "Перевод речи собеседника отключился и не восстановился. Положите трубку и позвоните снова.";
+            current.errors.push(`Translator connection lost (${leg}): ${why}`);
+            persist();
+            sendFeed(call!.ownerId, { type: "error", callSid: call!.ownerCallSid, message, fatal: false });
+          };
+          abandonTurns(current, leg);
+          if (reconnected) return giveUp("closed again after one reconnect");
+          reconnected = true;
+          tlog(`[Translator] connection closed unexpectedly, reconnecting ${tag}`, "translator");
+          current.errors.push(`Translator connection closed unexpectedly (${leg}); reconnecting`);
+          persist();
+          try {
+            const next = await provider.startSession(sessionConfig);
+            if (socketClosed || activeCalls.get(call.id) !== current || current.finalized) {
+              next.cancel();
+              return;
+            }
+            session = next;
+            const entry = current.legs.get(leg);
+            if (entry) entry.session = next;
+            attachSession(next);
+            tlog(`[Translator] reconnected ${tag}`, "translator");
+          } catch (error: any) {
+            giveUp(error?.message || "connect failed");
+          }
+        };
+        attachSession(session);
         state.legs.set(leg, { ws, streamSid, session });
         if (leg === "guest") {
           recordGuestStatus(call, state, "answered", "stream_started");

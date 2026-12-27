@@ -228,6 +228,19 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
   // the caller — so that the provider's propagation delay after `response.cancel`
   // cannot cause hallucinated audio to play. Cleaned up at response.done.
   private suppressedResponseIds = new Set<string>();
+  // Queued mode: pendingUserItems[0] is the turn being translated while
+  // requestEventId is set; everything behind it waits its turn.
+  private requestEventId?: string;
+  private requestSequence = 0;
+  private speechStartMsByItem = new Map<string, number>();
+  private speechEndMsByItem = new Map<string, number>();
+  private itemTiming = new Map<string, { speechStartTs?: number; speechEndTs?: number; speechEndToTurnEndMs?: number }>();
+  private echoItems = new Set<string>();
+  // Turns dropped by interrupt(): none of their late events reach the caller.
+  private discardedItems = new Set<string>();
+  private discardedResponseIds = new Set<string>();
+  private cancelOnCreate = false;
+  private discardCommits = false;
 
   constructor(config: RealtimeTranslationConfig) {
     this.config = config;
@@ -319,7 +332,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       ...(this.config.transcriptionPrompt ? { prompt: this.config.transcriptionPrompt } : {}),
     };
     const vadThreshold = this.config.serverVadThreshold ?? 0.6;
-    const turnDetection = this.config.manualTurn
+    const baseTurnDetection = this.config.manualTurn
       ? null
       : this.digitModeActive
         ? {
@@ -341,6 +354,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
               prefix_padding_ms: 300,
               silence_duration_ms: this.currentVadSilenceMs,
             };
+    const turnDetection = baseTurnDetection && this.config.queuedResponses
+      ? { ...baseTurnDetection, create_response: false, interrupt_response: false }
+      : baseTurnDetection;
     const noiseReduction = this.config.noiseReduction === "none"
       ? undefined
       : { type: this.config.noiseReduction ?? "near_field" };
@@ -378,6 +394,7 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
 
   sendAudio(chunk: Buffer): void {
     if (!this.connected) return;
+    this.discardCommits = false;
     this.totalInBytes += chunk.length;
     const hasSpeech = pcm16ChunkHasSpeech(chunk);
     const now = Date.now();
@@ -452,7 +469,11 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
     // duration and transcript gates fire), do not cancel or emit again.
     if (opts.responseId && this.suppressedResponseIds.has(opts.responseId)) return;
     if (opts.responseId) this.suppressedResponseIds.add(opts.responseId);
-    this.sendJson({ type: "response.cancel" });
+    // Cancel only a response that is actually running (otherwise the provider
+    // answers response_cancel_not_active).
+    if (opts.responseId && opts.responseId === this.currentResponseId) {
+      this.sendJson({ type: "response.cancel" });
+    }
     this.emit({
       type: "suppressed_microturn",
       ts: opts.ts,
@@ -465,6 +486,105 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       `[Translator] suppressed micro-turn item=${opts.itemId} reason=${opts.reason} audioMs=${opts.audioMs ?? "?"}`,
       "translator",
     );
+  }
+
+  private gateReason(itemId: string): "audio_too_short" | "silence_only" | "prompt_echo" | undefined {
+    if (this.echoItems.has(itemId)) return "prompt_echo";
+    if ((this.itemAudioMs.get(itemId) ?? 0) < (this.config.microturnMinAudioMs ?? MICROTURN_MIN_AUDIO_MS)) {
+      return "audio_too_short";
+    }
+    if (this.itemHadSpeech.get(itemId) === false) return "silence_only";
+    return undefined;
+  }
+
+  private forgetItem(itemId: string) {
+    this.itemAudioMs.delete(itemId);
+    this.itemHadSpeech.delete(itemId);
+    this.itemTiming.delete(itemId);
+    this.echoItems.delete(itemId);
+  }
+
+  /** Removes a turn that will never be translated, also from the model's context. */
+  private dropItem(itemId: string) {
+    this.sendJson({ type: "conversation.item.delete", item_id: itemId });
+    this.forgetItem(itemId);
+  }
+
+  /** Queued mode: request the translation of the oldest committed turn. */
+  private pumpQueue() {
+    if (!this.config.queuedResponses || this.requestEventId || !this.connected) return;
+    while (this.pendingUserItems.length) {
+      const head = this.pendingUserItems[0];
+      const reason = this.gateReason(head);
+      if (reason) {
+        this.pendingUserItems.shift();
+        const audioMs = this.itemAudioMs.get(head);
+        this.emit({ type: "suppressed_microturn", ts: Date.now(), itemId: head, reason, audioMs });
+        log(`[Translator] suppressed micro-turn item=${head} reason=${reason} audioMs=${audioMs ?? "?"}`, "translator");
+        this.dropItem(head);
+        continue;
+      }
+      this.requestEventId = `translate-${++this.requestSequence}`;
+      this.sendJson({
+        type: "response.create",
+        event_id: this.requestEventId,
+        // Later turns are already in the conversation: pin this response to its own.
+        ...(this.pendingUserItems.length > 1
+          ? { response: { input: [{ type: "item_reference", id: head }] } }
+          : {}),
+      });
+      return;
+    }
+  }
+
+  /** Drops an echo/empty turn whether it is queued, being requested or running. */
+  private rejectTurn(itemId: string | undefined, reason: "prompt_echo" | "transcript_empty") {
+    const ts = Date.now();
+    const audioMs = itemId ? this.itemAudioMs.get(itemId) : undefined;
+    const isHead = !itemId || this.pendingUserItems[0] === itemId;
+    if (isHead && this.currentResponseId) {
+      this.suppressMicroturnResponse({ ts, itemId, responseId: this.currentResponseId, reason, audioMs });
+      return;
+    }
+    if (!itemId || !this.pendingUserItems.includes(itemId)) return;
+    this.emit({ type: "suppressed_microturn", ts, itemId, reason, audioMs });
+    log(`[Translator] suppressed micro-turn item=${itemId} reason=${reason} audioMs=${audioMs ?? "?"}`, "translator");
+    if (!this.config.queuedResponses) {
+      // The provider creates the response itself: suppress it when it appears.
+      this.echoItems.add(itemId);
+    } else if (isHead && this.requestEventId) {
+      this.discardedItems.add(itemId);
+      this.cancelOnCreate = true;
+    } else {
+      this.pendingUserItems = this.pendingUserItems.filter((id) => id !== itemId);
+      this.dropItem(itemId);
+    }
+  }
+
+  interrupt(): void {
+    if (!this.connected) return;
+    this.sendJson({ type: "input_audio_buffer.clear" });
+    this.discardCommits = true;
+    this.speechStartTs = undefined;
+    this.speechEndTs = undefined;
+    const running = this.requestEventId !== undefined || this.currentResponseId !== undefined;
+    const current = running ? this.pendingUserItems[0] : undefined;
+    for (const itemId of this.pendingUserItems.slice(running ? 1 : 0)) {
+      this.discardedItems.add(itemId);
+      this.dropItem(itemId);
+    }
+    this.pendingUserItems = current ? [current] : [];
+    if (this.currentResponseId) {
+      this.discardedResponseIds.add(this.currentResponseId);
+      this.suppressedResponseIds.add(this.currentResponseId);
+      this.sendJson({ type: "response.cancel" });
+    } else if (this.requestEventId) {
+      this.cancelOnCreate = true;
+    }
+    if (current) {
+      this.discardedItems.add(current);
+      this.sendJson({ type: "conversation.item.delete", item_id: current });
+    }
   }
 
   private handleMessage(msg: any) {
@@ -489,8 +609,14 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         this.lastActiveSpeechTs = undefined;
         this.turnAudioChunksReceived = 0;
         this.speechEndToTurnEndMs = undefined;
-        this.firstAudioTs = undefined;
-        this.firstTextTs = undefined;
+        // A running response keeps its own latency marks.
+        if (!this.currentResponseId) {
+          this.firstAudioTs = undefined;
+          this.firstTextTs = undefined;
+        }
+        if (msg.item_id && typeof msg.audio_start_ms === "number") {
+          this.speechStartMsByItem.set(msg.item_id, msg.audio_start_ms);
+        }
         // Attribute from the VAD prefix window (300ms) before speech_started.
         const prefixBytes = Math.round((300 / 1000) * this.config.inputFormat.sampleRateHz) * 2;
         this.turnInStartBytes = Math.max(0, this.totalInBytes - prefixBytes);
@@ -500,6 +626,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       case "input_audio_buffer.speech_stopped": {
         const ts = Date.now();
         this.speechEndTs = ts;
+        if (msg.item_id && typeof msg.audio_end_ms === "number") {
+          this.speechEndMsByItem.set(msg.item_id, msg.audio_end_ms);
+        }
         if (typeof this.lastActiveSpeechTs === "number" && this.speechStartTs !== undefined && this.lastActiveSpeechTs >= this.speechStartTs) {
           this.speechEndToTurnEndMs = Math.max(0, ts - this.lastActiveSpeechTs);
         } else if (this.digitModeActive) {
@@ -514,14 +643,33 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       case "input_audio_buffer.committed":
         // The user turn became a conversation item — queue it for response
         // attribution (see pendingUserItems).
+        if (msg.item_id && this.discardCommits) {
+          // Speech committed before the clear reached the provider.
+          this.discardedItems.add(msg.item_id);
+          this.dropItem(msg.item_id);
+          break;
+        }
         if (msg.item_id) {
           this.pendingUserItems.push(msg.item_id);
           // Snapshot audio duration at commit time for the micro-turn gate
           // (checked synchronously at response.created before any audio is
           // produced — bytesToMs converts the byte accumulator).
-          const commitAudioMs = this.turnInBytes
-            ? this.bytesToMs(this.turnInBytes, this.config.inputFormat.sampleRateHz)
-            : 0;
+          // Length comes from the provider's own audio timestamps: event arrival
+          // times (and the bytes counted between them) collapse when events bunch.
+          const startMs = this.speechStartMsByItem.get(msg.item_id);
+          const endMs = this.speechEndMsByItem.get(msg.item_id);
+          this.speechStartMsByItem.delete(msg.item_id);
+          this.speechEndMsByItem.delete(msg.item_id);
+          const commitAudioMs = startMs !== undefined && endMs !== undefined
+            ? Math.max(0, endMs - startMs)
+            : this.turnInBytes
+              ? this.bytesToMs(this.turnInBytes, this.config.inputFormat.sampleRateHz)
+              : 0;
+          this.itemTiming.set(msg.item_id, {
+            speechStartTs: this.speechStartTs,
+            speechEndTs: this.speechEndTs,
+            speechEndToTurnEndMs: this.speechEndToTurnEndMs,
+          });
           this.itemAudioMs.set(msg.item_id, commitAudioMs);
           // Silence-only energy gate: if real audio frames arrived during this turn
           // and NONE reached ACTIVE_SPEECH_RMS_THRESHOLD (including the 400ms VAD
@@ -534,12 +682,24 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
                 this.lastAnyActiveSpeechTs >= this.speechStartTs - 400);
           this.itemHadSpeech.set(msg.item_id, hadSpeech);
           this.emit({ type: "input_committed", ts: Date.now(), itemId: msg.item_id });
+          this.pumpQueue();
         }
         break;
       case "response.created": {
         const ts = Date.now();
         const rid = msg.response?.id as string | undefined;
         this.currentResponseId = rid;
+        if (this.config.queuedResponses) {
+          this.firstAudioTs = undefined;
+          this.firstTextTs = undefined;
+        }
+        if (this.cancelOnCreate && rid) {
+          this.cancelOnCreate = false;
+          this.discardedResponseIds.add(rid);
+          this.suppressedResponseIds.add(rid);
+          this.sendJson({ type: "response.cancel" });
+          break;
+        }
         const head = this.pendingUserItems[0];
         this.emit({ type: "response_created", ts, responseId: rid, sourceItemId: head });
         // Hard 1→1 invariant, checked live:
@@ -568,22 +728,15 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           // the minimum duration threshold, cancel the response immediately —
           // before any translated audio reaches the caller. The provider will
           // still emit response.done (cancelled) which consumes the FIFO item.
-          const headAudioMs = this.itemAudioMs.get(head) ?? 0;
-          if (headAudioMs < (this.config.microturnMinAudioMs ?? MICROTURN_MIN_AUDIO_MS)) {
+          // Queued mode applies the same gates before requesting a response.
+          const reason = this.config.queuedResponses ? undefined : this.gateReason(head);
+          if (reason) {
             this.suppressMicroturnResponse({
               ts,
               itemId: head,
               responseId: rid,
-              reason: "audio_too_short",
-              audioMs: headAudioMs,
-            });
-          } else if (this.itemHadSpeech.get(head) === false) {
-            this.suppressMicroturnResponse({
-              ts,
-              itemId: head,
-              responseId: rid,
-              reason: "silence_only",
-              audioMs: headAudioMs,
+              reason,
+              audioMs: this.itemAudioMs.get(head) ?? 0,
             });
           }
         }
@@ -591,14 +744,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
       }
       case "conversation.item.input_audio_transcription.completed": {
         const transcript = msg.transcript as string | undefined;
+        if (msg.item_id && this.discardedItems.has(msg.item_id)) break;
         if (transcript && isLikelyTranscriptionPromptHallucination(transcript)) {
-          this.suppressMicroturnResponse({
-            ts: Date.now(),
-            itemId: msg.item_id,
-            responseId: this.currentResponseId,
-            reason: "prompt_echo",
-            audioMs: msg.item_id ? this.itemAudioMs.get(msg.item_id) : undefined,
-          });
+          this.rejectTurn(msg.item_id, "prompt_echo");
           break;
         }
         if (transcript) {
@@ -627,19 +775,11 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         // intelligible text (e.g. an intake breath). Criterion is ONLY
         // empty/whitespace — NOT the 3-char heuristic — so that real one-word
         // answers ("Да", "OK") are never suppressed through this path.
-        if (
-          this.isEmptyTranscript(transcript) &&
-          this.currentResponseId &&
-          msg.item_id &&
-          this.pendingUserItems[0] === msg.item_id
-        ) {
-          this.suppressMicroturnResponse({
-            ts: Date.now(),
-            itemId: msg.item_id,
-            responseId: this.currentResponseId,
-            reason: "transcript_empty",
-            audioMs: this.itemAudioMs.get(msg.item_id),
-          });
+        if (this.isEmptyTranscript(transcript) && msg.item_id) {
+          if (this.config.queuedResponses) this.rejectTurn(msg.item_id, "transcript_empty");
+          else if (this.currentResponseId && this.pendingUserItems[0] === msg.item_id) {
+            this.rejectTurn(msg.item_id, "transcript_empty");
+          }
         }
         break;
       }
@@ -701,14 +841,25 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           if (this.finishedResponseIds.size > 1000) this.finishedResponseIds.clear();
         }
         this.currentResponseId = undefined;
+        this.requestEventId = undefined;
         this.responsesForHeadItem = 0;
         // Attribute this response to the oldest pending user item (FIFO).
         // Cancelled responses consume their item too — the interrupting
         // utterance gets its own response later. An empty queue leaves the
         // attribution honestly undefined (e.g. a truly unsolicited response).
         const sourceItemId = this.pendingUserItems.shift();
-        // Release the audio-duration snapshot for this item (no longer needed).
-        if (sourceItemId) this.itemAudioMs.delete(sourceItemId);
+        const timing = sourceItemId ? this.itemTiming.get(sourceItemId) : undefined;
+        const audioMs = sourceItemId ? this.itemAudioMs.get(sourceItemId) : undefined;
+        if (sourceItemId) this.forgetItem(sourceItemId);
+        if (responseId && this.discardedResponseIds.delete(responseId)) {
+          this.suppressedResponseIds.delete(responseId);
+          this.sourceTranscript = "";
+          this.translatedTranscript = "";
+          this.audioOutBytes = 0;
+          this.turnInBytes = 0;
+          this.pumpQueue();
+          break;
+        }
         // Release the suppression record for this response (no longer needed
         // once response.done arrives — any stale audio deltas after this point
         // are already caught by finishedResponseIds / OUTPUT_AFTER_RESPONSE_DONE).
@@ -753,17 +904,19 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           });
         }
         const usage = msg.response?.usage;
+        const speechStartTs = timing ? timing.speechStartTs : this.speechStartTs;
+        const speechEndTs = timing ? timing.speechEndTs : this.speechEndTs;
         const metrics: TranslationTurnMetrics = {
           turnIndex: this.turnIndex++,
-          speechStartTs: this.speechStartTs,
-          speechEndTs: this.speechEndTs,
+          speechStartTs,
+          speechEndTs,
           firstTranslatedAudioTs: this.firstAudioTs,
           firstTranslatedTextTs: this.firstTextTs,
           latencyMs:
-            this.speechEndTs && this.firstAudioTs ? this.firstAudioTs - this.speechEndTs : undefined,
+            speechEndTs && this.firstAudioTs ? this.firstAudioTs - speechEndTs : undefined,
           textLatencyMs:
-            this.speechEndTs && this.firstTextTs ? this.firstTextTs - this.speechEndTs : undefined,
-          speechEndToTurnEndMs: this.speechEndToTurnEndMs,
+            speechEndTs && this.firstTextTs ? this.firstTextTs - speechEndTs : undefined,
+          speechEndToTurnEndMs: timing ? timing.speechEndToTurnEndMs : this.speechEndToTurnEndMs,
           turnDetectionMode: this.digitModeActive
             ? "server_digit"
             : this.config.turnDetectionMode === "semantic" ? "semantic" : "server",
@@ -778,9 +931,9 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           provider: "openai-realtime",
           model: this.model,
           voice: this.voice,
-          audioInMs: this.turnInBytes
+          audioInMs: audioMs || (this.turnInBytes
             ? this.bytesToMs(this.turnInBytes, this.config.inputFormat.sampleRateHz)
-            : undefined,
+            : undefined),
           audioOutMs: this.audioOutBytes
             ? this.bytesToMs(this.audioOutBytes, this.config.outputFormat.sampleRateHz)
             : undefined,
@@ -793,15 +946,12 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
           responseId,
         };
         // Reset per-turn accumulators.
-        if (sourceItemId) {
-          this.itemAudioMs.delete(sourceItemId);
-          this.itemHadSpeech.delete(sourceItemId);
-        }
         this.sourceTranscript = "";
         this.translatedTranscript = "";
         this.audioOutBytes = 0;
         this.turnInBytes = 0;
         this.emit({ type: "turn_completed", metrics });
+        this.pumpQueue();
         break;
       }
       case "conversation.item.input_audio_transcription.failed":
@@ -812,6 +962,18 @@ export class OpenAIRealtimeTranslationSession implements RealtimeTranslationSess
         });
         break;
       case "error":
+        // Lost race with response.done: nothing left to cancel.
+        if (msg.error?.code === "response_cancel_not_active") {
+          log("[Translator] response.cancel arrived after the response finished", "translator");
+          break;
+        }
+        if (this.requestEventId && msg.error?.event_id === this.requestEventId) {
+          this.requestEventId = undefined;
+          this.cancelOnCreate = false;
+          const failed = this.pendingUserItems.shift();
+          if (failed) this.dropItem(failed);
+          this.pumpQueue();
+        }
         log(`[Translator] OpenAI error: ${this.config.manualTurn ? "[meeting details omitted]" : JSON.stringify(msg.error)}`, "translator");
         this.emit({ type: "error", message: JSON.stringify(msg.error || {}), fatal: false });
         break;

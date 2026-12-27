@@ -44,6 +44,11 @@ export interface RealtimeTranslationConfig {
   manualTurn?: boolean;
   /** Turn detection strategy for normal (non-digit) speech. */
   turnDetectionMode?: "semantic" | "server";
+  /**
+   * New speech never cancels a translation: the provider neither interrupts nor
+   * auto-creates responses, and committed turns are translated one after another.
+   */
+  queuedResponses?: boolean;
   /** Eagerness for semantic_vad (defaults to "medium"). */
   semanticEagerness?: "low" | "medium" | "high" | "auto";
   /** Silence duration (ms) when turnDetectionMode is "server". */
@@ -167,6 +172,11 @@ export type TranslationEvent =
   | { type: "closed" };
 
 export interface RealtimeTranslationSession {
+  /**
+   * Owner button pressed: drop buffered input and cancel the current response
+   * without closing the connection. Late events of dropped turns are swallowed.
+   */
+  interrupt?(): void;
   /** Streams raw input audio (config.inputFormat). Safe to call before ready. */
   sendAudio(chunk: Buffer): void;
   /** Optional explicit commit for a buffered, manually bounded utterance. */

@@ -1,3 +1,7 @@
+# 26.12.2026 — Переводчик: перевод владельца не отменяется и переживает «Говорю сам»
+
+Разбор звонка 26.12 18:47 NY и исправление в `openaiRealtimeTranslator.ts` / `twilioBridge.ts`: своя очередь `response.create`, `interrupt_response: false`, `interrupt()` вместо закрытия соединения, длина реплики по меткам OpenAI, переподключение. Тесты `translatorRecovery.test.ts` и проверка синтезированным аудио на настоящем OpenAI. Dev, без БД и Publish.
+
 # 14.12.2026 — Агата: синхронный поиск мест (`find_place`), слух Retell и чистка `notice.ts`
 
 Реализован этап 1 (вариант 1): синхронный `find_place` во фронте Агаты + `propose_call_plan` с найденным `+1` номером, `phone`/`hours` в `maps.ts`, `ru-RU + en-US` и `responsiveness: 0.55` в Retell, дедуп и отмена `accepted` задач при перебивании, убран голосовой префикс в `notice.ts`, обновлён `tech-passport.md`. Dev, без правок БД и Publish.
