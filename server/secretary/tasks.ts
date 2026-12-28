@@ -1,4 +1,5 @@
 import { SECRETARY_CALL_LIMIT_MS } from "./limits";
+import { transcriptRefused, REFUSED_SUMMARY } from "./callRules";
 import { displaySecretaryInstruction } from "../../shared/callPlan";
 import { voicemailMessageLeft, voicemailWasSkipped } from "./voicemail";
 import { deliverSecretaryNotificationOnce } from "./notificationAttempt";
@@ -874,6 +875,13 @@ async function settleSecretaryFinalization(taskId: string, callSid: string): Pro
     report.outcome = "message_left";
     report.summary = `Оставлено сообщение. ${report.summary}`;
     report.nextStep = "Получение сообщения и выполнение поручения собеседником не подтверждены.";
+  }
+  if (!notReached && transcriptRefused(Array.isArray(claimed.transcriptTurns) ? claimed.transcriptTurns as any : [])) {
+    // Keep what was actually learned (e.g. from an AI operator) after the outcome line.
+    const learned = report.verifiedFacts.length > 0;
+    report.outcome = learned ? "needs_follow_up" : "not_reached";
+    report.summary = learned ? `${REFUSED_SUMMARY} ${report.summary}` : REFUSED_SUMMARY;
+    report.nextStep = "Перезвонить позже — по решению владельца.";
   }
   const { maskTextForTask } = await import("./ownerLiveAssist");
   const [updated] = await db.update(secretaryTasks).set({

@@ -1,4 +1,4 @@
-import { openingDecision } from "./openingDecision";
+import { openingDecision, departmentGreeting } from "./openingDecision";
 import { humanOpening, machineOpening } from "./opening";
 import { menuChoices } from "./ivr";
 export type NoHumanReason = "voicemail_skip" | "no_human_20s" | "no_speech_45s";
@@ -58,7 +58,7 @@ export class PhoneLineGuard {
       this.voicemail = false;
       if (this.vmTimer) clearTimeout(this.vmTimer);
       this.vmTimer = undefined;
-      if (human && !machineOpening(text) && (final || humanOpening(text))) {
+      if (human && (departmentGreeting(text) || !machineOpening(text)) && (final || humanOpening(text))) {
         if (this.timer) clearTimeout(this.timer);
         this.timer = undefined;
         this.ivr = false;

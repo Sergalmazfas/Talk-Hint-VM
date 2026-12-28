@@ -1,5 +1,9 @@
 import OpenAI from "openai";
-import { PhoneOpeningGate, PHONE_OPENING_POLICY } from "./opening";
+import { PhoneOpeningGate, PHONE_OPENING_POLICY, openingDecision } from "./opening";
+import { aiOperatorActive, AI_OPERATOR_POLICY, DEPARTMENT_ANSWERED_POLICY, connectionRefused, refusalFarewell,
+  stillThereQuestion, presenceReply } from "./callRules";
+import { departmentGreeting } from "./openingDecision";
+import { maskSensitiveText } from "./ownerLiveAssist";
 import { createHash } from "node:crypto";
 import { buildSecretaryInstructions } from "./agent";
 import { confirmedSecretaryOwnerName, briefSecretaryOpeningEnabled } from "./ownerIdentity";
@@ -119,7 +123,8 @@ export class SecretaryConversationEngine {
     provider: "OpenAI via TalkHint", model: SECRETARY_REASONING_MODEL, testOnly: true,
     personality: null as LabPersonalitySummary | null,
     context: SECRETARY_TEST_CONTEXT as Record<string, unknown>, actions: [] as TestAction[],
-    events: [] as Array<{ type: string; at: string; error?: ReturnType<typeof import("./navigationError").navigationError> }>, connected: false,
+    events: [] as Array<{ type: string; at: string; error?: ReturnType<typeof import("./navigationError").navigationError>;
+      phrase?: string; gate?: string; emptyReason?: string }>, connected: false,
     usage: { requests: 0, measuredRequests: 0, input: 0, cachedInput: 0, output: 0 } as LabTokenUsage,
     phoneRuntime: null as null | { variant: "C" | "legacy"; conversationVersion?: import("./phoneRollout").PhoneConversationVersion; promptMode: "compact" | "full";
       fallbackReason: string | null; promptHash: string; promptChars: number; reasoning: string; maxOutput: number;
@@ -220,7 +225,8 @@ export class SecretaryConversationEngine {
       this.report.model = labOverride.model;
     }
   }
-  record(type: string, detail?: { error?: ReturnType<typeof import("./navigationError").navigationError> }) {
+  record(type: string, detail?: { error?: ReturnType<typeof import("./navigationError").navigationError>;
+    phrase?: string; gate?: string; emptyReason?: string }) {
     this.report.events.push({ type, at: new Date().toISOString(), ...detail });
     if (this.report.events.length > 200) this.report.events.shift();
   }
@@ -272,6 +278,20 @@ export class SecretaryConversationEngine {
       input.push({ role: "developer", content: this.voicemailInstructions });
       this.record("voicemail_silence_gate_passed");
     }
+    const guestTurns = turns.filter(t => t.role === "user" && t.content.trim()).map(t => t.content);
+    const heard = guestTurns.at(-1) ?? "";
+    // What was heard, what the gate decided and why nothing was said. Masked, bounded.
+    const silent = (type: string, emptyReason: string) => {
+      const decision = openingDecision(heard);
+      this.record(type, { phrase: maskSensitiveText(heard).slice(-300),
+        gate: `${decision.action}:${decision.reason}`, emptyReason });
+    };
+    if (this.telephone && !vm && !signal.aborted && connectionRefused(heard)) {
+      const farewell = refusalFarewell(heard);
+      silent("department_unavailable", "not_empty_farewell");
+      emit(farewell);
+      return { reason: "follow_up" as const, farewell };
+    }
     if (this.telephoneTools && !vm) {
       const state = await this.telephoneTools.beforeTurn(turns);
       if (signal.aborted) return;
@@ -284,7 +304,7 @@ export class SecretaryConversationEngine {
       (this.purposeFirst && !!this.telephoneTools?.needsChoice?.()));
     if (openingToolOnly && !(this.telephoneTools?.needsChoice?.() ??
       (this.telephoneTools?.blocksEnd() && !this.telephoneTools.navigate))) {
-      this.record("opening_wait_recording_or_human");
+      silent("opening_wait_recording_or_human", "gate_blocked");
       return;
     }
     if (openingToolOnly) input.push({ role: "developer", content:
@@ -294,7 +314,7 @@ export class SecretaryConversationEngine {
       const question = identityQuestion(last);
       const first = !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?");
       const exact = question === "ai" ? "Yes." : question === "identity" ? this.identityReply :
-        first ? this.approvedFirstPhrase : undefined;
+        first && !aiOperatorActive(guestTurns) ? this.approvedFirstPhrase : undefined;
       if (exact) {
         this.record(question ? `purpose_first_${question}_answer` : "approved_first_phrase_sent");
         emit(exact);
@@ -305,7 +325,12 @@ export class SecretaryConversationEngine {
       input.push({ role: "developer", content: PHONE_OPENING_POLICY });
     if (this.purposeFirst && openingToolOnly)
       input.push({ role: "developer", content: IVR_INSTRUCTIONS });
-    if (this.telephone && !vm && !openingToolOnly &&
+    const department = departmentGreeting(heard) && turns.some(t => t.role === "agent" && t.content.trim());
+    const aiOperator = this.telephone && !vm && !openingToolOnly && aiOperatorActive(guestTurns);
+    if (aiOperator) input.push({ role: "developer", content: AI_OPERATOR_POLICY });
+    if (this.telephone && !vm && !openingToolOnly && department)
+      input.push({ role: "developer", content: DEPARTMENT_ANSWERED_POLICY });
+    if (this.telephone && !vm && !openingToolOnly && !aiOperator &&
         !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?"))
       input.push({ role: "developer", content:
         this.purposeFirst
@@ -355,6 +380,14 @@ export class SecretaryConversationEngine {
         if (openingToolOnly) {
           await this.telephoneTools?.fallback?.(signal);
           return;
+        }
+        if (this.telephone && !vm && !spoken.trim() && !preparedEnd) {
+          // A direct "are you still there?" and the silence check must never get silence.
+          const asked = turns.at(-1)?.role === "user" && stillThereQuestion(heard);
+          if (asked || reminder) {
+            silent("empty_reply_fallback", "model_completed_without_text");
+            emit(presenceReply(heard, asked));
+          } else silent("empty_reply", "model_completed_without_text");
         }
         if (spoken.trim()) this.telephoneTools?.onSpoken?.();
         // Never attach end_call to a different/unfinished response.

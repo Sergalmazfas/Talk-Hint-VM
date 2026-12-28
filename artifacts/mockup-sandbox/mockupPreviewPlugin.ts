@@ -63,7 +63,8 @@ export function mockupPreviewPlugin(): Plugin {
       ignore: ['**/_*/**', '**/_*.tsx'],
     });
 
-    return files.map((f) => ({
+    // Stable order: an unordered scan rewrote the generated file and made builds "dirty".
+    return files.sort().map((f) => ({
       globKey: './' + f.slice('src/'.length),
       importPath: path.posix.relative('src/.generated', f),
     }));

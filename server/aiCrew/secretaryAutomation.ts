@@ -16,7 +16,8 @@ import { runTeamStage, type StageResult } from "./teamStage";
 import { intakeJsonSchema, intakeForSource, teamIntakeInput, teamReviewConfirmed } from "../../shared/teamReview";
 import { knownIntakeOrigin, professionCardFromProfile } from "../../shared/taskIntake";
 import { attachSpeechAudit, compactIntakeInput, compactIntakeValidator, compactMailLines } from "./secretaryCompact";
-import { normalizeCompactLetter } from "./secretaryEvidenceRules";
+import { normalizeCompactLetter, dropUnprovenRepeats } from "./secretaryEvidenceRules";
+import { secretaryCallFacts } from "../secretary/callRules";
 import { assignedDeployment } from "./deployPacket";
 import { monthlyOnly, chargeUnknown } from "./sharedMonthlyBudget";
 
@@ -45,6 +46,7 @@ export type SecretaryOutcome = null | { pending: true } | {
   taskId?: string; costMicroUsd: number; tokens: { input: number; output: number };
   summaryTop?: { learned: string; wentWrong: string; nextAction: string };
   speechLengths?: ReturnType<typeof secretaryTurnLengths>;
+  callFacts?: import("../secretary/callRules").SecretaryCallFacts;
   checklist?: any[]; metrics?: any;
   teamReview?: any;
 };
@@ -100,6 +102,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
       const model = await dependencies.model();
       characters = secretaryCharacters(model);
       evidence.expectations = selectCallExpectations(model, call.started_at);
+      evidence.callFacts = secretaryCallFacts(evidence.transcript);
     } catch { return unavailable("SECRETARY_SOURCE_OR_OWNER_CHARACTER_UNAVAILABLE"); }
     if (cCall) {
       const engine = call.metadata.secretaryEngine ?? call.metadata.retellPhone.engine;
@@ -109,6 +112,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
         try {
           const provider = await new RetellApi().request(`/v2/get-call/${providerId}`);
           measurements = phoneMetrics(engine, provider);
+          evidence.callFacts = secretaryCallFacts(evidence.transcript, provider);
           evidence.purposeFirst = purposeFirstAudit(task.instruction, evidence.transcript, {
             reason: provider?.disconnection_reason, durationMs: provider?.duration_ms,
           });
@@ -160,7 +164,8 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   const spent = runs.reduce((n, r) => n + (r.cost ?? (r.status === "unknown" ? r.reserved ?? 0 : 0)), 0);
   const tokens = { input: runs.reduce((n, r) => n + (r.usage?.input_tokens ?? 0), 0),
     output: runs.reduce((n, r) => n + (r.usage?.output_tokens ?? 0), 0) };
-  const cost = { taskId: existing.id, costMicroUsd: spent, tokens };
+  const cost = { taskId: existing.id, costMicroUsd: spent, tokens,
+    ...(p.evidence.callFacts ? { callFacts: p.evidence.callFacts } : {}) };
   const month = now.toISOString().slice(0, 7), monthly = state.secretaryBudget?.[month];
   const committed = (monthly?.spent ?? 0) + state.runs.filter(r => r.secretaryMonth === month && r.status === "unknown")
     .reduce((n, r) => n + (r.unknownCharged !== undefined ? 0 : r.reserved ?? 0), 0);
@@ -226,7 +231,7 @@ export async function reviewSecretaryCall(call: any, task: any, ownerId: string,
   const speechLengths = secretaryTurnLengths(p.evidence.transcript, p.evidence.points.join("\n"));
   if (p.evidence.reviewVersion === 3) {
     const team = { version: 3, intake: p.evidence.teamIntake?.output ?? null, author, qa: review,
-      letter: p.error ? null : normalizeCompactLetter(summary), confirmed: p.verdict === "confirmed" && !p.error,
+      letter: p.error ? null : dropUnprovenRepeats(normalizeCompactLetter(summary), p.evidence.transcript), confirmed: p.verdict === "confirmed" && !p.error,
       codeAudit: p.evidence.speechAudit, validationFailures: p.validationFailures,
       ownerDecision: null, historicalReplay: p.evidence.retrospective === true,
       deploymentAssignmentId: p.evidence.deploymentAssignment?.id ?? null, retrospective: p.evidence.retrospective === true };

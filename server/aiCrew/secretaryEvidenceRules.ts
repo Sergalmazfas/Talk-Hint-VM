@@ -50,6 +50,26 @@ export function repeatsCurrentStandard(proposal: { id: string; text: string }, e
   });
 }
 
+const repeatClaim = /\s*(?<![а-яa-z])(дважды|два раза|2 раза|трижды|три раза|3 раза|несколько раз|twice|three times)(?![а-яa-z])/i;
+/** "Refused twice" needs that many secretary turns containing the cited words. */
+export function dropUnprovenRepeats(letter: any, transcript: SecretaryEvidence["transcript"]) {
+  if (!letter || typeof letter !== "object") return letter;
+  const check = (row: any, key: "text" | "fact") => {
+    const match = typeof row?.[key] === "string" ? repeatClaim.exec(row[key]) : null;
+    if (!match) return row;
+    const needed = /три|трижды|3|three/i.test(match[1]) ? 3 : 2;
+    const quote = canonical(String(row.quote ?? ""));
+    const seen = quote ? transcript.filter(t => t.speaker === "secretary" && canonical(t.text).includes(quote)).length : 0;
+    return seen >= needed ? row : { ...row, [key]: `${row[key].replace(repeatClaim, "").trim()} (число повторов не подтверждено)` };
+  };
+  return { ...letter,
+    ...(Array.isArray(letter.learned) ? { learned: letter.learned.map((r: any) => check(r, "text")) } : {}),
+    ...(letter.broken ? { broken: check(letter.broken, "text") } : {}),
+    ...(letter.improvement ? { improvement: check(letter.improvement, "text") } : {}),
+    ...(Array.isArray(letter.planFact) ? { planFact: letter.planFact.map((r: any) => check(r, "fact")) } : {}),
+  };
+}
+
 /** Presentation object only: provider raw/document text is retained unchanged. */
 export function normalizeCompactLetter(value: any) {
   if (!value || typeof value !== "object" || typeof value.improvement?.id !== "string") return value;

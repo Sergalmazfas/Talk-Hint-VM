@@ -27,6 +27,7 @@ export type SecretaryEvidence = {
   retrospective?: boolean;
   deploymentAssignment?: Pick<import("./deployPacket").DeployPacket, "id" | "hash" | "createdAt" | "change">;
   speechAudit?: import("./secretarySpeechAudit").SpeechAudit;
+  callFacts?: import("../secretary/callRules").SecretaryCallFacts;
   intakeSource?: { entry: string | null; plan: unknown; plan_found: boolean; opening_ready: boolean | null;
     profession_card?: unknown; basis?: string };
   teamIntake?: { output: TeamIntake | null; primary?: unknown; note: string | null };

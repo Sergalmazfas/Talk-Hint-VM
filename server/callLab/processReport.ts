@@ -6,6 +6,7 @@ import { actionReportText } from "../team/actionReports";
 import { teamMailHeader, teamMailDetails } from "../../shared/teamReview";
 import { renderHintSummary } from "./hintSummary";
 import { secretaryLengthLine } from "../../shared/secretaryTurnLengths";
+import { secretaryCallFactLines } from "../secretary/callRules";
 
 export function preparationLetterSection(report: any): string {
   const p = report?.preparation;
@@ -128,7 +129,7 @@ export function renderProcessLetter(report: any): { subject: string; body: strin
     const link = typeof path === "string" && /^\/api\/admin\/call-lab\/reports\/[a-f0-9]{64}$/.test(path)
       ? `${reportOrigin(report.environment)}${path} (вход владельца)` : "В закрытой лаборатории владельца.";
     return { subject: "Катя · что узнали и что исправить",
-      body: [...teamMailHeader(report), secretaryLengthLine(report.secretaryReview?.speechLengths), `Полный разбор: ${link}`,
+      body: [...secretaryCallFactLines(report.secretaryReview?.callFacts), ...teamMailHeader(report), secretaryLengthLine(report.secretaryReview?.speechLengths), `Полный разбор: ${link}`,
         "Новое правило на сохранённом звонке; разбор команды не является вашим согласием. Ответьте да/нет по ID."].join("\n") };
   }
   const rendered = renderProcessLetterContent(report), v = report.code_version;

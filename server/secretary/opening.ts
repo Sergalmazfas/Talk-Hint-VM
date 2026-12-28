@@ -18,10 +18,13 @@ export class PhoneOpeningGate {
     const last = guest.at(-1)?.content ?? "";
     if (!last) return false;
     if (!final) return false;
-    const decision = openingDecision(last);
+    const decision = openingDecision(last,
+      { later: guest.length > 1 || turns.some(t => t.role === "agent") });
     if (decision.action === "voicemail") return true; // existing leave/skip handler
+    // The greeting filter guards only the FIRST phrase of the call. Once a partner
+    // is live, only keypad menus stay silent (they are navigated, not answered).
+    if (this.live) return !(decision.action === "listen" && decision.answeredBy === "ivr");
     if (decision.action === "listen") return false;
-    if (this.live) return true;
     this.live = true;
     return true;
   }
@@ -37,7 +40,8 @@ Decide by the END of the completed greeting, not words at its beginning.
 A terminal "how can I help", "how may I direct your call", "what can I do for you",
 "who are you calling for" or a directed question means introduce yourself and ask the authorized question.
 A terminal press/hold/stay-on-the-line instruction means listen/navigate. "Leave a message" inside a menu is only an option, not voicemail. Only an explicit mailbox/unavailable/after-the-tone greeting without menu choices uses the existing voicemail policy; ambiguity means listen, never hang up.
-An interactive store AI operator is a conversation partner, not voicemail: speak normally and ask for the relevant department or employee if it cannot answer authorized availability/price questions. Never invent an answer or claim a transfer succeeded.
+An interactive store AI operator is a conversation partner, not voicemail: if it offers to check availability, price or an order, ask IT the authorized question first; ask for the relevant department or employee only if it cannot answer.
+After a transfer or hold, a department greeting ("Electronics, one moment", "Thank you for calling Walmart electronics", "How can I help?") is a live person: answer it. Stay silent during hold announcements and music. Never invent an answer or claim a transfer succeeded.
 Listen and navigate IVR using the existing tools. Only explicit IVR/voicemail evidence is a reason to remain silent.
 A completed short greeting, "hello", company name, or unclear greeting without those markers is enough: introduce yourself immediately, do not wait for a personal name.
 Partial ASR such as "Thank you" must finish before deciding; it may become "Thank you for calling".

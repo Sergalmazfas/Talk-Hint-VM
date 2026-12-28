@@ -8,9 +8,18 @@ export function voicemailAnnouncement(text: string) {
 function lastIndex(text: string, pattern: RegExp) {
   return Array.from(text.matchAll(pattern)).at(-1)?.index ?? -1;
 }
-export function openingDecision(raw: string, context: { ivr?: boolean } = {}): OpeningDecision {
+const DEPARTMENT = /\b(?:electronics|pharmacy|deli|bakery|automotive|auto (?:care|center)|photo|garden center|toys|customer service|service desk|front desk|shipping|receiving|parts department|hardware|jewelry|optical|vision center|tire (?:center|shop|and lube))\b/i;
+/** A short answer naming a department is a person picking up, not a recording or menu. */
+export function departmentGreeting(text: string) {
+  return text.trim().split(/\s+/).length <= 10 && DEPARTMENT.test(text) &&
+    !/\b(?:press|dial|say|message|tone|beep|connect\w*|transfer\w*|unavailable|unable|closed|hours?|holding|associates?|currently|while|check\w*|if|for (?!calling))\b|\bhold for\b/i.test(text);
+}
+export function openingDecision(raw: string, context: { ivr?: boolean; later?: boolean } = {}): OpeningDecision {
   const text = raw.trim();
   if (!text) return { answeredBy: "silence", action: "listen", reason: "no_speech" };
+  // Only after a transfer/hold: as the very first phrase it can still be a recording.
+  if (!context.ivr && context.later && departmentGreeting(text))
+    return { answeredBy: "human", action: "speak", reason: "department_greeting" };
   const invite = lastIndex(text, /how (?:can|may) I (?:help|direct)|what can I do for you|who are you calling for|чем (?:могу )?помочь|как (?:я )?могу помочь/gi);
   const keypad = lastIndex(text, /\bpress\b|\bdial\s+(?:\d|one|two|zero)\b|para espa[ñn]ol|нажмите/gi);
   const hold = lastIndex(text, /please (?:hold|wait)|\b(?:one|a) moment\b|stay on the line|your call is important|оставайтесь на линии/gi);

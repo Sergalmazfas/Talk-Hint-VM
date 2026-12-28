@@ -295,7 +295,8 @@ export function registerSecretaryRoutes(app: Express, deps: SecretaryWorkerDepen
       const task = await getSecretaryTaskById(req.params.id);
       if (!task || task.userId !== userId) return res.status(404).json({ error: "Secretary task not found." });
       if (task.mode !== "live" || !["starting", "ringing", "connected"].includes(task.status)) {
-        return res.status(409).json({ error: "Only an active live Secretary call accepts whispers." });
+        return res.status(409).json({ code: "CALL_ENDED", taskStatus: task.status,
+          error: "Only an active live Secretary call accepts whispers." });
       }
       if (task.voiceProvider !== "retell") {
         return res.status(409).json({ error: "Live whisper requires Retell + TalkHint Engine." });
