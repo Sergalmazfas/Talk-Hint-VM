@@ -12,6 +12,7 @@ import { crewControlPage } from "./controlPage";
 import { readHintEvidence } from "./hintEvidence";
 import { HINT_AGENTS, HINT_PRICING_URL } from "./hintPilot";
 import { startCrewDispatcher } from "./dispatcher";
+import { CREW_PAUSED } from "./pause";
 import { registerTestMcp } from "./testMcp";
 import { bindSecretaryAutomation } from "./secretaryAutomation";
 import { assertSecretaryConfigurationState, secretaryCharacters } from "./secretaryReview";
@@ -264,6 +265,7 @@ export function registerCrewRoutes(app: Express) {
   });
   // Production server owns the dispatcher. No timer in Dev, no provider call
   // until the durable global switch, positive budget and assignments all exist.
+  if (CREW_PAUSED) { console.info("[AI Crew]", JSON.stringify({ event: "crew_paused_by_owner" })); return; }
   startCrewDispatcher({ environment: environment(), observePublication: deployment,
     tick: async () => { await Promise.all([getRuntime().tick(), getDeploymentCycle().tick()]); } });
   startCrewMaintenance({ environment: environment(), store, model: readCompany, stopLocal: () => runtime?.stopLocal() });

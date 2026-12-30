@@ -7,6 +7,7 @@ vi.mock("../benchmark/adminGate", () => ({ isBenchmarkAdmin: f.allowedAdmin }));
 vi.mock("./mail", () => ({ GmailLabMail: class { profile = f.profile; } }));
 vi.mock("./process", () => ({ checkHintLabRuntime: f.runtime, cleanupLabScratch: f.scratch, runHintLab: f.run }));
 vi.mock("./source", () => ({ registerLabSourceOwner: f.register, authorizedHintSource: vi.fn() }));
+vi.mock("../aiCrew/pause", () => ({ CREW_PAUSED: false }));
 vi.mock("./watchdog", () => ({ startHintWatchdog: f.watchdog }));
 import { bootstrapLab, startHintLab, stopHintLab } from "./service";
 import { labStartupStatus, safeLabError, labStartsPaused, resetLabStartup } from "./startup";

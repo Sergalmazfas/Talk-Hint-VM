@@ -11,6 +11,7 @@ import { runHintLab, checkHintLabRuntime, cleanupLabScratch, labAnalysisFailure 
 import { authorizedHintSource, registerLabSourceOwner } from "./source";
 import { reviewedPreparationAssessment } from "../callPlans/semanticAssessment";
 import { startHintWatchdog } from "./watchdog";
+import { CREW_PAUSED } from "../aiCrew/pause";
 import { labStartupReady, labStartupStatus, labStartupStep, resetLabStartup } from "./startup";
 import { ownerCallsSql, modeNotice } from "./policy";
 import { attachProductFollowup } from "./productContext";
@@ -90,7 +91,7 @@ export async function bootstrapLab(pool: Pool, options: { expectedOwnerId?: stri
           enabled=CASE WHEN $6 THEN true ELSE call_lab_controls.enabled END`,
         [`${prefix}${key}`, env, owner.id, profile, connectionId, autoMonitor]);
       }
-      stopWatchdog ??= startHintWatchdog(pool, ownerMonitoringConfiguration);
+      if (!CREW_PAUSED) stopWatchdog ??= startHintWatchdog(pool, ownerMonitoringConfiguration);
       // The old long daily digest is retired. Weekly comparison lives in GitHub.
       await labStartupStep("worker", async () => {
         await checkHintLabRuntime();
@@ -146,8 +147,9 @@ export async function hintLabTick(pool: Pool, dependencies: {
   secretary?: typeof reviewSecretaryCall;
   teamReview?: boolean;
   journal?: HintGitHubJournal;
+  paused?: boolean;
 } = {
-  run: runHintLab, mail: new GmailLabMail(), teamReview: true, journal: hintJournal,
+  run: runHintLab, mail: new GmailLabMail(), teamReview: true, journal: hintJournal, paused: CREW_PAUSED,
 }) {
   const config = labConfiguration();
   if (!config.owner) return;
@@ -191,7 +193,8 @@ export async function hintLabTick(pool: Pool, dependencies: {
       if (result.product_followup.contextStatus !== "available") await store.note(key, "product:context_unavailable");
     };
     await store.retention(config.environment, config.owner);
-    if (!config.allowed) return;
+    // Retention still runs while paused; no analysis, team review or mail.
+    if (!config.allowed || dependencies.paused) return;
     const control = (await client.query("SELECT * FROM call_lab_controls WHERE key=$1",
       [`${config.environment}:${config.owner}`])).rows[0];
     if (!control?.enabled) return;
