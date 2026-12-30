@@ -338,7 +338,10 @@ describe("AI Crew owner pilot buttons — shipped script interactions", () => {
     });
     await p.click("prepareHintPilot"); await p.click("prepareHintPilot", true);
     expect(p.confirms).toHaveLength(1);
+    await p.click("disable"); // first tap only arms; no browser dialog
+    expect(p.calls.filter(c => c.path.endsWith("/disable"))).toHaveLength(0);
     await p.click("disable");
+    expect(p.confirms).toHaveLength(1);
     expect(p.calls.filter(c => c.path.endsWith("/disable") && c.method === "POST")).toHaveLength(1);
     release({ ok: true, data: payload() }); await flush();
     expect(p.calls.filter(c => c.body?.command?.kind === "hint_pilot_prepare")).toHaveLength(0);

@@ -28,12 +28,13 @@ export function bindDeploymentCycle(o: {
     if (!row?.enabled || !row.recipient || !row.connection_id) throw Error("EXISTING_OWNER_MAIL_BINDING_REQUIRED");
     return row;
   };
-  let cachedRevision = -1, cachedRows: Promise<any[]> | undefined;
+  let cachedRevision = -1, cachedAt = 0, cachedRows: Promise<any[]> | undefined;
   const readRows = async () => {
     const s = await o.store.read(), c = s.deploymentCycle;
     if (!c?.enabled || !c.packets.length) return [];
-    if (cachedRevision !== s.revision) {
-      cachedRevision = s.revision;
+    // New call reports do not bump the crew revision, so also expire by time.
+    if (cachedRevision !== s.revision || Date.now() - cachedAt >= 60000) {
+      cachedRevision = s.revision; cachedAt = Date.now();
       const pinned = c.product?.observation682?.slots.map(c => c.callId) ?? [];
       cachedRows = o.pool.query(`SELECT j.key,c.call_sid,c.user_id,c.lab_mode,c.metadata,c.started_at,c.ended_at,j.report
         FROM (${ownerCallsSql}) c JOIN call_lab_jobs j ON j.call_sid=c.call_sid

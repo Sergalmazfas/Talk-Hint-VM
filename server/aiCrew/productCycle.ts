@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { StateStore } from "./store";
 import type { CrewProvider } from "./anthropic";
 import { CREW_SYSTEM, CrewProviderError } from "./anthropic";
@@ -52,7 +53,12 @@ export class ProductCycle {
     const facts = await this.o.collectFacts?.();
     await this.o.store.change(s => {
       const c = s.deploymentCycle; if (!c?.product) return;
-      if (sources) c.product.sources = sources;
+      // A new collection time alone is not news. Still refresh it before the
+      // snapshot's 15-minute staleness limit.
+      const old = c.product.sources;
+      if (sources && (!old?.at || Date.parse(sources.at) - Date.parse(old.at) >= 600000 ||
+          !isDeepStrictEqual(JSON.parse(JSON.stringify({ ...sources, at: old.at })), JSON.parse(JSON.stringify(old)))))
+        c.product.sources = sources;
       for (const f of facts ?? []) if (!c.facts.some(p => p.id === f.id)) c.facts.push(f);
     });
   }
@@ -369,14 +375,25 @@ export class ProductCycle {
     }
     if (!p.permissions.mail || !this.o.deliverProduct) return;
     await this.deliverNotices(p.notices.filter(n => n.kind !== "budget"));
-    if (this.o.readProductReply) for (const n of p.notices.filter(n => n.mail === "sent" && n.proposalId && !n.replyRecorded)) {
-      const now = this.at();
-      const claim = await this.o.store.change(s => {
-        const p = s.deploymentCycle!.product!, notice = p.notices.find(x => x.id === n.id)!;
-        if (!p.permissions.mail || notice.replyRecorded || notice.nextReplyPollAt && notice.nextReplyPollAt > now) return false;
-        notice.nextReplyPollAt = new Date(Date.parse(now) + 300000).toISOString(); return true;
+    if (!this.o.readProductReply) return;
+    const now = this.at();
+    const due = p.notices.filter(n => n.mail === "sent" && n.proposalId && !n.replyRecorded &&
+      !(n.nextReplyPollAt && n.nextReplyPollAt > now));
+    if (!due.length) return;
+    // One write claims every due letter. The shared 5-minute boundary (5–10
+    // minutes ahead) keeps letters from drifting into separate rewrites.
+    const next = new Date(Math.ceil((Date.parse(now) + 300000) / 300000) * 300000).toISOString();
+    const claimed = await this.o.store.change(s => {
+      const p = s.deploymentCycle!.product!;
+      if (!p.permissions.mail) return [];
+      return due.filter(n => {
+        const notice = p.notices.find(x => x.id === n.id)!;
+        if (notice.replyRecorded || notice.nextReplyPollAt && notice.nextReplyPollAt > now) return false;
+        notice.nextReplyPollAt = next; return true;
       });
-      if (!claim) continue;
+    });
+    let failure: { error: unknown } | undefined;
+    for (const n of claimed) try {
       const reply = await this.o.readProductReply(n);
       if (!reply) continue;
       await this.o.store.change(s => {
@@ -388,7 +405,8 @@ export class ProductCycle {
         proposal.decision ??= { accepted: reply.approved, ref: reply.reference, at: now };
         notice.replyRecorded = true;
       });
-    }
+    } catch (error) { failure ??= { error }; } // One bad letter must not starve the rest.
+    if (failure) throw failure.error;
   }
   private async deliverNotices(notices: ProductNotice[]) {
     if (!this.o.deliverProduct) return;
