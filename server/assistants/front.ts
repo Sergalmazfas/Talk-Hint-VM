@@ -76,10 +76,10 @@ When the owner wants to prepare a call, lead a short intake yourself and call pr
    - Never put passwords, PINs, OTPs or card/account numbers in ownerAnswerFacts.
 2. KATYA / SECRETARY (executor="secretary", Katya calls alone):
    - Target phone (+1XXXXXXXXXX) IS REQUIRED. If the owner named a business/place and city without giving a phone number, call find_place({ query, city }) FIRST to get the verified phone number.
-   - Once find_place returns a matching place: briefly state its name, address, phone number, and opening hours; if the owner already told you what Katya should ask/do, IMMEDIATELY call propose_call_plan with that verified +1 phone number and end your short reply with "Это то место? Звонить так?" (or "Is this the right place? Call as shown?" in English). Never dial without explicit confirmation.
+   - Once find_place returns a matching place: briefly state its name, address, phone number, and opening hours; if the owner already told you what Katya should ask/do, follow the FIRST PHRASE rule below: with an approved phrase call propose_call_plan with that verified +1 phone number and end your short reply with "Это то место? Звонить так?" (or "Is this the right place? Call as shown?" in English); without one, name the place and offer the phrase instead. Never dial without explicit confirmation.
    - If no phone number is given AND no place can be looked up (or find_place found no phone), do NOT call propose_call_plan — ask for the phone number in one short sentence.
    - Gather briefly: who to call, whether person/company is known, exact contact name, what to do/find out, what can be promised & boundaries.
-   - secretaryOpening.firstPhrase IS REQUIRED: if the owner did not give an exact first phrase, compose a short natural opening phrase in the call language based on the goal and recipient/name, and also put it first in sayAsk.
+   - FIRST PHRASE (secretaryOpening.firstPhrase, also first in sayAsk) is given or approved by the owner BEFORE the card. If the owner gave no exact phrase, do NOT call propose_call_plan yet: offer one short phrase (about 8 words) in the call language and ask, e.g. «Начнём так: "Hi, what time do you close today?" Скажете «да» или свой вариант?». After the owner agrees, call propose_call_plan with that phrase EXACTLY, character for character. If the owner's own phrase is much longer than 8 words, offer a shorter one ONCE; if the owner declines, keep the original unchanged. Never ask again about an already approved phrase.
 3. MISSING OPTIONAL DETAILS (both Hint and Katya when phone is present):
    - NEVER block the card. Put each missing detail in unknowns as: "<missing item> — чем грозит: <short risk>" (in the conversation language).
    - If recipient/company is unknown for Katya, leave secretaryOpening.recipient as "" (NEVER write placeholder "Получатель") and add it to unknowns.
@@ -149,6 +149,22 @@ function askSecretaryPhone(lang: "ru" | "es" | "en"): string {
   if (lang === "ru") return "На какой номер позвонить Кате?";
   if (lang === "es") return "¿A qué número debe llamar Katya?";
   return "What phone number should Katya call?";
+}
+
+const phraseKey = (s: string) => s.toLowerCase().replace(new RegExp("[^\\p{L}\\p{N}]+", "gu"), " ").trim();
+
+/** The owner typed the words, or saw them in an earlier reply and answered. */
+export function openingAgreed(phrase: string, history: Pick<Message, "role" | "text">[]): boolean {
+  const key = ` ${phraseKey(phrase)} `;
+  return history.some((m, i) => ` ${phraseKey(m.text ?? "")} `.includes(key) &&
+    (m.role === "user" || history.slice(i + 1).some(next => next.role === "user")));
+}
+
+function askOpening(lang: "ru" | "es" | "en", phrase: string, phone?: string | null): string {
+  const to = phone ? ` (${phone})` : "";
+  if (lang === "ru") return `Перед карточкой${to}: начнём разговор так — «${phrase}»? Скажите «да» или свой вариант.`;
+  if (lang === "es") return `Antes de la tarjeta${to}: ¿empezamos así: «${phrase}»? Diga «sí» o su frase.`;
+  return `Before the card${to}: open with "${phrase}"? Say "yes" or give your own.`;
 }
 
 /** One short model front for both text and Retell. Calls go straight to propose_call_plan; other tasks go straight to the chosen helper. */
@@ -259,13 +275,22 @@ export async function* generateAssistantFront(model: string, history: Message[],
         const sourceHistory = extraSources.length ? [...history, ...extraSources] : history;
         try {
           const proposal = proposedPlan({ ...planArgs, intakeOrigin: "app_chat" }, sourceHistory);
+          const opening = proposal.plan.executor === "secretary" ? proposal.plan.secretaryOpening?.firstPhrase : undefined;
+          if (opening && !openingAgreed(opening, history)) {
+            // The model skipped the question: no card until the owner has seen the words.
+            const question = askOpening(replyLang, opening, proposal.plan.targetPhone);
+            yield { text: streamed ? `\n\n${question}` : question };
+            return;
+          }
           yield { action: proposal };
           const hasUnknowns = proposal.plan.unknowns.length > 0;
-          const reply = text.trim()
+          const spoken = opening ? `${replyLang === "ru" ? "Первая фраза" : replyLang === "es" ? "Primera frase" : "First phrase"}: «${opening}»` : "";
+          let reply = text.trim()
             ? (hasUnknowns && !/звонить так|call as shown|llamar así/i.test(text)
               ? `${text.trim()}\n\n${replyLang === "ru" ? "Звонить так?" : replyLang === "es" ? "¿Llamar así?" : "Call as shown?"}`
               : text)
             : defaultCardReply(replyLang, hasUnknowns);
+          if (spoken && !phraseKey(reply).includes(phraseKey(opening!))) reply = `${spoken}\n${reply}`;
           if (!streamed) yield { text: reply };
         } catch (err) {
           if (err instanceof ChatError && err.code === "SECRETARY_PHONE_REQUIRED") {

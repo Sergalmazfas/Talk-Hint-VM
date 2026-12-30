@@ -3,6 +3,7 @@ import { PhoneOpeningGate, PHONE_OPENING_POLICY, openingDecision } from "./openi
 import { aiOperatorActive, AI_OPERATOR_POLICY, DEPARTMENT_ANSWERED_POLICY, connectionRefused, refusalFarewell,
   stillThereQuestion, presenceReply } from "./callRules";
 import { departmentGreeting } from "./openingDecision";
+import { openingCutOff } from "./greeting";
 import { maskSensitiveText } from "./ownerLiveAssist";
 import { createHash } from "node:crypto";
 import { buildSecretaryInstructions } from "./agent";
@@ -143,6 +144,8 @@ export class SecretaryConversationEngine {
   private readonly briefOpening: boolean;
   readonly purposeFirst: boolean;
   private approvedFirstPhrase?: string;
+  /** Owner-approved opening the transport may say when the provider never ends the caller's turn. */
+  get openingPhrase() { return this.approvedFirstPhrase; }
   private identityReply = "";
   constructor(owner: string, assignment: string, private stream: EngineStream = streamSecretaryResponse,
     private telephone = false, personality?: PersonalityBinding, facts: OutgoingContext["cards"] = [],
@@ -312,7 +315,9 @@ export class SecretaryConversationEngine {
     if (this.purposeFirst && !vm && !openingToolOnly && !reminder && !signal.aborted) {
       const last = [...turns].reverse().find(t => t.role === "user")?.content ?? "";
       const question = identityQuestion(last);
-      const first = !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?");
+      // A cut-off opening ("Hi,") was never heard: say it whole while the caller only greets.
+      const first = !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?") ||
+        openingCutOff(this.approvedFirstPhrase, turns);
       const exact = question === "ai" ? "Yes." : question === "identity" ? this.identityReply :
         first && !aiOperatorActive(guestTurns) ? this.approvedFirstPhrase : undefined;
       if (exact) {

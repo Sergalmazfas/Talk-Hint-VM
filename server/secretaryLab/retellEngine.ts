@@ -1,6 +1,7 @@
 import { SECRETARY_CALL_LIMIT_MS } from "../secretary/limits";
 import { purposeFirstEnabled } from "../secretary/purposeFirst";
 import { randomBytes, createHash } from "node:crypto";
+import { bareGreeting } from "../secretary/greeting";
 import type WebSocket from "ws";
 import { SpeedLimitError, speedLimitText } from "./speedRequestBudget";
 import { RetellApi, RetellApiError, RETELL_LAB_MODEL, RETELL_LAB_VOICE } from "./retellApi";
@@ -80,6 +81,7 @@ type Entry = {
   phoneConversationVersion?: PhoneConversationVersion;
   lineGuard?: PhoneLineGuard;
   phoneGreetingSent?: boolean;
+  openingFallback?: { at: number };
   voicemailMessageSent?: boolean;
   noHumanEnded?: boolean;
   waiting?: DevWaitingPolicy;
@@ -94,6 +96,7 @@ function refreshWaitingReport(entry: Entry) {
 }
 /** Per-session high-entropy capability, not an owner bearer token or permanent Retell key.
  * Retell's Custom LLM socket has no signature/auth header. Never log these URL paths. */
+const OPENING_FALLBACK_MS = 1500, OPENING_ECHO_MS = 4000;
 export class RetellEngineRegistry {
   private pendingWrites = new Map<string, Promise<void>>();
   async flush(id: string) { await this.pendingWrites.get(id); }
@@ -314,10 +317,36 @@ export class RetellEngineRegistry {
     let firstGreetingSpeech: string | undefined;
     const speechKey = (turns: SpokenTurn[]) => turns.filter(t => t.role === "user")
       .map(t => t.content).join(" ").toLowerCase().replace(new RegExp("[^\\p{L}\\p{N}]+", "gu"), " ").trim();
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    let fallbackSpeech = "";
+    const cancelFallback = () => { clearTimeout(fallbackTimer); fallbackTimer = undefined; };
+    const greetingOnly = (turns: SpokenTurn[]) =>
+      !turns.some(t => t.role === "agent" && t.content.trim() && t.content.trim() !== "Hi, hello?") &&
+      bareGreeting(turns.filter(t => t.role === "user").map(t => t.content).join(" "));
+    // The provider may never (or very late) end a bare «Алло» turn. Do not wait for it.
+    const armFallback = (turns: SpokenTurn[]) => {
+      if (entry.phoneGreetingSent || !entry.engine.openingPhrase) return;
+      const speech = speechKey(turns);
+      if (speech === fallbackSpeech) return;
+      fallbackSpeech = speech; cancelFallback();
+      if (!greetingOnly(turns)) return;
+      fallbackTimer = setTimeout(() => {
+        fallbackTimer = undefined;
+        const phrase = entry.engine.openingPhrase;
+        if (!phrase || entry.closed || entry.socket !== ws || entry.noHumanEnded || entry.phoneGreetingSent ||
+          entry.lineGuard?.voicemail || !entry.engine.opening.permit(turns)) return;
+        entry.phoneGreetingSent = true;
+        entry.openingFallback = { at: Date.now() };
+        if (send({ response_type: "agent_interrupt", interrupt_id: (entry.interruptSequence = (entry.interruptSequence ?? 0) + 1),
+          content: phrase, content_complete: true })) entry.engine.record("opening_fallback_sent");
+      }, OPENING_FALLBACK_MS);
+      fallbackTimer.unref();
+    };
     const heardOpening = (turns: any) => {
       if (!this.options.phone || !Array.isArray(turns) ||
         !turns.some(t => t?.role === "user" && t.content?.trim())) return;
       entry.engine.opening.heardSpeech = true;
+      armFallback(turns.filter((t: any) => ["agent", "user"].includes(t?.role) && typeof t.content === "string"));
       if (openingTimer) {
         clearTimeout(openingTimer); openingTimer = undefined;
         send({ response_type: "response", response_id: 0, content: "", content_complete: true });
@@ -407,6 +436,12 @@ export class RetellEngineRegistry {
         return;
       }
       if (entry.noHumanEnded) return;
+      cancelFallback();
+      // The late request for the same «Алло» must not repeat words already sent.
+      if (entry.openingFallback && Date.now() - entry.openingFallback.at < OPENING_ECHO_MS && greetingOnly(turns)) {
+        send({ response_type: "response", response_id: id, content: "", content_complete: true });
+        return;
+      }
       if (mannersV1) {
         const decision = mannersV1.decide(turns, reminder);
         if (decision.silence) {
@@ -588,6 +623,7 @@ export class RetellEngineRegistry {
     });
     const close = () => {
       if (openingTimer) clearTimeout(openingTimer);
+      cancelFallback();
       if (entry.socket !== ws) return;
       clearInterval(entry.waitingTimer);
       buffered?.close();
